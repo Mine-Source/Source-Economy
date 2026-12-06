@@ -105,21 +105,31 @@ public final class EconomyService {
                 rs.getString("to_type"), rs.getString("to_id"), rs.getString("currency"), Sql.decOr0(rs, "amount"), Sql.decOr0(rs, "fee"), Sql.decOr0(rs, "tax"), rs.getString("note"), rs.getString("fname"), rs.getString("tname"));
     }
 
+    private static int safeLimit(int limit) { return Math.max(1, Math.min(500, limit)); }
+
     public CompletableFuture<List<TxRow>> history(UUID id, int limit) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT t.*, pf.name AS fname, pt.name AS tname FROM transactions t LEFT JOIN players pf ON pf.uuid=t.from_id LEFT JOIN players pt ON pt.uuid=t.to_id WHERE t.from_id=? OR t.to_id=? ORDER BY t.id DESC LIMIT ?", EconomyService::row, id.toString(), id.toString(), limit));
+        limit = safeLimit(limit);
+        final int bounded = limit;
+        return pl.db().tx(tx -> Sql.list(tx, "SELECT t.*, pf.name AS fname, pt.name AS tname FROM transactions t LEFT JOIN players pf ON pf.uuid=t.from_id LEFT JOIN players pt ON pt.uuid=t.to_id WHERE t.from_id=? OR t.to_id=? ORDER BY t.id DESC LIMIT ?", EconomyService::row, id.toString(), id.toString(), bounded));
     }
 
     public CompletableFuture<List<TxRow>> recent(int limit) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT t.*, pf.name AS fname, pt.name AS tname FROM transactions t LEFT JOIN players pf ON pf.uuid=t.from_id LEFT JOIN players pt ON pt.uuid=t.to_id ORDER BY t.id DESC LIMIT ?", EconomyService::row, limit));
+        int bounded = safeLimit(limit);
+        return pl.db().tx(tx -> Sql.list(tx, "SELECT t.*, pf.name AS fname, pt.name AS tname FROM transactions t LEFT JOIN players pf ON pf.uuid=t.from_id LEFT JOIN players pt ON pt.uuid=t.to_id ORDER BY t.id DESC LIMIT ?", EconomyService::row, bounded));
     }
 
     public CompletableFuture<List<AuditRow>> audit(int limit) {
+        int bounded = safeLimit(limit);
         return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM audit ORDER BY id DESC LIMIT ?",
-                rs -> new AuditRow(rs.getLong("id"), rs.getLong("ts"), rs.getString("actor"), rs.getString("action"), rs.getString("target"), rs.getString("detail")), limit));
+                rs -> new AuditRow(rs.getLong("id"), rs.getLong("ts"), rs.getString("actor"), rs.getString("action"), rs.getString("target"), rs.getString("detail")), bounded));
     }
 
     public CompletableFuture<List<Top>> top(String cur, int n) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT b.owner_id, COALESCE(p.name, b.owner_id) AS name, b.amount FROM balances b LEFT JOIN players p ON p.uuid=b.owner_id WHERE b.owner_type='PLAYER' AND b.currency=? ORDER BY CAST(b.amount AS REAL) DESC LIMIT ?",
-                rs -> new Top(rs.getString(1), rs.getString(2), new BigDecimal(rs.getString(3))), cur, n));
+        int bounded = Math.max(1, Math.min(100, n));
+        return pl.db().tx(tx -> {
+            if (!pl.currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
+            return Sql.list(tx, "SELECT b.owner_id, COALESCE(p.name, b.owner_id) AS name, b.amount FROM balances b LEFT JOIN players p ON p.uuid=b.owner_id WHERE b.owner_type='PLAYER' AND b.currency=? ORDER BY CAST(b.amount AS REAL) DESC LIMIT ?",
+                rs -> new Top(rs.getString(1), rs.getString(2), new BigDecimal(rs.getString(3))), cur, bounded);
+        });
     }
 }
