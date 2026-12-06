@@ -126,12 +126,12 @@ public final class EconomyCore extends JavaPlugin {
                 m.enable();
                 modules.put(m.id(), m);
             } catch (Throwable t) {
-                getLogger().log(java.util.logging.Level.SEVERE, "Module " + m.id() + " failed to start", t);
-                if (m.id().equals("economy")) {
-                    getLogger().severe("El módulo de economía es esencial: Source-Economy se desactiva para no dejar una economía inconsistente.");
-                    getServer().getPluginManager().disablePlugin(this);
-                    return;
+                getLogger().log(java.util.logging.Level.SEVERE, "Module " + m.id() + " failed to start; disabling Source-Economy to avoid a partially available economy.", t);
+                try { m.disable(); } catch (Throwable cleanup) {
+                    getLogger().log(java.util.logging.Level.SEVERE, "Module " + m.id() + " cleanup after startup failure also failed", cleanup);
                 }
+                getServer().getPluginManager().disablePlugin(this);
+                return;
             }
         }
         hub.registerCommand();
