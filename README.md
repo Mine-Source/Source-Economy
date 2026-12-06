@@ -1,4 +1,4 @@
-# EconomyCore
+# Source-Economy
 
 Plugin de economía avanzada para **Paper / Spigot 1.21+** (Java 21). Un solo JAR, sin NMS, sin panel web: **todo se administra dentro del juego** con menús (`/eco`).
 
@@ -10,6 +10,7 @@ Incluye: economía multimoneda, tienda, mercados personalizados, casa de subasta
 1. [Instalación](#instalación)
 2. [Conceptos básicos](#conceptos-básicos)
 3. [Módulos](#módulos)
+   - [Novedades Source-Economy](#novedades-source-economy)
 4. [Comandos](#comandos)
 5. [Permisos](#permisos)
 6. [Configuración](#configuración)
@@ -21,8 +22,8 @@ Incluye: economía multimoneda, tienda, mercados personalizados, casa de subasta
 ---
 
 ## Instalación
-1. Pon `EconomyCore-<versión>.jar` en `plugins/`.
-2. Reinicia el servidor. Se crean `config.yml`, `messages.yml` y la base de datos en `plugins/EconomyCore/data/economy.db`.
+1. Pon `Source-Economy-<versión>.jar` en `plugins/`.
+2. Reinicia el servidor. Se crean `config.yml`, `messages.yml` y la base de datos en `plugins/Source-Economy/data/economy.db`.
 3. Entra y escribe `/eco`. Si tienes `economycore.admin` verás el centro administrativo con un botón por cada módulo.
 
 Al actualizar el JAR, **tus datos y tu configuración se conservan**: las claves nuevas se añaden solas a `config.yml` y `messages.yml` sin pisar tus valores, y la base de datos se migra con backup previo.
@@ -215,11 +216,11 @@ Los textos están en `messages.yml` (español) y se pueden editar. `/eco reload`
 
 ## Integración con Vault y API
 
-**Vault (opcional).** Si Vault está instalado, EconomyCore se registra como proveedor de economía. Otros plugins (tiendas, rangos, `/sell`…) leerán y cobrarán de EconomyCore.
+**Vault (opcional).** Si Vault está instalado, Source-Economy se registra como proveedor de economía. Otros plugins (tiendas, rangos, `/sell`…) leerán y cobrarán de Source-Economy.
 
 - `vault.enabled`: activa o desactiva el puente.
 - `vault.currency`: moneda expuesta a Vault (vacío = la moneda por defecto).
-- `vault.force-priority` (por defecto `true`): desregistra a cualquier otro proveedor de economía en Vault, como Essentials, para que EconomyCore sea siempre el activo.
+- `vault.force-priority` (por defecto `false`; actívalo solo si quieres imponerte): desregistra a cualquier otro proveedor de economía en Vault, como Essentials, para que Source-Economy sea siempre el activo.
 - Los **bancos de Vault** están soportados: `createBank`, `deleteBank`, `bankBalance`, `bankHas`, `bankDeposit`, `bankWithdraw`, `isBankOwner` e `isBankMember` trabajan sobre las cuentas compartidas de `/bank`, así que plugins de clanes o ciudades usan tu banco.
 
 Esto solo afecta a lo que pasa por Vault. Si otro plugin trae comandos con el mismo nombre (`/pay`, `/balance`), desactívalos en ese plugin.
@@ -263,7 +264,7 @@ Paleta moderna (colores hex) en todos los menús y mensajes, marcos, botones de 
 
 ## Integración con NPCs
 
-EconomyCore no crea NPCs. Se enlaza con los de otros plugins de dos formas:
+Source-Economy no crea NPCs. Se enlaza con los de otros plugins de dos formas:
 
 1. **Por comando.** En el NPC configura la acción de comando `trader open <id> %player%`.
 2. **Por identificador.** En `/eco` → Comerciantes, vincula un NPC a un comerciante. El clic derecho sobre el NPC abre la tienda. Hay un **modo captura** que lee el identificador del NPC al que haces clic. Se admiten claves `uuid:`, `name:`, `tag:` y `citizens:` (leyendo el metadato de Citizens si existe, sin depender de él).
@@ -272,11 +273,40 @@ EconomyCore no crea NPCs. Se enlaza con los de otros plugins de dos formas:
 
 ## Datos, backups y seguridad
 
-- **Base de datos:** SQLite en `plugins/EconomyCore/data/economy.db`, con WAL, índices y migraciones versionadas.
+- **Base de datos:** SQLite en `plugins/Source-Economy/data/economy.db`, con WAL, índices y migraciones versionadas.
 - **Backups:** se hacen automáticamente al arrancar, cada `interval-hours`, y antes de cada migración. Se guardan en `data/backups` y se rotan según `keep`. También con `/eco backup`.
 - **Asíncrono:** todas las operaciones de base de datos corren fuera del hilo principal, con un único escritor que serializa las transacciones; el servidor no se bloquea.
 - **Protección contra duplicaciones y concurrencia:** transacciones atómicas, reservas de dinero en escrow, reverificación al ejecutar intercambios y entrega de objetos a través del buzón.
 - **Sin NMS:** solo API pública de Bukkit/Paper, con una pequeña capa de compatibilidad entre versiones.
+
+---
+
+## Novedades Source-Economy
+
+### Monedas sin ambigüedad
+- `/eco give|take|set <jugador> <cantidad> [moneda]`: si hay **más de una moneda**, la moneda es obligatoria (el orden de los argumentos es libre). Todos los mensajes indican el nombre de la moneda.
+- `/eco currency list|default <id>|delete <id> [destino] [tasa]`: `delete` muestra primero el impacto (saldos, tablas afectadas) y pide `confirm`.
+- **Borrado seguro:** los saldos se convierten a otra moneda con la tasa indicada (0 = descartar) y las tablas de configuración se reapuntan. Solo se bloquea si hay subastas activas u órdenes abiertas en esa moneda. Los precios de productos/empresas **no** se reescalan.
+
+### Mensajes ricos
+`messages.yml` acepta `&` clásico, **MiniMessage** (`<click:run_command:'/ah'>`, `<hover:show_text:'...'>`, degradados) y JSON de Adventure. Los argumentos de jugadores se insertan como texto, nunca como etiquetas, así que nadie puede inyectar clics. Sin Adventure se usa el formato clásico.
+
+### menus.yml
+- Cada menú recibe un id automático (ej. `bank-account`) y se registra en `menus.yml` la primera vez que se abre.
+- Por menú: `title`, `rows`, y por botón (`buttons.<slot>`): `slot`/`slots`, `material`, `name`, `lore`, `hide`, `actions`.
+- Acciones tipo DeluxeMenus: `[player]`, `[console]`, `[message]`, `[open]`, `[menu]`, `[back]`, `[close]`, `[refresh]`, `[sound]`.
+- Menús propios completos en `custom:` (ver `custom.ejemplo`). Un YAML roto nunca sobrescribe el archivo.
+- `/eco menus list|reload` y `/eco menu <id>`.
+
+### Bóveda (`/vault [jugador]`)
+8 páginas de 45 espacios con objetos reales (NBT incluido). Pestañas arriba, páginas extra desbloqueables (confirmación con precio), lista negra configurable en `personal-vault`, una sola sesión por dueño y guardado al cambiar/cerrar/apagar.
+Permisos: `economycore.vault.use`, `economycore.vault.admin`, `economycore.vault.page.N`.
+
+### Vitrinas (`/showcase`)
+Pantallas físicas (item + texto + zona clicable) que muestran subastas o productos de **cualquier tienda**, con elección manual o **rotación automática** que no repite objetos entre vitrinas. Clic abre el detalle. Permiso `economycore.showcase.admin`; límite en `showcases.max`.
+
+### Compatibilidad
+El nombre visible es Source-Economy, pero se conservan el paquete Java, los permisos `economycore.*`, el identificador de PlaceholderAPI y los comandos para no romper servidores existentes. Al primer arranque, `plugins/EconomyCore` se **copia** a `plugins/Source-Economy`.
 
 ---
 
@@ -286,6 +316,10 @@ EconomyCore no crea NPCs. Se enlaza con los de otros plugins de dos formas:
 mvn -B package
 ```
 
-El JAR queda en `target/EconomyCore-<versión>.jar`.
+El JAR queda en `target/Source-Economy-<versión>.jar`.
 
 El workflow de GitHub Actions (`.github/workflows/build.yml`) compila en cada push a `main`/`master`, sube el JAR como artefacto y publica un Release (`build-N`, o la etiqueta si subes un tag `v*`).
+
+### Notas de la auditoría
+- El JAR incluye `sqlite-jdbc` (Maven Shade con `ServicesResourceTransformer`); compila contra Paper 1.21.11 con Java 21.
+- Vault: por defecto convive con otras economías (`force-priority: false`, prioridad normal) y solo confirma depósitos/retiros tras el commit en la base de datos.
