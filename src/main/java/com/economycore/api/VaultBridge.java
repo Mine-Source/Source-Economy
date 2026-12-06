@@ -294,7 +294,6 @@ public final class VaultBridge implements InvocationHandler {
     private Object createBank(String name, OfflinePlayer owner) {
         if (owner == null) return resp(0, 0, "FAILURE", "Jugador no encontrado");
         if (name == null || name.isBlank() || name.length() > 32) return resp(0, 0, "FAILURE", "Nombre inválido");
-        if (banks.containsKey(name.toLowerCase())) return resp(0, 0, "FAILURE", "Ya existe un banco con ese nombre");
         String c = cur();
         String ownerName = owner.getName() == null ? owner.getUniqueId().toString() : owner.getName();
         UUID ownerId = owner.getUniqueId();
