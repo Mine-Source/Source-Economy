@@ -31,7 +31,7 @@ public final class Taxes {
         if (br.isEmpty() || exempt(tx, subject, kind)) return BigDecimal.ZERO;
         for (Bracket b : br) {
             if (b.min().signum() < 0 || b.ratePct().signum() < 0 || b.ratePct().compareTo(BigDecimal.valueOf(100)) > 0) {
-                throw new EcoException("tax-bracket-invalid");
+                throw new EcoException("invalid-number");
             }
         }
         BigDecimal tax = BigDecimal.ZERO;
