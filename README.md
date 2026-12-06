@@ -28,7 +28,7 @@ Incluye: economía multimoneda, tienda, mercados personalizados, casa de subasta
 
 Al actualizar el JAR, **tus datos y tu configuración se conservan**: las claves nuevas se añaden solas a `config.yml` y `messages.yml` sin pisar tus valores, y la base de datos se migra con backup previo.
 
-Requisitos: Paper 1.21.11+, Java 21. El controlador SQLite JDBC se incluye dentro del JAR de Source-Economy; no necesitas instalarlo por separado. Vault es opcional.
+Requisitos: Paper 1.21.11+, Java 21. El controlador SQLite JDBC se incluye dentro del JAR de Source-Economy; no necesitas instalarlo por separado. Vault y PlaceholderAPI son opcionales. SQLite usa WAL y `synchronous: FULL` por defecto para priorizar la durabilidad de los saldos.
 
 ---
 
