@@ -90,8 +90,9 @@ public final class TreasuryService {
 
     public CompletableFuture<Void> deposit(Player p, String cur, BigDecimal amt) {
         UUID u = p.getUniqueId();
+        String actor = p.getName();
         return pl.db().tx(tx -> {
-            Ledger.transfer(tx, Acct.player(u), Acct.TREASURY, cur, amt, "TREASURY_DEPOSIT", p.getName());
+            Ledger.transfer(tx, Acct.player(u), Acct.TREASURY, cur, amt, "TREASURY_DEPOSIT", actor);
             return null;
         });
     }
@@ -123,31 +124,34 @@ public final class TreasuryService {
     }
 
     public CompletableFuture<Void> createBudget(Player p, String name, String cur, BigDecimal allocated) {
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             if (name.isBlank() || allocated.signum() <= 0) throw new EcoException("invalid-amount");
             if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_budgets WHERE name=? COLLATE NOCASE", name) > 0) throw new EcoException("budget-exists");
             Sql.exec(tx, "INSERT INTO treasury_budgets(name,currency,allocated,spent,created) VALUES(?,?,?,'0',?)", name, cur, Money.scale(cur, allocated), System.currentTimeMillis());
-            Audit.log(tx, p.getName(), "budget.create", name, Money.plain(cur, allocated));
+            Audit.log(tx, actor, "budget.create", name, Money.plain(cur, allocated));
             return null;
         });
     }
 
     public CompletableFuture<Void> setBudget(Player p, long id, BigDecimal allocated, boolean resetSpent) {
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             Budget b = Sql.one(tx, "SELECT * FROM treasury_budgets WHERE id=?", TreasuryService::budget, id);
             if (b == null) throw new EcoException("budget-gone");
             if (allocated.signum() <= 0) throw new EcoException("invalid-amount");
             Sql.exec(tx, "UPDATE treasury_budgets SET allocated=?, spent=? WHERE id=?", Money.scale(b.currency(), allocated), resetSpent ? BigDecimal.ZERO : b.spent(), id);
-            Audit.log(tx, p.getName(), "budget.set", b.name(), Money.plain(b.currency(), allocated));
+            Audit.log(tx, actor, "budget.set", b.name(), Money.plain(b.currency(), allocated));
             return null;
         });
     }
 
     public CompletableFuture<Void> deleteBudget(Player p, long id) {
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             Sql.exec(tx, "UPDATE subsidies SET budget_id=0 WHERE budget_id=?", id);
             Sql.exec(tx, "DELETE FROM treasury_budgets WHERE id=?", id);
-            Audit.log(tx, p.getName(), "budget.delete", String.valueOf(id), "");
+            Audit.log(tx, actor, "budget.delete", String.valueOf(id), "");
             return null;
         });
     }
@@ -158,6 +162,7 @@ public final class TreasuryService {
     }
 
     public CompletableFuture<Void> createSubsidy(Player p, String targetType, String target, String cur, BigDecimal amount, int intervalMin, long budgetId) {
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             if (amount.signum() <= 0 || intervalMin <= 0) throw new EcoException("invalid-amount");
             String tid, label;
@@ -175,7 +180,7 @@ public final class TreasuryService {
             }
             Sql.exec(tx, "INSERT INTO subsidies(name,target_type,target_id,currency,amount,interval_min,last_paid,active,budget_id) VALUES(?,?,?,?,?,?,?,1,?)",
                     targetType + ":" + label, targetType, tid, cur, Money.scale(cur, amount), intervalMin, System.currentTimeMillis(), budgetId);
-            Audit.log(tx, p.getName(), "subsidy.create", label, Money.plain(cur, amount) + "/" + intervalMin + "min");
+            Audit.log(tx, actor, "subsidy.create", label, Money.plain(cur, amount) + "/" + intervalMin + "min");
             return null;
         });
     }
@@ -185,7 +190,8 @@ public final class TreasuryService {
     }
 
     public CompletableFuture<Void> deleteSubsidy(Player p, long id) {
-        return pl.db().tx(tx -> { Sql.exec(tx, "DELETE FROM subsidies WHERE id=?", id); Audit.log(tx, p.getName(), "subsidy.delete", String.valueOf(id), ""); return null; });
+        String actor = p.getName();
+        return pl.db().tx(tx -> { Sql.exec(tx, "DELETE FROM subsidies WHERE id=?", id); Audit.log(tx, actor, "subsidy.delete", String.valueOf(id), ""); return null; });
     }
 
     /** Periodic job: pays due subsidies from the treasury. */
@@ -226,12 +232,13 @@ public final class TreasuryService {
     }
 
     public CompletableFuture<Void> createReward(Player p, String name, String trigger, String key, String cur, BigDecimal amount, String source, int cooldown) {
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             if (amount.signum() <= 0 || cooldown < 0) throw new EcoException("invalid-amount");
             if (!List.of("JOIN", "KILL_MOB", "BREAK").contains(trigger)) throw new EcoException("invalid-number");
             Sql.exec(tx, "INSERT INTO rewards(name,trigger_type,trigger_key,currency,amount,source,cooldown_sec,active) VALUES(?,?,?,?,?,?,?,1)",
                     name, trigger, key.toUpperCase(), cur, Money.scale(cur, amount), source, cooldown);
-            Audit.log(tx, p.getName(), "reward.create", name, trigger + ":" + key);
+            Audit.log(tx, actor, "reward.create", name, trigger + ":" + key);
             return null;
         }).thenCompose(v -> reloadRewards());
     }
@@ -241,10 +248,11 @@ public final class TreasuryService {
     }
 
     public CompletableFuture<Void> deleteReward(Player p, long id) {
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             Sql.exec(tx, "DELETE FROM rewards WHERE id=?", id);
             Sql.exec(tx, "DELETE FROM reward_cooldowns WHERE reward_id=?", id);
-            Audit.log(tx, p.getName(), "reward.delete", String.valueOf(id), "");
+            Audit.log(tx, actor, "reward.delete", String.valueOf(id), "");
             return null;
         }).thenCompose(v -> reloadRewards());
     }
@@ -288,13 +296,14 @@ public final class TreasuryService {
 
     public CompletableFuture<Void> createProject(Player p, boolean admin, String name, String desc, String cur, BigDecimal cost, String payeeName, int votingHours) {
         UUID u = p.getUniqueId();
+        String playerName = p.getName();
         return pl.db().tx(tx -> {
             if (name.isBlank() || cost.signum() <= 0 || votingHours <= 0) throw new EcoException("invalid-amount");
             if (!admin) {
                 if (!pl.getConfig().getBoolean("treasury.allow-player-proposals", true)) throw new EcoException("no-permission");
                 if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_projects WHERE creator=? AND status='VOTING'", u.toString()) >= pl.getConfig().getInt("treasury.max-open-proposals", 2)) throw new EcoException("project-limit");
             }
-            Players.Ref payee = admin && payeeName != null && !payeeName.isBlank() ? Players.require(tx, payeeName) : new Players.Ref(u, p.getName());
+            Players.Ref payee = admin && payeeName != null && !payeeName.isBlank() ? Players.require(tx, payeeName) : new Players.Ref(u, playerName);
             long now = System.currentTimeMillis();
             Sql.exec(tx, "INSERT INTO treasury_projects(name,description,currency,cost,payee_type,payee_id,creator,created,voting_ends,status) VALUES(?,?,?,?,'PLAYER',?,?,?,?,'VOTING')",
                     name, desc, cur, Money.scale(cur, cost), payee.uuid().toString(), u.toString(), now, now + votingHours * 3_600_000L);
@@ -315,13 +324,14 @@ public final class TreasuryService {
     }
 
     public CompletableFuture<Void> decide(Player admin, long id, boolean approve) {
+        String actor = admin.getName();
         return pl.db().tx(tx -> {
             Project pr = Sql.one(tx, "SELECT * FROM treasury_projects WHERE id=?", TreasuryService::project, id);
             if (pr == null) throw new EcoException("project-gone");
             if (pr.status().equals("FUNDED") || pr.status().equals("REJECTED")) throw new EcoException("project-closed");
             if (approve) { Sql.exec(tx, "UPDATE treasury_projects SET status='APPROVED' WHERE id=?", id); fund(tx, pr); }
             else Sql.exec(tx, "UPDATE treasury_projects SET status='REJECTED' WHERE id=?", id);
-            Audit.log(tx, admin.getName(), approve ? "project.approve" : "project.reject", pr.name(), "");
+            Audit.log(tx, actor, approve ? "project.approve" : "project.reject", pr.name(), "");
             return null;
         });
     }

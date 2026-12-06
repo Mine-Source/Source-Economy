@@ -10,8 +10,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 /**
- * Durable item delivery. Every module stores items a player is owed here inside the same transaction that moved the money,
- * so a crash can never lose or duplicate items. Delivery claims rows atomically before giving anything.
+ * Durable pending-item ledger. Modules store owed items in the same SQLite transaction as the corresponding money movement.
+ * Delivery to a Bukkit inventory is a separate main-thread operation and cannot be committed atomically with SQLite;
+ * the claim/update sequence minimizes normal-operation races but still needs crash-recovery testing.
  */
 public final class Mailbox {
     private Mailbox() {}

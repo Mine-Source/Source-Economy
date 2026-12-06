@@ -101,6 +101,7 @@ public final class PShopService {
 
     public CompletableFuture<Void> delete(Player p, long shopId, boolean admin) {
         UUID id = p.getUniqueId();
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             Shop s = load(tx, shopId);
             if (!s.owner().equals(id.toString()) && !admin) throw new EcoException("no-permission");
@@ -110,7 +111,7 @@ public final class PShopService {
             Sql.exec(tx, "DELETE FROM pshop_items WHERE shop_id=?", shopId);
             Sql.exec(tx, "DELETE FROM pshop_managers WHERE shop_id=?", shopId);
             Sql.exec(tx, "DELETE FROM pshops WHERE id=?", shopId);
-            if (!s.owner().equals(id.toString())) Audit.log(tx, p.getName(), "pshop.delete", s.name(), s.ownerName());
+            if (!s.owner().equals(id.toString())) Audit.log(tx, actor, "pshop.delete", s.name(), s.ownerName());
             return null;
         });
     }

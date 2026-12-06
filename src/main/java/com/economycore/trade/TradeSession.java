@@ -21,8 +21,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
 /**
- * Bilateral trade. Items stay in the players' inventories during negotiation (offers are only references);
- * at execution everything is re-verified, removed and delivered through the durable mailbox in one DB transaction.
+ * Bilateral trade. Items stay in the players' inventories during negotiation (offers are only references).
+ * At execution offers are re-verified and items are removed on the main thread; money movements and pending mailbox
+ * deliveries are then committed in SQLite. Bukkit inventory changes cannot be part of that database transaction.
  */
 public final class TradeSession {
     static final int[] MINE = slots(0), THEIRS = slots(5);
