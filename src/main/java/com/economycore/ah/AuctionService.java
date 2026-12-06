@@ -124,7 +124,7 @@ public final class AuctionService {
         if (item == null || item.getType().isAir() || amount <= 0 || amount != item.getAmount()) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
-        if (!"BIN".equals(type) && !"AUCTION".equals(type)) return CompletableFuture.failedFuture(new EcoException("invalid-auction-type"));
+        if (!"BIN".equals(type) && !"AUCTION".equals(type)) return CompletableFuture.failedFuture(new EcoException("invalid-number"));
         if (cur == null || !pl.currencies().exists(cur)) return CompletableFuture.failedFuture(new EcoException("unknown-currency", cur));
         if (hours < 1 || hours > pl.getConfig().getInt("auction-house.max-duration-hours", 168)) {
             return CompletableFuture.failedFuture(new EcoException("invalid-number"));
