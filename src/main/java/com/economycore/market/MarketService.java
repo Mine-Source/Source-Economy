@@ -174,7 +174,7 @@ public final class MarketService {
         if (!pr.active()) throw new EcoException("product-unavailable");
         if (pr.sell() == null) throw new EcoException("not-buyable");
         pr = applyRestock(tx, pr);
-        if (pr.maxStock() > 0 && pr.stock() >= 0 && pr.stock() + qty > pr.maxStock()) throw new EcoException("market-full");
+        if (pr.maxStock() > 0 && pr.stock() >= 0 && (long) pr.stock() + qty > pr.maxStock()) throw new EcoException("market-full");
         BigDecimal gross = Money.scale(m.currency(), pr.sell().multiply(BigDecimal.valueOf(qty)));
         Ledger.Settlement st = Ledger.settle(tx, Acct.SYSTEM, Acct.player(id), m.currency(), gross, m.commissionPct(), "INCOME", taxSub, "MARKET_SELL", m.id() + ":" + pr.material() + "x" + qty);
         if (pr.stock() >= 0) Sql.exec(tx, "UPDATE market_products SET stock=stock+? WHERE id=?", qty, pr.id());
@@ -284,13 +284,14 @@ public final class MarketService {
         }
         boolean plain = !item.hasItemMeta();
         String data = plain ? null : Inv.encode(item);
+        String material = item.getType().name();
         return pl.db().tx(tx -> {
             if (Sql.count(tx, "SELECT COUNT(*) FROM markets WHERE id=?", market) == 0) throw new EcoException("market-closed");
             if (category != null && !category.isBlank()
                     && Sql.count(tx, "SELECT COUNT(*) FROM market_categories WHERE market=? AND id=?", market, category) == 0) throw new EcoException("invalid-number");
             long id = Sql.insert(tx, "INSERT INTO market_products(market,category,material,item_data,buy_price,sell_price,last_restock) VALUES(?,?,?,?,?,?,?)",
-                    market, category == null ? "" : category, item.getType().name(), data, buy, sell, System.currentTimeMillis());
-            Audit.log(tx, actor, "market.product.add", market, item.getType().name());
+                    market, category == null ? "" : category, material, data, buy, sell, System.currentTimeMillis());
+            Audit.log(tx, actor, "market.product.add", market, material);
             return id;
         });
     }
