@@ -36,14 +36,44 @@ public final class Mailbox {
         add(tx, owner, Inv.encode(tmpl), amount, source);
     }
 
-    /** Returns items to a player in its own transaction. A failure is logged with everything needed to restore them by hand. */
+    /** Returns removed items durably; queue pressure is retried before any in-memory fallback is attempted. */
     public static void refund(UUID owner, ItemStack tmpl, int amount, String source) {
+        if (amount <= 0) return;
         EconomyCore pl = EconomyCore.get();
         final String data;
-        try { data = Inv.encode(tmpl); }
-        catch (Throwable t) { pl.getLogger().severe("ITEMS NOT REFUNDED (encode) owner=" + owner + " amount=" + amount + " source=" + source + " item=" + tmpl + " error=" + t); return; }
+        final ItemStack fallback;
+        try {
+            fallback = tmpl.clone();
+            data = Inv.encode(fallback);
+        } catch (Throwable t) {
+            pl.getLogger().severe("ITEMS NOT REFUNDED (encode) owner=" + owner + " amount=" + amount + " source=" + source + " item=" + tmpl + " error=" + t);
+            return;
+        }
+        persistRefund(pl, owner, data, fallback, amount, source, 0);
+    }
+
+    private static void persistRefund(EconomyCore pl, UUID owner, String data, ItemStack fallback, int amount, String source, int attempt) {
+        if (!pl.isEnabled()) {
+            pl.getLogger().severe("ITEMS NOT REFUNDED (plugin disabled) owner=" + owner + " amount=" + amount + " source=" + source + " itemData=" + data);
+            return;
+        }
         pl.db().tx(tx -> { add(tx, owner, data, amount, source); return null; }).whenComplete((r, t) -> {
-            if (t != null) pl.getLogger().severe("ITEMS NOT REFUNDED owner=" + owner + " amount=" + amount + " source=" + source + " item=" + data + " error=" + t);
+            if (t == null) return;
+            if (attempt < 5 && pl.isEnabled()) {
+                Tasks.later(20L, () -> persistRefund(pl, owner, data, fallback, amount, source, attempt + 1));
+                return;
+            }
+            Tasks.sync(() -> {
+                Player online = Bukkit.getPlayer(owner);
+                if (online != null) {
+                    int left = Inv.give(online, fallback, amount);
+                    pl.getLogger().severe("Mailbox persistence failed after retries; attempted direct inventory recovery. owner="
+                            + owner + " amount=" + amount + " delivered=" + (amount - left) + " left=" + left + " source=" + source + " itemData=" + data + " error=" + t);
+                } else {
+                    pl.getLogger().severe("ITEMS NOT REFUNDED (database unavailable and player offline). Manual recovery required. owner="
+                            + owner + " amount=" + amount + " source=" + source + " itemData=" + data + " error=" + t);
+                }
+            });
         });
     }
 
