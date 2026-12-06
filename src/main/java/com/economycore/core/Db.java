@@ -60,10 +60,15 @@ public final class Db {
                 + " cargado desde " + driver.getClass().getProtectionDomain().getCodeSource());
         conn = driver.connect("jdbc:sqlite:" + file.getAbsolutePath(), new java.util.Properties());
         if (conn == null) throw new SQLException("El controlador SQLite rechazó la URL de conexión");
+        String synchronous = plugin.getConfig().getString("database.synchronous", "FULL");
+        if (synchronous == null || !java.util.Set.of("FULL", "NORMAL").contains(synchronous.toUpperCase(java.util.Locale.ROOT))) {
+            plugin.getLogger().warning("database.synchronous inválido; se usará FULL para priorizar la durabilidad.");
+            synchronous = "FULL";
+        }
         try (Statement s = conn.createStatement()) {
             s.execute("PRAGMA journal_mode=WAL");
-            s.execute("PRAGMA synchronous=NORMAL");
-            s.execute("PRAGMA foreign_keys=OFF");
+            s.execute("PRAGMA synchronous=" + synchronous.toUpperCase(java.util.Locale.ROOT));
+            s.execute("PRAGMA foreign_keys=ON");
             s.execute("PRAGMA busy_timeout=5000");
         }
         Migrations.run(this, conn);
