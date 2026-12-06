@@ -51,8 +51,13 @@ for _ in $(seq 1 120); do
       cat server.log
       exit 1
     fi
+    if ! grep -q "Source-Economy enabled (16 modules, MC 1.21.11)" server.log; then
+      echo "Source-Economy did not enable all 16 default modules on Paper 1.21.11."
+      cat server.log
+      exit 1
+    fi
     grep -E "SQLite JDBC|Source-Economy enabled" server.log
-    echo "Source-Economy successfully enabled on Paper 1.21.11 with no module startup failures."
+    echo "Source-Economy successfully enabled all 16 modules on Paper 1.21.11."
     kill -TERM "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
     SERVER_PID=""
