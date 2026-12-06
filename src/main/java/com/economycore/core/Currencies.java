@@ -125,7 +125,8 @@ public final class Currencies {
         if (cur.name() == null || cur.name().isBlank() || cur.name().length() > 32) return new EcoException("currency-bad-name");
         if (cur.symbol() == null || cur.symbol().isBlank() || cur.symbol().length() > 6) return new EcoException("currency-bad-symbol");
         if (cur.decimals() < 0 || cur.decimals() > 8) return new EcoException("invalid-number");
-        if (cur.startBalance() == null || cur.startBalance().signum() < 0) return new EcoException("invalid-amount");
+        if (cur.startBalance() == null || cur.startBalance().signum() < 0
+                || cur.startBalance().precision() - cur.startBalance().scale() > 24) return new EcoException("invalid-amount");
         for (Currency o : map.values()) {
             if (o.id().equals(cur.id())) continue;
             if (o.symbol().equalsIgnoreCase(cur.symbol())) return new EcoException("currency-symbol-used", o.name());
