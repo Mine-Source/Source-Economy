@@ -356,16 +356,15 @@ public final class VaultBridge implements InvocationHandler {
         String id = banks.get(name == null ? "" : name.toLowerCase());
         if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
         if (badAmount(d)) return resp(0, 0, "FAILURE", "Cantidad inválida");
-        String c = bankCur.get(id);
-        BigDecimal a = Money.scale(c, BigDecimal.valueOf(d));
-        if (a.signum() == 0) {
-            BigDecimal b = bankBal(id);
-            return b == null ? resp(0, 0, "FAILURE", PENDING_MSG) : resp(d, b.doubleValue(), "SUCCESS", null);
-        }
         Out<BigDecimal> o = confirmed(tx -> {
-            if (withdraw) Ledger.transfer(tx, Acct.bank(id), Acct.SYSTEM, c, a, "VAULT_BANK_WITHDRAW", id);
-            else Ledger.transfer(tx, Acct.SYSTEM, Acct.bank(id), c, a, "VAULT_BANK_DEPOSIT", id);
-            return Ledger.bal(tx, Acct.bank(id), c);
+            String currency = Sql.one(tx, "SELECT currency FROM bank_accounts WHERE id=?", rs -> rs.getString(1), id);
+            if (currency == null) throw new com.economycore.core.EcoException("bank-not-found", id);
+            BigDecimal amount = Money.scale(currency, BigDecimal.valueOf(d));
+            if (amount.signum() > 0) {
+                if (withdraw) Ledger.transfer(tx, Acct.bank(id), Acct.SYSTEM, currency, amount, "VAULT_BANK_WITHDRAW", id);
+                else Ledger.transfer(tx, Acct.SYSTEM, Acct.bank(id), currency, amount, "VAULT_BANK_DEPOSIT", id);
+            }
+            return Ledger.bal(tx, Acct.bank(id), currency);
         });
         return o.ok() ? resp(d, o.val().doubleValue(), "SUCCESS", null) : resp(0, 0, "FAILURE", o.err());
     }
