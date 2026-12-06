@@ -18,6 +18,9 @@ modules:
   showcase: true   # vitrinas físicas con subastas / tienda (/showcase)
 
 database:
+  # FULL prioriza la durabilidad de saldos y transacciones ante fallos del sistema.
+  # NORMAL puede rendir más, pero puede perder las últimas confirmaciones ante un corte eléctrico.
+  synchronous: FULL
   backup:
     enabled: true
     interval-hours: 6
