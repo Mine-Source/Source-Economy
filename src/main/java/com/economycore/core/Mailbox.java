@@ -63,7 +63,14 @@ public final class Mailbox {
         UUID id = p.getUniqueId();
         if (i >= rows.size() || !p.isOnline()) { finish(p, given); return; }
         Row r = rows.get(i);
-        ItemStack tmpl = Inv.decodeOr(r.itemData(), null);
+        ItemStack tmpl = Inv.decode(r.itemData());
+        if (tmpl == null) {
+            // Keep the durable row untouched. Replacing corrupt/unreadable data with a barrier would destroy the owed item.
+            EconomyCore.get().getLogger().severe("Mailbox item could not be decoded; row retained for recovery. owner="
+                    + id + " row=" + r.id() + " source=" + r.source());
+            finish(p, given);
+            return;
+        }
         int fit = Inv.space(p, tmpl);
         if (fit <= 0) { finish(p, given); Msg.send(p, "mailbox-full"); return; }
         int take = Math.min(fit, r.amount());

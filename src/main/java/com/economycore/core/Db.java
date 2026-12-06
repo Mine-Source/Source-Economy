@@ -27,7 +27,8 @@ public final class Db {
         this.plugin = plugin;
         this.exec = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "Source-Economy-DB");
-            t.setDaemon(false);
+            // A stuck JDBC call must not keep the Minecraft process alive after shutdown.
+            t.setDaemon(true);
             return t;
         });
     }
@@ -155,15 +156,25 @@ public final class Db {
 
     public void shutdown() {
         exec.shutdown();
+        boolean stopped;
         try {
-            if (!exec.awaitTermination(20, TimeUnit.SECONDS)) {
-                plugin.getLogger().severe("Operaciones de base de datos pendientes tras 20 s: se cancelan.");
+            stopped = exec.awaitTermination(20, TimeUnit.SECONDS);
+            if (!stopped) {
+                plugin.getLogger().severe("Operaciones de base de datos pendientes tras 20 s; se solicita su cancelación.");
                 exec.shutdownNow();
-                if (!exec.awaitTermination(5, TimeUnit.SECONDS)) plugin.getLogger().severe("La base de datos sigue ocupada; se cierra igualmente.");
+                stopped = exec.awaitTermination(5, TimeUnit.SECONDS);
             }
         } catch (InterruptedException e) {
             exec.shutdownNow();
             Thread.currentThread().interrupt();
+            plugin.getLogger().severe("Apagado interrumpido: no se cerrará la conexión mientras el trabajador pueda seguir utilizándola.");
+            return;
+        }
+        if (!stopped) {
+            // Closing a JDBC connection concurrently with a still-running transaction can corrupt its outcome.
+            // The worker is daemonized, so it cannot hold the server process open.
+            plugin.getLogger().severe("El trabajador SQLite sigue activo; se omite el cierre concurrente de la conexión.");
+            return;
         }
         if (conn == null) return;
         try (Statement s = conn.createStatement()) {

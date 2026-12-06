@@ -188,6 +188,42 @@ public final class VaultBridge implements InvocationHandler {
         }
     }
 
+    /** Vault account existence is persisted per exposed currency, not inferred from player resolution. */
+    private boolean hasAccount(OfflinePlayer p) {
+        if (p == null) return false;
+        String c = cur();
+        try {
+            return pl.db().tx(tx -> Sql.count(tx,
+                    "SELECT COUNT(*) FROM balances WHERE owner_type='PLAYER' AND owner_id=? AND currency=?",
+                    p.getUniqueId().toString(), c) > 0).get(main() ? 750 : 5000, TimeUnit.MILLISECONDS);
+        } catch (Throwable t) {
+            if (com.economycore.core.Db.unwrap(t) instanceof InterruptedException) Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /** Creates the exposed account once, applying the configured starting balance exactly once. */
+    private boolean createPlayerAccount(OfflinePlayer p) {
+        if (p == null) return false;
+        String c = cur();
+        UUID u = p.getUniqueId();
+        Out<Boolean> o = confirmed(tx -> {
+            long exists = Sql.count(tx,
+                    "SELECT COUNT(*) FROM balances WHERE owner_type='PLAYER' AND owner_id=? AND currency=?",
+                    u.toString(), c);
+            if (exists == 0) {
+                BigDecimal start = pl.currencies().getOrDefault(c).startBalance();
+                if (start.signum() > 0) {
+                    Ledger.transfer(tx, Acct.SYSTEM, Acct.player(u), c, start, "START", "Vault account creation");
+                } else {
+                    Ledger.set(tx, Acct.player(u), c, BigDecimal.ZERO);
+                }
+            }
+            return true;
+        });
+        return o.ok() && Boolean.TRUE.equals(o.val());
+    }
+
     private BigDecimal amt(double d) { return Money.scale(cur(), BigDecimal.valueOf(d)); }
 
     private static boolean badAmount(double d) { return d < 0 || Double.isNaN(d) || Double.isInfinite(d); }
@@ -354,8 +390,8 @@ public final class VaultBridge implements InvocationHandler {
             case "format": return Money.plain(cur(), amt((Double) a[0]));
             case "currencyNamePlural":
             case "currencyNameSingular": return pl.currencies().getOrDefault(cur()).name();
-            case "hasAccount":
-            case "createPlayerAccount": return player(a[0]) != null;
+            case "hasAccount": return hasAccount(player(a[0]));
+            case "createPlayerAccount": return createPlayerAccount(player(a[0]));
             case "getBalance": {
                 OfflinePlayer p = player(a[0]);
                 if (p == null) return 0.0;

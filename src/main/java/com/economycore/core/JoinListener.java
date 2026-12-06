@@ -20,9 +20,10 @@ public final class JoinListener implements Listener {
 
     public void prepare(Player p) {
         UUID id = p.getUniqueId();
+        String playerName = p.getName();
         Acct a = Acct.player(id);
         pl.db().tx(tx -> {
-            Players.touch(tx, p);
+            Players.touch(tx, id, playerName);
             for (Currency c : pl.currencies().all()) {
                 long has = Sql.count(tx, "SELECT COUNT(*) FROM balances WHERE owner_type='PLAYER' AND owner_id=? AND currency=?", id.toString(), c.id());
                 if (has == 0) {
