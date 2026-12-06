@@ -173,7 +173,7 @@ public final class PShopService {
         UUID id = p.getUniqueId();
         String name = p.getName();
         return pl.db().tx(tx -> {
-            if (qty <= 0) throw new EcoException("invalid-amount");
+            if (qty <= 0 || qty > 100_000) throw new EcoException("invalid-amount");
             Item i = Sql.one(tx, "SELECT * FROM pshop_items WHERE id=?", PShopService::item, itemId);
             if (i == null) throw new EcoException("pshop-gone");
             Shop s = load(tx, i.shopId());
