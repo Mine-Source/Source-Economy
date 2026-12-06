@@ -65,14 +65,20 @@ public final class Mailbox {
     }
 
     private static void persistRefund(EconomyCore pl, UUID owner, String data, ItemStack fallback, int amount, String source, int attempt) {
-        if (!pl.isEnabled() && attempt > 0) {
-            pl.getLogger().severe("ITEMS NOT REFUNDED (plugin disabled before refund retry) owner=" + owner + " amount=" + amount + " source=" + source + " itemData=" + data);
+        if (attempt > 5) {
+            pl.getLogger().severe("ITEMS NOT REFUNDED after retry limit. Manual recovery required. owner=" + owner + " amount=" + amount + " source=" + source + " itemData=" + data);
             return;
         }
         pl.db().tx(tx -> { add(tx, owner, data, amount, source); return null; }).whenComplete((r, t) -> {
             if (t == null) return;
-            if (attempt < 5 && pl.isEnabled()) {
-                Tasks.later(20L, () -> persistRefund(pl, owner, data, fallback, amount, source, attempt + 1));
+            if (attempt < 5) {
+                java.util.concurrent.CompletableFuture.delayedExecutor(250L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        .execute(() -> persistRefund(pl, owner, data, fallback, amount, source, attempt + 1));
+                return;
+            }
+            if (!pl.isEnabled()) {
+                pl.getLogger().severe("ITEMS NOT REFUNDED (database unavailable during shutdown and player inventory cannot be accessed safely). Manual recovery required. owner="
+                        + owner + " amount=" + amount + " source=" + source + " itemData=" + data + " error=" + t);
                 return;
             }
             Tasks.sync(() -> {
