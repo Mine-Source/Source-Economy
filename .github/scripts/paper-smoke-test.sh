@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PLUGIN_JAR="${1:?Usage: paper-smoke-test.sh path/to/Source-Economy.jar}"
+PLUGIN_JAR="$(realpath "${1:?Usage: paper-smoke-test.sh path/to/Source-Economy.jar}")"
 TMP_DIR="$(mktemp -d)"
 SERVER_PID=""
 
