@@ -30,7 +30,7 @@ public final class Currencies {
         if (empty) {
             String def = plugin.getConfig().getString("economy.default-currency", "coins");
             List<?> list = plugin.getConfig().getMapList("economy.currencies");
-            boolean any = false;
+            List<Currency> configured = new ArrayList<>();
             for (Object o : list) {
                 if (!(o instanceof Map<?, ?> m)) continue;
                 if (m.get("id") == null) throw new IllegalArgumentException("economy.currencies contains an entry without an id");
@@ -44,16 +44,14 @@ public final class Currencies {
                 EcoException bad = validate(cur);
                 if (bad != null) throw new IllegalArgumentException("Invalid economy.currencies entry '" + id + "': " + bad.key());
                 if (map.putIfAbsent(id, cur) != null) throw new IllegalArgumentException("Duplicate currency id in economy.currencies: " + id);
-                insert(c, cur);
-                any = true;
+                configured.add(cur);
             }
-            if (!any) {
-                Currency fallback = new Currency("coins", "Monedas", "$", 2, new BigDecimal("100"), true, true, "&e");
-                insert(c, fallback);
-                map.put(fallback.id(), fallback);
+            if (configured.isEmpty()) {
+                configured.add(new Currency("coins", "Monedas", "$", 2, new BigDecimal("100"), true, true, "&e"));
             } else if (!map.containsKey(def)) {
                 throw new IllegalArgumentException("economy.default-currency '" + def + "' does not match any configured currency id");
             }
+            for (Currency cur : configured) insert(c, cur);
         }
         map.clear();
         int defaultCount = 0;
