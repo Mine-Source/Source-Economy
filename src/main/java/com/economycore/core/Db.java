@@ -176,11 +176,26 @@ public final class Db {
     }
 
     public void shutdown() {
+        ThreadPoolExecutor pool = (ThreadPoolExecutor) exec;
+        // Keep accepting completion-triggered refunds while the current queue drains.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        int quietChecks = 0;
+        try {
+            while (System.nanoTime() < deadline && quietChecks < 3) {
+                if (pool.getActiveCount() == 0 && pool.getQueue().isEmpty()) quietChecks++;
+                else quietChecks = 0;
+                Thread.sleep(100L);
+            }
+        } catch (InterruptedException e) {
+            exec.shutdown();
+            Thread.currentThread().interrupt();
+            plugin.getLogger().severe("Apagado interrumpido: SQLite seguirá drenando y la conexión no se cerrará concurrentemente.");
+            return;
+        }
         exec.shutdown();
         boolean stopped;
         try {
-            // Drain queued writes instead of interrupting them: a cancelled transaction may represent items
-            // already removed from a player's inventory and must be allowed to commit or report its failure.
+            // Never cancel queued writes: a transaction may represent items already removed from an inventory.
             stopped = exec.awaitTermination(60, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -188,9 +203,9 @@ public final class Db {
             return;
         }
         if (!stopped) {
-            int queued = exec instanceof ThreadPoolExecutor pool ? pool.getQueue().size() : -1;
-            plugin.getLogger().severe("El trabajador SQLite sigue activo tras 60 s (pendientes=" + queued
-                    + "); se deja drenar y se omite el cierre concurrente de la conexión.");
+            int queued = pool.getQueue().size();
+            plugin.getLogger().severe("El trabajador SQLite sigue activo tras el drenaje (pendientes=" + queued
+                    + "); se omite el cierre concurrente de la conexión.");
             return;
         }
         if (conn == null) return;
