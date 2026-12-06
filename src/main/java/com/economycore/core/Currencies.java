@@ -115,10 +115,15 @@ public final class Currencies {
         EcoException bad = validate(cur);
         if (bad != null) return CompletableFuture.failedFuture(bad);
         return plugin.db().tx(tx -> {
+            if (Sql.count(tx, "SELECT COUNT(*) FROM currencies WHERE id<>? AND LOWER(symbol)=LOWER(?)", cur.id(), cur.symbol()) > 0) {
+                throw new EcoException("currency-symbol-used", cur.symbol());
+            }
+            if (Sql.count(tx, "SELECT COUNT(*) FROM currencies WHERE id<>? AND LOWER(name)=LOWER(?)", cur.id(), cur.name()) > 0) {
+                throw new EcoException("currency-name-used", cur.name());
+            }
             if (cur.isDefault()) Sql.exec(tx, "UPDATE currencies SET is_default=0");
             insert(tx.c(), cur);
             Audit.log(tx, actor, "currency.save", cur.id(), cur.name() + " " + cur.symbol() + " dec=" + cur.decimals());
-            tx.afterCommit(() -> {});
             return null;
         }).thenAccept(v -> {
             if (cur.isDefault()) {
@@ -212,7 +217,6 @@ public final class Currencies {
             Audit.log(tx, actor, "currency.delete", from, "to=" + to + " rate=" + r.toPlainString() + " holders=" + holders + " total=" + total.toPlainString() + " rows=" + config);
             final BigDecimal fTotal = total;
             final long fConfig = config;
-            tx.afterCommit(() -> {});
             return new Impact(holders, fTotal, 0, 0, fConfig);
         }).thenApply(im -> {
             map.remove(from);
