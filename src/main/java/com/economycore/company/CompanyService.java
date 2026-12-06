@@ -233,7 +233,9 @@ public final class CompanyService {
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
             Member me = need(tx, id, u, "HIRE", admin);
+            if (!List.of("MEMBER", "DIRECTOR").contains(role)) throw new EcoException("invalid-number");
             if (role.equals("DIRECTOR") && !me.role().equals("CEO") && !admin) throw new EcoException("no-permission");
+            if (salary == null || salary.signum() < 0) throw new EcoException("invalid-amount");
             Players.Ref r = Players.require(tx, target);
             if (Sql.count(tx, "SELECT COUNT(*) FROM company_members WHERE company=? AND uuid=?", id, r.uuid().toString()) > 0) throw new EcoException("company-already-member");
             if (Sql.count(tx, "SELECT COUNT(*) FROM company_members WHERE company=?", id) >= pl.getConfig().getInt("companies.max-members", 50)) throw new EcoException("company-full");
@@ -272,8 +274,11 @@ public final class CompanyService {
         return pl.db().tx(tx -> {
             Member me = need(tx, id, u, null, admin);
             if (!me.role().equals("CEO") && !admin) throw new EcoException("no-permission");
+            if (!List.of("MEMBER", "DIRECTOR", "CEO").contains(role)) throw new EcoException("invalid-number");
             Company c = load(tx, id);
             if (memberUuid.equals(c.ceo())) throw new EcoException("company-ceo-fixed");
+            Member target = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, id, memberUuid);
+            if (target == null) throw new EcoException("player-not-found", memberUuid);
             if (role.equals("CEO")) {
                 if (!c.ceo().isEmpty()) {
                     Sql.exec(tx, "UPDATE company_members SET role='DIRECTOR', flags=? WHERE company=? AND uuid=?", CompanyModels.defaultFlags("DIRECTOR"), id, c.ceo());
