@@ -179,22 +179,18 @@ public final class Db {
         exec.shutdown();
         boolean stopped;
         try {
-            stopped = exec.awaitTermination(20, TimeUnit.SECONDS);
-            if (!stopped) {
-                plugin.getLogger().severe("Operaciones de base de datos pendientes tras 20 s; se solicita su cancelación.");
-                exec.shutdownNow();
-                stopped = exec.awaitTermination(5, TimeUnit.SECONDS);
-            }
+            // Drain queued writes instead of interrupting them: a cancelled transaction may represent items
+            // already removed from a player's inventory and must be allowed to commit or report its failure.
+            stopped = exec.awaitTermination(60, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
-            exec.shutdownNow();
             Thread.currentThread().interrupt();
-            plugin.getLogger().severe("Apagado interrumpido: no se cerrará la conexión mientras el trabajador pueda seguir utilizándola.");
+            plugin.getLogger().severe("Apagado interrumpido: SQLite seguirá drenando en segundo plano y la conexión no se cerrará concurrentemente.");
             return;
         }
         if (!stopped) {
-            // Closing a JDBC connection concurrently with a still-running transaction can corrupt its outcome.
-            // The worker is daemonized, so it cannot hold the server process open.
-            plugin.getLogger().severe("El trabajador SQLite sigue activo; se omite el cierre concurrente de la conexión.");
+            int queued = exec instanceof ThreadPoolExecutor pool ? pool.getQueue().size() : -1;
+            plugin.getLogger().severe("El trabajador SQLite sigue activo tras 60 s (pendientes=" + queued
+                    + "); se deja drenar y se omite el cierre concurrente de la conexión.");
             return;
         }
         if (conn == null) return;
