@@ -10,6 +10,7 @@ final class MoneyTest {
     @Test
     void parsesPlainAmountsAndThousandsSeparators() {
         assertEquals(new BigDecimal("1500"), Money.parse("1,500"));
+        assertEquals(new BigDecimal("1000.25"), Money.parse("1,000.25"));
         assertEquals(new BigDecimal("1500"), Money.parse("1500"));
         assertEquals(new BigDecimal("-25.50"), Money.parse("-25.50"));
     }
@@ -29,6 +30,9 @@ final class MoneyTest {
         assertNull(Money.parse(" "));
         assertNull(Money.parse("abc"));
         assertNull(Money.parse("1.2.3"));
+        assertNull(Money.parse("1,2,3"));
+        assertNull(Money.parse("12,34"));
+        assertNull(Money.parse("1234,567"));
         assertNull(Money.parse("1234567890123456789012345"));
     }
 
