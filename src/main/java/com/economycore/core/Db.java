@@ -10,7 +10,7 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
@@ -19,23 +19,27 @@ import java.util.logging.Level;
 /** SQLite access. A single writer thread serialises every transaction, which makes each one atomic and race free. */
 public final class Db {
     private final EconomyCore plugin;
+    private static final int MAX_QUEUED_TRANSACTIONS = 2048;
     private final ExecutorService exec;
     private Connection conn;
     private File file;
 
     public Db(EconomyCore plugin) {
         this.plugin = plugin;
-        this.exec = Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "Source-Economy-DB");
-            // A stuck JDBC call must not keep the Minecraft process alive after shutdown.
-            t.setDaemon(true);
-            return t;
-        });
+        this.exec = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+                new java.util.concurrent.ArrayBlockingQueue<>(MAX_QUEUED_TRANSACTIONS), r -> {
+                    Thread t = new Thread(r, "Source-Economy-DB");
+                    // A stuck JDBC call must not keep the Minecraft process alive after shutdown.
+                    t.setDaemon(true);
+                    return t;
+                }, new ThreadPoolExecutor.AbortPolicy());
     }
 
     public File backupDir() {
         File d = new File(plugin.getDataFolder(), "backups");
-        d.mkdirs();
+        if (!d.isDirectory() && !d.mkdirs() && !d.isDirectory()) {
+            throw new IllegalStateException("No se pudo crear el directorio de copias: " + d);
+        }
         return d;
     }
 
@@ -56,10 +60,15 @@ public final class Db {
                 + " cargado desde " + driver.getClass().getProtectionDomain().getCodeSource());
         conn = driver.connect("jdbc:sqlite:" + file.getAbsolutePath(), new java.util.Properties());
         if (conn == null) throw new SQLException("El controlador SQLite rechazó la URL de conexión");
+        String synchronous = plugin.getConfig().getString("database.synchronous", "FULL");
+        if (synchronous == null || !java.util.Set.of("FULL", "NORMAL").contains(synchronous.toUpperCase(java.util.Locale.ROOT))) {
+            plugin.getLogger().warning("database.synchronous inválido; se usará FULL para priorizar la durabilidad.");
+            synchronous = "FULL";
+        }
         try (Statement s = conn.createStatement()) {
             s.execute("PRAGMA journal_mode=WAL");
-            s.execute("PRAGMA synchronous=NORMAL");
-            s.execute("PRAGMA foreign_keys=OFF");
+            s.execute("PRAGMA synchronous=" + synchronous.toUpperCase(java.util.Locale.ROOT));
+            s.execute("PRAGMA foreign_keys=ON");
             s.execute("PRAGMA busy_timeout=5000");
         }
         Migrations.run(this, conn);
@@ -79,20 +88,25 @@ public final class Db {
     }
 
     private <T> void runTx(SqlFn<T> fn, CompletableFuture<T> f) {
-        Tx tx = new Tx(conn);
+        Connection c = conn;
+        if (c == null) {
+            f.completeExceptionally(new IllegalStateException("La base de datos no está abierta"));
+            return;
+        }
+        Tx tx = new Tx(c);
         T r;
         try {
-            conn.setAutoCommit(false);
+            c.setAutoCommit(false);
             r = fn.apply(tx);
-            conn.commit();
+            c.commit();
         } catch (Throwable t) {
-            try { conn.rollback(); } catch (SQLException e) { plugin.getLogger().log(Level.SEVERE, "Rollback failed", e); }
+            try { c.rollback(); } catch (Throwable e) { plugin.getLogger().log(Level.SEVERE, "Rollback failed", e); }
             if (!(t instanceof EcoException)) plugin.getLogger().log(Level.SEVERE, "Database error", t);
-            try { conn.setAutoCommit(true); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e); }
+            try { c.setAutoCommit(true); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e); }
             f.completeExceptionally(t);
             return;
         }
-        try { conn.setAutoCommit(true); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e); }
+        try { c.setAutoCommit(true); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e); }
         // The commit already happened: a failure in the post-commit hooks must never be reported as a failed transaction.
         try { tx.finish(); } catch (Throwable t) { plugin.getLogger().log(Level.SEVERE, "Post-commit hook failed", t); }
         f.complete(r);
@@ -113,6 +127,9 @@ public final class Db {
 
     /** Creates a consistent snapshot using VACUUM INTO (safe with WAL). */
     public CompletableFuture<File> backup(String label) {
+        if (label == null || !label.matches("[a-zA-Z0-9_-]{1,40}")) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Etiqueta de copia inválida"));
+        }
         CompletableFuture<File> f = new CompletableFuture<>();
         try {
             exec.execute(() -> {
@@ -121,6 +138,7 @@ public final class Db {
                     try (Statement s = conn.createStatement()) {
                         s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
                     }
+                    if (!out.isFile() || out.length() == 0) throw new SQLException("La copia de seguridad está vacía");
                     rotate();
                     f.complete(out);
                 } catch (Throwable t) {
@@ -135,45 +153,64 @@ public final class Db {
     }
 
     /** Used by migrations during open(), already on the calling thread. */
-    void backupNow(String label) {
+    void backupNow(String label) throws SQLException {
+        if (label == null || !label.matches("[a-zA-Z0-9_-]{1,40}")) {
+            throw new SQLException("Etiqueta de copia previa a migración inválida");
+        }
         try {
             File out = new File(backupDir(), label + "-" + new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date()) + ".db");
             try (Statement s = conn.createStatement()) {
                 s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
             }
+            if (!out.isFile() || out.length() == 0) throw new SQLException("La copia previa a migración está vacía");
+            rotate();
         } catch (Throwable t) {
-            plugin.getLogger().log(Level.WARNING, "Pre-migration backup failed", t);
+            plugin.getLogger().log(Level.SEVERE, "Pre-migration backup failed; migration aborted to protect existing data.", t);
+            throw t instanceof SQLException se ? se : new SQLException("No se pudo crear la copia previa a la migración; se cancela la migración.", t);
         }
     }
 
     private void rotate() {
-        int keep = plugin.getConfig().getInt("database.backup.keep", 20);
-        File[] files = backupDir().listFiles((d, n) -> n.startsWith("economy-") && n.endsWith(".db"));
+        int keep = Math.max(1, Math.min(100, plugin.getConfig().getInt("database.backup.keep", 20)));
+        File[] files = backupDir().listFiles((d, n) -> n.endsWith(".db"));
         if (files == null || files.length <= keep) return;
         Arrays.sort(files, Comparator.comparingLong(File::lastModified));
-        for (int i = 0; i < files.length - keep; i++) files[i].delete();
+        for (int i = 0; i < files.length - keep; i++) {
+            if (!files[i].delete() && files[i].exists()) plugin.getLogger().warning("No se pudo rotar la copia antigua: " + files[i].getName());
+        }
     }
 
     public void shutdown() {
+        ThreadPoolExecutor pool = (ThreadPoolExecutor) exec;
+        // Keep accepting completion-triggered refunds while the current queue drains.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        int quietChecks = 0;
+        try {
+            while (System.nanoTime() < deadline && quietChecks < 10) {
+                if (pool.getActiveCount() == 0 && pool.getQueue().isEmpty()) quietChecks++;
+                else quietChecks = 0;
+                Thread.sleep(100L);
+            }
+        } catch (InterruptedException e) {
+            exec.shutdown();
+            Thread.currentThread().interrupt();
+            plugin.getLogger().severe("Apagado interrumpido: SQLite seguirá drenando y la conexión no se cerrará concurrentemente.");
+            return;
+        }
         exec.shutdown();
         boolean stopped;
         try {
-            stopped = exec.awaitTermination(20, TimeUnit.SECONDS);
-            if (!stopped) {
-                plugin.getLogger().severe("Operaciones de base de datos pendientes tras 20 s; se solicita su cancelación.");
-                exec.shutdownNow();
-                stopped = exec.awaitTermination(5, TimeUnit.SECONDS);
-            }
+            // Never cancel queued writes: a transaction may represent items already removed from an inventory.
+            stopped = exec.awaitTermination(10, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
-            exec.shutdownNow();
             Thread.currentThread().interrupt();
-            plugin.getLogger().severe("Apagado interrumpido: no se cerrará la conexión mientras el trabajador pueda seguir utilizándola.");
+            plugin.getLogger().severe("Apagado interrumpido: SQLite seguirá drenando en segundo plano y la conexión no se cerrará concurrentemente.");
             return;
         }
         if (!stopped) {
-            // Closing a JDBC connection concurrently with a still-running transaction can corrupt its outcome.
-            // The worker is daemonized, so it cannot hold the server process open.
-            plugin.getLogger().severe("El trabajador SQLite sigue activo; se omite el cierre concurrente de la conexión.");
+            int queued = pool.getQueue().size();
+            plugin.getLogger().severe("El trabajador SQLite sigue activo tras el drenaje (pendientes=" + queued
+                    + "); se omite el cierre concurrente de la conexión.");
             return;
         }
         if (conn == null) return;

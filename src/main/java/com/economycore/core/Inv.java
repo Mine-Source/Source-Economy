@@ -13,6 +13,7 @@ import org.bukkit.util.io.BukkitObjectOutputStream;
 
 /** Inventory helpers (main thread) and portable item serialisation. */
 public final class Inv {
+    private static final int MAX_ITEM_BYTES = 1_048_576;
     private Inv() {}
 
     /** Serialises a template (amount normalised to 1). */
@@ -24,6 +25,7 @@ public final class Inv {
             try (BukkitObjectOutputStream out = new BukkitObjectOutputStream(bos)) {
                 out.writeObject(c);
             }
+            if (bos.size() > MAX_ITEM_BYTES) throw new IllegalArgumentException("Serialized item exceeds 1 MiB");
             return Base64.getEncoder().encodeToString(bos.toByteArray());
         } catch (Exception e) {
             throw new IllegalStateException("Cannot serialise item", e);
@@ -37,6 +39,7 @@ public final class Inv {
             try (BukkitObjectOutputStream out = new BukkitObjectOutputStream(bos)) {
                 out.writeObject(it.clone());
             }
+            if (bos.size() > MAX_ITEM_BYTES) throw new IllegalArgumentException("Serialized item exceeds 1 MiB");
             return Base64.getEncoder().encodeToString(bos.toByteArray());
         } catch (Exception e) {
             throw new IllegalStateException("Cannot serialise item", e);
@@ -45,8 +48,14 @@ public final class Inv {
 
     public static ItemStack decode(String data) {
         if (data == null || data.isEmpty()) return null;
-        try (BukkitObjectInputStream in = new BukkitObjectInputStream(new ByteArrayInputStream(Base64.getDecoder().decode(data)))) {
-            return (ItemStack) in.readObject();
+        if (data.length() > (MAX_ITEM_BYTES * 4L / 3L) + 8L) return null;
+        try {
+            byte[] bytes = Base64.getDecoder().decode(data);
+            if (bytes.length > MAX_ITEM_BYTES) return null;
+            try (BukkitObjectInputStream in = new BukkitObjectInputStream(new ByteArrayInputStream(bytes))) {
+                Object decoded = in.readObject();
+                return decoded instanceof ItemStack item ? item : null;
+            }
         } catch (Exception e) {
             return null;
         }
@@ -114,18 +123,20 @@ public final class Inv {
 
     /** Adds items; whatever does not fit is returned (count). */
     public static int give(Player p, ItemStack tmpl, int amount) {
+        if (p == null || isEmpty(tmpl) || amount <= 0) return Math.max(0, amount);
         int left = amount;
         int max = Math.max(1, tmpl.getMaxStackSize());
         while (left > 0) {
-            ItemStack s = tmpl.clone();
-            s.setAmount(Math.min(max, left));
-            java.util.Map<Integer, ItemStack> rest = p.getInventory().addItem(s);
-            if (!rest.isEmpty()) {
-                int r = 0;
-                for (ItemStack x : rest.values()) r += x.getAmount();
-                return left - s.getAmount() + r;
-            }
-            left -= s.getAmount();
+            int requested = Math.min(max, left);
+            ItemStack stack = tmpl.clone();
+            stack.setAmount(requested);
+            // Some implementations mutate the input stack; the leftovers map is the authoritative result.
+            java.util.Map<Integer, ItemStack> rest = p.getInventory().addItem(stack);
+            int remaining = 0;
+            for (ItemStack leftover : rest.values()) remaining += leftover.getAmount();
+            remaining = Math.min(requested, remaining);
+            left -= requested - remaining;
+            if (remaining > 0) return left;
         }
         return 0;
     }

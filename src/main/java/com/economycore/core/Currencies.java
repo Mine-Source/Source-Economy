@@ -26,32 +26,62 @@ public final class Currencies {
         try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM currencies")) {
             empty = rs.next() && rs.getInt(1) == 0;
         }
+        map.clear();
         if (empty) {
             String def = plugin.getConfig().getString("economy.default-currency", "coins");
+            def = def == null || def.isBlank() ? "coins" : def.trim().toLowerCase(java.util.Locale.ROOT);
             List<?> list = plugin.getConfig().getMapList("economy.currencies");
-            boolean any = false;
+            List<Currency> configured = new ArrayList<>();
             for (Object o : list) {
                 if (!(o instanceof Map<?, ?> m)) continue;
-                String id = String.valueOf(m.get("id")).toLowerCase();
+                if (m.get("id") == null) throw new IllegalArgumentException("economy.currencies contains an entry without an id");
+                String id = String.valueOf(m.get("id")).toLowerCase(java.util.Locale.ROOT);
                 String name = m.get("name") == null ? id : String.valueOf(m.get("name"));
                 String sym = m.get("symbol") == null ? "$" : String.valueOf(m.get("symbol"));
                 int dec = m.get("decimals") == null ? 2 : Integer.parseInt(String.valueOf(m.get("decimals")));
                 String sb = m.get("start-balance") == null ? "0" : String.valueOf(m.get("start-balance"));
                 boolean tr = m.get("transferable") == null || Boolean.parseBoolean(String.valueOf(m.get("transferable")));
-                insert(c, new Currency(id, name, sym, dec, new BigDecimal(sb), tr, id.equals(def), "&e"));
-                any = true;
+                Currency cur = new Currency(id, name, sym, dec, new BigDecimal(sb), tr, id.equals(def), "&e");
+                EcoException bad = validate(cur);
+                if (bad != null) throw new IllegalArgumentException("Invalid economy.currencies entry '" + id + "': " + bad.key());
+                if (map.putIfAbsent(id, cur) != null) throw new IllegalArgumentException("Duplicate currency id in economy.currencies: " + id);
+                configured.add(cur);
             }
-            if (!any) insert(c, new Currency("coins", "Monedas", "$", 2, new BigDecimal("100"), true, true, "&e"));
+            if (configured.isEmpty()) {
+                configured.add(new Currency("coins", "Monedas", "$", 2, new BigDecimal("100"), true, true, "&e"));
+            } else if (!map.containsKey(def)) {
+                throw new IllegalArgumentException("economy.default-currency '" + def + "' does not match any configured currency id");
+            }
+            for (Currency cur : configured) insert(c, cur);
         }
         map.clear();
-        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT * FROM currencies")) {
+        int defaultCount = 0;
+        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT * FROM currencies ORDER BY id")) {
             while (rs.next()) {
                 Currency cur = read(rs);
+                EcoException bad = validate(cur);
+                if (bad != null && !bad.key().equals("currency-symbol-used") && !bad.key().equals("currency-name-used")) {
+                    throw new java.sql.SQLException("Invalid persisted currency '" + cur.id() + "': " + bad.key());
+                }
+                if (bad != null) plugin.getLogger().warning("Persisted currencies share a name or symbol ('" + cur.id()
+                        + "'); existing data is kept for compatibility. New duplicates are blocked.");
                 map.put(cur.id(), cur);
-                if (cur.isDefault()) defaultId = cur.id();
+                if (cur.isDefault()) {
+                    defaultCount++;
+                    defaultId = cur.id();
+                }
             }
         }
-        if (!map.containsKey(defaultId) && !map.isEmpty()) defaultId = map.keySet().iterator().next();
+        if (defaultCount > 1) throw new java.sql.SQLException("More than one default currency is configured");
+        if (!map.isEmpty() && defaultCount == 0) {
+            defaultId = map.keySet().stream().sorted().findFirst().orElseThrow();
+            try (java.sql.PreparedStatement ps = c.prepareStatement("UPDATE currencies SET is_default=CASE WHEN id=? THEN 1 ELSE 0 END")) {
+                ps.setString(1, defaultId);
+                ps.executeUpdate();
+            }
+            Currency chosen = map.get(defaultId);
+            map.put(defaultId, new Currency(chosen.id(), chosen.name(), chosen.symbol(), chosen.decimals(), chosen.startBalance(), chosen.transferable(), true, chosen.color()));
+        }
     }
 
     private static Currency read(ResultSet rs) throws java.sql.SQLException {
@@ -96,11 +126,12 @@ public final class Currencies {
     /** Create or update a currency (unlimited count). */
     /** Poka-Yoke: everything that could make a currency ambiguous or broken is rejected before it is stored. */
     private EcoException validate(Currency cur) {
-        if (cur.id() == null || !cur.id().matches("[a-z0-9_]{1,24}")) return new EcoException("currency-bad-id");
+        if (cur.id() == null || !cur.id().matches("[a-z0-9_-]{1,24}")) return new EcoException("currency-bad-id");
         if (cur.name() == null || cur.name().isBlank() || cur.name().length() > 32) return new EcoException("currency-bad-name");
         if (cur.symbol() == null || cur.symbol().isBlank() || cur.symbol().length() > 6) return new EcoException("currency-bad-symbol");
         if (cur.decimals() < 0 || cur.decimals() > 8) return new EcoException("invalid-number");
-        if (cur.startBalance() == null || cur.startBalance().signum() < 0) return new EcoException("invalid-amount");
+        if (cur.startBalance() == null || cur.startBalance().signum() < 0
+                || cur.startBalance().precision() - cur.startBalance().scale() > 24) return new EcoException("invalid-amount");
         for (Currency o : map.values()) {
             if (o.id().equals(cur.id())) continue;
             if (o.symbol().equalsIgnoreCase(cur.symbol())) return new EcoException("currency-symbol-used", o.name());
@@ -115,10 +146,15 @@ public final class Currencies {
         EcoException bad = validate(cur);
         if (bad != null) return CompletableFuture.failedFuture(bad);
         return plugin.db().tx(tx -> {
+            if (Sql.count(tx, "SELECT COUNT(*) FROM currencies WHERE id<>? AND LOWER(symbol)=LOWER(?)", cur.id(), cur.symbol()) > 0) {
+                throw new EcoException("currency-symbol-used", cur.symbol());
+            }
+            if (Sql.count(tx, "SELECT COUNT(*) FROM currencies WHERE id<>? AND LOWER(name)=LOWER(?)", cur.id(), cur.name()) > 0) {
+                throw new EcoException("currency-name-used", cur.name());
+            }
             if (cur.isDefault()) Sql.exec(tx, "UPDATE currencies SET is_default=0");
             insert(tx.c(), cur);
             Audit.log(tx, actor, "currency.save", cur.id(), cur.name() + " " + cur.symbol() + " dec=" + cur.decimals());
-            tx.afterCommit(() -> {});
             return null;
         }).thenAccept(v -> {
             if (cur.isDefault()) {
@@ -212,7 +248,6 @@ public final class Currencies {
             Audit.log(tx, actor, "currency.delete", from, "to=" + to + " rate=" + r.toPlainString() + " holders=" + holders + " total=" + total.toPlainString() + " rows=" + config);
             final BigDecimal fTotal = total;
             final long fConfig = config;
-            tx.afterCommit(() -> {});
             return new Impact(holders, fTotal, 0, 0, fConfig);
         }).thenApply(im -> {
             map.remove(from);
