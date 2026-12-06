@@ -314,12 +314,15 @@ public final class CompanyService {
         String data = tmpl == null ? null : Inv.encode(tmpl);
         String mat = tmpl == null ? null : tmpl.getType().name();
         if (!"PRODUCT".equals(kind) && !"SERVICE".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        if (name == null || name.isBlank() || name.length() > 64) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (stock < 0 || stock > 1_000_000) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (tmpl == null && "PRODUCT".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             Company c = load(tx, id);
             need(tx, id, u, "PRODUCTS", admin);
             if (price == null || price.signum() <= 0) throw new EcoException("invalid-amount");
+            int maxProducts = Math.max(1, Math.min(500, pl.getConfig().getInt("companies.max-products", 100)));
+            if (Sql.count(tx, "SELECT COUNT(*) FROM company_products WHERE company=? AND active=1", id) >= maxProducts) throw new EcoException("company-full");
             if (command != null && !command.isBlank() && (!canCreateCommands || !"SERVICE".equals(kind))) throw new EcoException("no-permission");
             return Sql.insert(tx, "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,description,command,last_produce) VALUES(?,?,?,?,?,?,?,?,?,?)",
                     id, kind, name, data, mat, Money.scale(c.currency(), price), kind.equals("SERVICE") ? -1 : stock, "", command, System.currentTimeMillis());
@@ -383,7 +386,10 @@ public final class CompanyService {
                 long due = pr.produceInterval() * 60_000L;
                 long cycles = (now - pr.lastProduce()) / due;
                 if (cycles <= 0) continue;
-                long ns = pr.stock() + cycles * pr.produceAmount();
+                long produced;
+                try { produced = Math.multiplyExact(cycles, (long) pr.produceAmount()); }
+                catch (ArithmeticException overflow) { produced = Long.MAX_VALUE; }
+                long ns = produced > Integer.MAX_VALUE - (long) pr.stock() ? Integer.MAX_VALUE : pr.stock() + produced;
                 if (pr.produceCap() > 0) ns = Math.min(ns, Math.max(pr.produceCap(), pr.stock()));
                 Sql.exec(tx, "UPDATE company_products SET stock=?, last_produce=last_produce+? WHERE id=?", (int) Math.min(ns, Integer.MAX_VALUE), cycles * due, pr.id());
             }
