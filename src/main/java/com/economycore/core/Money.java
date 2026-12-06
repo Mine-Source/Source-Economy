@@ -43,8 +43,13 @@ public final class Money {
     /** Parses "1500", "1.5k", "2m", "3b". Returns null when invalid. */
     public static BigDecimal parse(String s) {
         if (s == null) return null;
-        s = s.trim().toLowerCase(Locale.ROOT).replace(",", "");
+        s = s.trim().toLowerCase(Locale.ROOT);
         if (s.isEmpty()) return null;
+        // Commas are accepted only as correctly grouped thousands separators.
+        if (s.indexOf(',') >= 0) {
+            if (!s.matches("[+-]?\\d{1,3}(,\\d{3})+(\\.\\d+)?[kmbt]?")) return null;
+            s = s.replace(",", "");
+        }
         BigDecimal mult = BigDecimal.ONE;
         char last = s.charAt(s.length() - 1);
         if (last == 'k') mult = BigDecimal.valueOf(1_000L);
