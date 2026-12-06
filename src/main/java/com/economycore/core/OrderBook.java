@@ -75,14 +75,17 @@ public final class OrderBook {
         BigDecimal money = BigDecimal.ZERO;
         BigDecimal comm = commission.get();
         long now = System.currentTimeMillis();
-        List<Order> book = Sql.list(tx, "SELECT * FROM " + table + " WHERE product=? AND state='OPEN' AND side=? ORDER BY pnum " + (buy ? "ASC" : "DESC") + ", id ASC LIMIT 500",
-                OrderBook::map, product, buy ? "SELL" : "BUY");
+        List<Order> book = Sql.list(tx, "SELECT * FROM " + table + " WHERE product=? AND state='OPEN' AND side=? AND owner<>? ORDER BY pnum "
+                        + (buy ? "ASC" : "DESC") + ", id ASC LIMIT 501",
+                OrderBook::map, product, buy ? "SELL" : "BUY", owner.toString());
+        int processed = 0;
+        boolean priceBlocked = false;
         for (Order r : book) {
-            if (remaining <= 0) break;
-            if (r.owner().equals(owner.toString())) continue;
+            if (remaining <= 0 || processed >= 500) break;
+            processed++;
             if (price != null) {
                 int c = r.price().compareTo(price);
-                if (buy ? c > 0 : c < 0) break;
+                if (buy ? c > 0 : c < 0) { priceBlocked = true; break; }
             }
             int qty = Math.min(remaining, r.remaining());
             BigDecimal cost = Money.scale(cur, r.price().multiply(BigDecimal.valueOf(qty)));
@@ -101,6 +104,11 @@ public final class OrderBook {
             int nf = r.filled() + qty;
             Sql.exec(tx, "UPDATE " + table + " SET filled=?, state=?, updated=? WHERE id=?", nf, nf >= r.amount() ? "DONE" : "OPEN", now, r.id());
             remaining -= qty;
+        }
+        if (!ioc && remaining > 0 && !priceBlocked && book.size() > 500) {
+            Order next = book.get(500);
+            boolean nextCrosses = price == null || (buy ? next.price().compareTo(price) <= 0 : next.price().compareTo(price) >= 0);
+            if (nextCrosses) throw new EcoException("orderbook-busy");
         }
         long id = 0;
         if (remaining > 0) {
