@@ -305,13 +305,17 @@ public final class CompanyService {
     // ---------- products ----------
     public CompletableFuture<Long> addProduct(Player p, String id, String kind, String name, ItemStack tmpl, int stock, BigDecimal price, String command, boolean admin) {
         UUID u = p.getUniqueId();
+        boolean canCreateCommands = p.hasPermission("economycore.admin");
         String data = tmpl == null ? null : Inv.encode(tmpl);
         String mat = tmpl == null ? null : tmpl.getType().name();
+        if (!"PRODUCT".equals(kind) && !"SERVICE".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-product-kind"));
+        if (stock < 0 || stock > 1_000_000) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        if (tmpl == null && "PRODUCT".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-product"));
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             Company c = load(tx, id);
             need(tx, id, u, "PRODUCTS", admin);
-            if (price.signum() <= 0) throw new EcoException("invalid-amount");
-            if (command != null && !command.isEmpty() && !p.hasPermission("economycore.admin")) throw new EcoException("no-permission");
+            if (price == null || price.signum() <= 0) throw new EcoException("invalid-amount");
+            if (command != null && !command.isBlank() && !canCreateCommands) throw new EcoException("no-permission");
             return Sql.insert(tx, "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,description,command,last_produce) VALUES(?,?,?,?,?,?,?,?,?,?)",
                     id, kind, name, data, mat, Money.scale(c.currency(), price), kind.equals("SERVICE") ? -1 : stock, "", command, System.currentTimeMillis());
         });
@@ -322,6 +326,7 @@ public final class CompanyService {
     /** Items already removed from the inventory; stock increases, items return via mailbox on failure. */
     public CompletableFuture<Void> addStock(Player p, long productId, int qty, boolean admin) {
         UUID u = p.getUniqueId();
+        if (qty <= 0 || qty > 100_000) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         return pl.db().tx(tx -> {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
             if (pr == null) throw new EcoException("product-gone");
@@ -336,6 +341,7 @@ public final class CompanyService {
     public CompletableFuture<BuyResult> buy(Player p, long productId, int qty) {
         UUID id = p.getUniqueId();
         String pname = p.getName();
+        BigDecimal corp = Money.dec(pl.getConfig().getString("companies.corporate-tax-percent", "5"), BigDecimal.ZERO);
         return pl.db().tx(tx -> {
             if (qty <= 0 || qty > 100000) throw new EcoException("invalid-amount");
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
@@ -344,7 +350,7 @@ public final class CompanyService {
             boolean item = pr.kind().equals("PRODUCT");
             if (item && pr.stock() < qty) throw new EcoException("out-of-stock");
             BigDecimal total = Money.scale(c.currency(), pr.price().multiply(BigDecimal.valueOf(qty)));
-            BigDecimal corp = Money.dec(pl.getConfig().getString("companies.corporate-tax-percent", "5"), BigDecimal.ZERO);
+            if (pr.kind().equals("SERVICE") && pr.command() != null && qty > 64) throw new EcoException("invalid-amount");
             Ledger.Settlement st = Ledger.settle(tx, Acct.player(id), Acct.company(c.id()), c.currency(), total, corp, null, null, "COMPANY_SALE", c.name() + ": " + pr.name() + " x" + qty);
             book(tx, c.id(), "SALE", st.net(), pr.name() + " x" + qty + " (" + pname + ")");
             if (st.tax().add(st.commission()).signum() > 0) book(tx, c.id(), "TAX", st.commission().add(st.tax()).negate(), "impuesto corporativo");
