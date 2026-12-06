@@ -284,13 +284,15 @@ public final class VaultBridge implements InvocationHandler {
         try { return f.get(main() ? 1500 : 5000, TimeUnit.MILLISECONDS); } catch (Throwable t) { return null; }
     }
 
-    /** Committed bank balance, or null while unreadable. */
-    private BigDecimal bankBal(String id) {
-        String c = bankCur.get(id);
-        if (c == null) return null;
-        BigDecimal b = Ledger.CACHE.get(Acct.bank(id).key(c));
-        if (b != null) return b;
-        return block(pl.db().tx(tx -> Ledger.bal(tx, Acct.bank(id), c)));
+    private record BankBalance(String currency, BigDecimal amount) {}
+
+    /** Reads the live account row as well as its balance; a stale cache must never resurrect a deleted bank. */
+    private BankBalance bankSnapshot(String id) {
+        return block(pl.db().tx(tx -> {
+            String currency = Sql.one(tx, "SELECT currency FROM bank_accounts WHERE id=?", rs -> rs.getString(1), id);
+            if (currency == null) return null;
+            return new BankBalance(currency, Ledger.bal(tx, Acct.bank(id), currency));
+        }));
     }
 
     private Object createBank(String name, OfflinePlayer owner) {
@@ -335,18 +337,19 @@ public final class VaultBridge implements InvocationHandler {
     private Object bankBalance(String name) {
         String id = banks.get(name == null ? "" : name.toLowerCase());
         if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
-        BigDecimal b = bankBal(id);
-        return b == null ? resp(0, 0, "FAILURE", PENDING_MSG) : resp(0, b.doubleValue(), "SUCCESS", null);
+        BankBalance b = bankSnapshot(id);
+        return b == null ? resp(0, 0, "FAILURE", PENDING_MSG) : resp(0, b.amount().doubleValue(), "SUCCESS", null);
     }
 
     private Object bankHas(String name, double d) {
         String id = banks.get(name == null ? "" : name.toLowerCase());
         if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
         if (badAmount(d)) return resp(0, 0, "FAILURE", "Cantidad inválida");
-        BigDecimal av = bankBal(id);
-        if (av == null) return resp(0, 0, "FAILURE", PENDING_MSG);
-        BigDecimal need = Money.scale(bankCur.get(id), BigDecimal.valueOf(d));
-        return av.compareTo(need) >= 0 ? resp(d, av.doubleValue(), "SUCCESS", null) : resp(0, av.doubleValue(), "FAILURE", "Fondos insuficientes");
+        BankBalance snapshot = bankSnapshot(id);
+        if (snapshot == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
+        BigDecimal need = Money.scale(snapshot.currency(), BigDecimal.valueOf(d));
+        return snapshot.amount().compareTo(need) >= 0 ? resp(d, snapshot.amount().doubleValue(), "SUCCESS", null)
+                : resp(0, snapshot.amount().doubleValue(), "FAILURE", "Fondos insuficientes");
     }
 
     private Object bankMove(String name, double d, boolean withdraw) {
