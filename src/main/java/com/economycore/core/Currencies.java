@@ -26,32 +26,55 @@ public final class Currencies {
         try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM currencies")) {
             empty = rs.next() && rs.getInt(1) == 0;
         }
+        map.clear();
         if (empty) {
             String def = plugin.getConfig().getString("economy.default-currency", "coins");
             List<?> list = plugin.getConfig().getMapList("economy.currencies");
             boolean any = false;
             for (Object o : list) {
                 if (!(o instanceof Map<?, ?> m)) continue;
-                String id = String.valueOf(m.get("id")).toLowerCase();
+                if (m.get("id") == null) throw new IllegalArgumentException("economy.currencies contains an entry without an id");
+                String id = String.valueOf(m.get("id")).toLowerCase(java.util.Locale.ROOT);
                 String name = m.get("name") == null ? id : String.valueOf(m.get("name"));
                 String sym = m.get("symbol") == null ? "$" : String.valueOf(m.get("symbol"));
                 int dec = m.get("decimals") == null ? 2 : Integer.parseInt(String.valueOf(m.get("decimals")));
                 String sb = m.get("start-balance") == null ? "0" : String.valueOf(m.get("start-balance"));
                 boolean tr = m.get("transferable") == null || Boolean.parseBoolean(String.valueOf(m.get("transferable")));
-                insert(c, new Currency(id, name, sym, dec, new BigDecimal(sb), tr, id.equals(def), "&e"));
+                Currency cur = new Currency(id, name, sym, dec, new BigDecimal(sb), tr, id.equals(def), "&e");
+                EcoException bad = validate(cur);
+                if (bad != null) throw new IllegalArgumentException("Invalid economy.currencies entry '" + id + "': " + bad.key());
+                if (map.putIfAbsent(id, cur) != null) throw new IllegalArgumentException("Duplicate currency id in economy.currencies: " + id);
+                insert(c, cur);
                 any = true;
             }
-            if (!any) insert(c, new Currency("coins", "Monedas", "$", 2, new BigDecimal("100"), true, true, "&e"));
-        }
-        map.clear();
-        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT * FROM currencies")) {
-            while (rs.next()) {
-                Currency cur = read(rs);
-                map.put(cur.id(), cur);
-                if (cur.isDefault()) defaultId = cur.id();
+            if (!any) {
+                Currency fallback = new Currency("coins", "Monedas", "$", 2, new BigDecimal("100"), true, true, "&e");
+                insert(c, fallback);
+                map.put(fallback.id(), fallback);
             }
         }
-        if (!map.containsKey(defaultId) && !map.isEmpty()) defaultId = map.keySet().iterator().next();
+        map.clear();
+        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT * FROM currencies ORDER BY id")) {
+            while (rs.next()) {
+                Currency cur = read(rs);
+                EcoException bad = validate(cur);
+                if (bad != null) throw new java.sql.SQLException("Invalid persisted currency '" + cur.id() + "': " + bad.key());
+                map.put(cur.id(), cur);
+                if (cur.isDefault()) {
+                    if (!defaultId.equals("coins") && !defaultId.equals(cur.id())) throw new java.sql.SQLException("More than one default currency is configured");
+                    defaultId = cur.id();
+                }
+            }
+        }
+        if (!map.isEmpty() && map.values().stream().noneMatch(Currency::isDefault)) {
+            defaultId = map.keySet().stream().sorted().findFirst().orElseThrow();
+            try (java.sql.PreparedStatement ps = c.prepareStatement("UPDATE currencies SET is_default=CASE WHEN id=? THEN 1 ELSE 0 END")) {
+                ps.setString(1, defaultId);
+                ps.executeUpdate();
+            }
+            Currency chosen = map.get(defaultId);
+            map.put(defaultId, new Currency(chosen.id(), chosen.name(), chosen.symbol(), chosen.decimals(), chosen.startBalance(), chosen.transferable(), true, chosen.color()));
+        }
     }
 
     private static Currency read(ResultSet rs) throws java.sql.SQLException {
