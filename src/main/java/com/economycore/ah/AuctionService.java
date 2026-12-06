@@ -121,13 +121,27 @@ public final class AuctionService {
         UUID id = p.getUniqueId();
         String name = p.getName();
         int max = maxListings(p);
+        if (item == null || item.getType().isAir() || amount <= 0 || amount != item.getAmount()) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        if (!"BIN".equals(type) && !"AUCTION".equals(type)) return CompletableFuture.failedFuture(new EcoException("invalid-auction-type"));
+        if (cur == null || !pl.currencies().exists(cur)) return CompletableFuture.failedFuture(new EcoException("unknown-currency", cur));
+        if (hours < 1 || hours > pl.getConfig().getInt("auction-house.max-duration-hours", 168)) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-number"));
+        }
+        price = Money.scale(cur, price);
+        if (buyNow != null) buyNow = Money.scale(cur, buyNow);
+        final String itemType = item.getType().name();
         String data = Inv.encode(item);
         String itemName = Inv.name(item);
         String cat = categoryOf(item.getType());
         BigDecimal feePct = Money.dec(pl.getConfig().getString("auction-house.listing-fee-percent", "1"), BigDecimal.ZERO);
+        BigDecimal minP = Money.dec(pl.getConfig().getString("auction-house.min-price", "1"), BigDecimal.ONE);
+        BigDecimal maxP = Money.dec(pl.getConfig().getString("auction-house.max-price", "1000000000"), null);
+        if (price == null || price.signum() <= 0 || feePct.signum() < 0 || feePct.compareTo(BigDecimal.valueOf(100)) > 0) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         CompletableFuture<Long> f = pl.db().tx(tx -> {
-            BigDecimal minP = Money.dec(pl.getConfig().getString("auction-house.min-price", "1"), BigDecimal.ONE);
-            BigDecimal maxP = Money.dec(pl.getConfig().getString("auction-house.max-price", "1000000000"), null);
             if (price.compareTo(minP) < 0 || (maxP != null && price.compareTo(maxP) > 0)) throw new EcoException("ah-price-range", Money.plain(cur, minP));
             if (buyNow != null && buyNow.compareTo(price) <= 0) throw new EcoException("ah-buynow-low");
             if (Sql.count(tx, "SELECT COUNT(*) FROM auctions WHERE seller=? AND state='ACTIVE'", id.toString()) >= max) throw new EcoException("ah-limit", max);
@@ -135,7 +149,7 @@ public final class AuctionService {
             if (fee.signum() > 0) Ledger.transfer(tx, Acct.player(id), Acct.TREASURY, cur, fee, "AH_LISTING_FEE", "listing");
             long now = System.currentTimeMillis();
             return Sql.insert(tx, "INSERT INTO auctions(seller,seller_name,item_data,material,item_name,amount,category,currency,type,start_price,buy_now,created,ends,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE')",
-                    id, name, data, item.getType().name(), itemName, amount, cat, cur, type, price, buyNow, now, now + hours * 3_600_000L);
+                    id, name, data, itemType, itemName, amount, cat, cur, type, price, buyNow, now, now + hours * 3_600_000L);
         });
         f.whenComplete((r, t) -> { if (t != null) Mailbox.refund(id, item, amount, "ah-return"); });
         return f;
@@ -146,14 +160,18 @@ public final class AuctionService {
     public CompletableFuture<BidResult> bid(Player p, long auctionId, BigDecimal amount) {
         UUID id = p.getUniqueId();
         String name = p.getName();
+        BigDecimal incrementPct = Money.dec(pl.getConfig().getString("auction-house.min-bid-increment-percent", "5"), BigDecimal.valueOf(5));
+        long window = pl.getConfig().getLong("auction-house.anti-snipe.window-seconds", 120) * 1000L;
+        long extend = pl.getConfig().getLong("auction-house.anti-snipe.extend-seconds", 120) * 1000L;
+        int maxExt = pl.getConfig().getInt("auction-house.anti-snipe.max-extensions", 10);
         return pl.db().tx(tx -> {
             Auction a = Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, auctionId);
             long now = System.currentTimeMillis();
             if (a == null || !a.state().equals("ACTIVE") || a.ends() <= now) throw new EcoException("ah-gone");
             if (a.isBin()) throw new EcoException("ah-not-auction");
             if (a.seller().equals(id.toString())) throw new EcoException("ah-own");
-            if (a.buyNow() != null && amount.compareTo(a.buyNow()) >= 0) return doBuy(tx, a, id, name, a.buyNow(), now);
-            BigDecimal min = minBid(a);
+            if (a.buyNow() != null && amount.compareTo(a.buyNow()) >= 0) return doBuy(tx, a, id, name, a.buyNow(), now, Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO));
+            BigDecimal min = minBid(a, incrementPct);
             if (Money.scale(a.currency(), amount).compareTo(min) < 0) throw new EcoException("ah-bid-low", Money.plain(a.currency(), min));
             BigDecimal amt = Money.scale(a.currency(), amount);
             if (a.bidder() != null) {
@@ -163,10 +181,7 @@ public final class AuctionService {
             Ledger.transfer(tx, Acct.player(id), ESCROW, a.currency(), amt, "AH_BID", "bid #" + a.id());
             long ends = a.ends();
             int ext = a.extensions();
-            long window = pl.getConfig().getLong("auction-house.anti-snipe.window-seconds", 120) * 1000L;
-            long extend = pl.getConfig().getLong("auction-house.anti-snipe.extend-seconds", 120) * 1000L;
-            int maxExt = pl.getConfig().getInt("auction-house.anti-snipe.max-extensions", 10);
-            if (window > 0 && ends - now <= window && ext < maxExt) { ends += extend; ext++; }
+            if (window > 0 && extend > 0 && ends - now <= window && ext < maxExt) { ends += extend; ext++; }
             Sql.exec(tx, "UPDATE auctions SET current_bid=?, bidder=?, bidder_name=?, bid_count=bid_count+1, ends=?, extensions=? WHERE id=?", amt, id, name, ends, ext, a.id());
             Sql.exec(tx, "INSERT INTO auction_bids(auction_id,bidder,bidder_name,amount,ts) VALUES(?,?,?,?,?)", a.id(), id, name, amt, now);
             return new BidResult(amt, false, ends);
@@ -174,15 +189,17 @@ public final class AuctionService {
     }
 
     public BigDecimal minBid(Auction a) {
+        return minBid(a, Money.dec(pl.getConfig().getString("auction-house.min-bid-increment-percent", "5"), BigDecimal.valueOf(5)));
+    }
+
+    private BigDecimal minBid(Auction a, BigDecimal pct) {
         if (a.bidder() == null) return Money.scale(a.currency(), a.startPrice());
-        BigDecimal pct = Money.dec(pl.getConfig().getString("auction-house.min-bid-increment-percent", "5"), BigDecimal.valueOf(5));
         BigDecimal inc = Money.pct(a.currentBid(), pct);
         BigDecimal unit = BigDecimal.ONE.movePointLeft(pl.currencies().getOrDefault(a.currency()).decimals());
         return Money.scale(a.currency(), a.currentBid().add(inc.max(unit)));
     }
 
-    private BidResult doBuy(Tx tx, Auction a, UUID buyer, String buyerName, BigDecimal price, long now) throws SQLException {
-        BigDecimal commission = Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO);
+    private BidResult doBuy(Tx tx, Auction a, UUID buyer, String buyerName, BigDecimal price, long now, BigDecimal commission) throws SQLException {
         if (a.bidder() != null) Ledger.transfer(tx, ESCROW, Acct.player(a.bidder()), a.currency(), a.currentBid(), "AH_REFUND", "buy-now #" + a.id());
         UUID seller = UUID.fromString(a.seller());
         Ledger.Settlement st = Ledger.settle(tx, Acct.player(buyer), Acct.player(seller), a.currency(), price, commission, "INCOME", seller, "AH_SALE", "#" + a.id() + " " + a.itemName());
@@ -202,7 +219,7 @@ public final class AuctionService {
             if (a.seller().equals(id.toString())) throw new EcoException("ah-own");
             BigDecimal price = a.isBin() ? a.startPrice() : a.buyNow();
             if (price == null) throw new EcoException("ah-no-buynow");
-            return doBuy(tx, a, id, name, price, now);
+            return doBuy(tx, a, id, name, price, now, Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO));
         });
     }
 
