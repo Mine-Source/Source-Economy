@@ -282,11 +282,12 @@ public final class VaultBridge implements InvocationHandler {
     private record BankBalance(String currency, BigDecimal amount) {}
 
     /** Reads the live account row as well as its balance; a stale cache must never resurrect a deleted bank. */
-    private java.util.Optional<BankBalance> bankSnapshot(String id) {
+    private java.util.Optional<BankBalance> bankSnapshot(String name) {
         return block(pl.db().tx(tx -> {
-            String currency = Sql.one(tx, "SELECT currency FROM bank_accounts WHERE id=?", rs -> rs.getString(1), id);
-            if (currency == null) return java.util.Optional.empty();
-            return java.util.Optional.of(new BankBalance(currency, Ledger.bal(tx, Acct.bank(id), currency)));
+            String[] row = Sql.one(tx, "SELECT id,currency FROM bank_accounts WHERE LOWER(name)=LOWER(?)",
+                    rs -> new String[]{rs.getString(1), rs.getString(2)}, name);
+            if (row == null) return java.util.Optional.empty();
+            return java.util.Optional.of(new BankBalance(row[1], Ledger.bal(tx, Acct.bank(row[0]), row[1])));
         }));
     }
 
@@ -312,12 +313,14 @@ public final class VaultBridge implements InvocationHandler {
     }
 
     private Object deleteBank(String name) {
-        String id = banks.get(name == null ? "" : name.toLowerCase());
-        if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
-        String c = bankCur.get(id);
+        if (name == null || name.isBlank()) return resp(0, 0, "FAILURE", "Banco no encontrado");
         Out<Boolean> o = confirmed(tx -> {
-            BigDecimal b = Ledger.bal(tx, Acct.bank(id), c);
-            if (b.signum() > 0) Ledger.transfer(tx, Acct.bank(id), Acct.SYSTEM, c, b, "VAULT_BANK_CLOSE", id);
+            String[] row = Sql.one(tx, "SELECT id,currency FROM bank_accounts WHERE LOWER(name)=LOWER(?)",
+                    rs -> new String[]{rs.getString(1), rs.getString(2)}, name);
+            if (row == null) throw new com.economycore.core.EcoException("bank-not-found", name);
+            String id = row[0], currency = row[1];
+            BigDecimal balance = Ledger.bal(tx, Acct.bank(id), currency);
+            if (balance.signum() > 0) Ledger.transfer(tx, Acct.bank(id), Acct.SYSTEM, currency, balance, "VAULT_BANK_CLOSE", id);
             Sql.exec(tx, "DELETE FROM bank_members WHERE account=?", id);
             Sql.exec(tx, "DELETE FROM bank_accounts WHERE id=?", id);
             return true;
@@ -328,19 +331,17 @@ public final class VaultBridge implements InvocationHandler {
     }
 
     private Object bankBalance(String name) {
-        String id = banks.get(name == null ? "" : name.toLowerCase());
-        if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
-        java.util.Optional<BankBalance> snapshot = bankSnapshot(id);
+        if (name == null || name.isBlank()) return resp(0, 0, "FAILURE", "Banco no encontrado");
+        java.util.Optional<BankBalance> snapshot = bankSnapshot(name);
         if (snapshot == null) return resp(0, 0, "FAILURE", PENDING_MSG);
         return snapshot.isEmpty() ? resp(0, 0, "FAILURE", "Banco no encontrado")
                 : resp(0, snapshot.get().amount().doubleValue(), "SUCCESS", null);
     }
 
     private Object bankHas(String name, double d) {
-        String id = banks.get(name == null ? "" : name.toLowerCase());
-        if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
+        if (name == null || name.isBlank()) return resp(0, 0, "FAILURE", "Banco no encontrado");
         if (badAmount(d)) return resp(0, 0, "FAILURE", "Cantidad inválida");
-        java.util.Optional<BankBalance> result = bankSnapshot(id);
+        java.util.Optional<BankBalance> result = bankSnapshot(name);
         if (result == null) return resp(0, 0, "FAILURE", PENDING_MSG);
         if (result.isEmpty()) return resp(0, 0, "FAILURE", "Banco no encontrado");
         BankBalance snapshot = result.get();
@@ -350,12 +351,13 @@ public final class VaultBridge implements InvocationHandler {
     }
 
     private Object bankMove(String name, double d, boolean withdraw) {
-        String id = banks.get(name == null ? "" : name.toLowerCase());
-        if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
+        if (name == null || name.isBlank()) return resp(0, 0, "FAILURE", "Banco no encontrado");
         if (badAmount(d)) return resp(0, 0, "FAILURE", "Cantidad inválida");
         Out<BigDecimal> o = confirmed(tx -> {
-            String currency = Sql.one(tx, "SELECT currency FROM bank_accounts WHERE id=?", rs -> rs.getString(1), id);
-            if (currency == null) throw new com.economycore.core.EcoException("bank-not-found", id);
+            String[] row = Sql.one(tx, "SELECT id,currency FROM bank_accounts WHERE LOWER(name)=LOWER(?)",
+                    rs -> new String[]{rs.getString(1), rs.getString(2)}, name);
+            if (row == null) throw new com.economycore.core.EcoException("bank-not-found", name);
+            String id = row[0], currency = row[1];
             BigDecimal amount = Money.scale(currency, BigDecimal.valueOf(d));
             if (amount.signum() > 0) {
                 if (withdraw) Ledger.transfer(tx, Acct.bank(id), Acct.SYSTEM, currency, amount, "VAULT_BANK_WITHDRAW", id);
@@ -367,11 +369,14 @@ public final class VaultBridge implements InvocationHandler {
     }
 
     private Object bankRole(String name, OfflinePlayer p, boolean ownerOnly) {
-        String id = banks.get(name == null ? "" : name.toLowerCase());
-        if (id == null || p == null) return resp(0, 0, "FAILURE", "Banco o jugador no encontrado");
-        Long n = block(pl.db().tx(tx -> Sql.count(tx, ownerOnly
-                ? "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=? AND role='OWNER'"
-                : "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=?", id, p.getUniqueId().toString())));
+        if (name == null || name.isBlank() || p == null) return resp(0, 0, "FAILURE", "Banco o jugador no encontrado");
+        Long n = block(pl.db().tx(tx -> {
+            String id = Sql.one(tx, "SELECT id FROM bank_accounts WHERE LOWER(name)=LOWER(?)", rs -> rs.getString(1), name);
+            if (id == null) return 0L;
+            return Sql.count(tx, ownerOnly
+                    ? "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=? AND role='OWNER'"
+                    : "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=?", id, p.getUniqueId().toString());
+        }));
         return resp(0, 0, n != null && n > 0 ? "SUCCESS" : "FAILURE", null);
     }
 
