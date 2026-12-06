@@ -33,7 +33,6 @@ public final class VaultBridge implements InvocationHandler {
     private Class<Object> svc;
     private Object proxy;
     private final Map<String, String> banks = new ConcurrentHashMap<>();   // lower(name) -> id
-    private final Map<String, String> bankCur = new ConcurrentHashMap<>(); // id -> currency
 
     private VaultBridge(EconomyCore pl) { this.pl = pl; }
 
@@ -268,14 +267,10 @@ public final class VaultBridge implements InvocationHandler {
     private void refreshBanks() {
         pl.db().tx(tx -> {
             Map<String, String> n = new java.util.HashMap<>();
-            Map<String, String> c = new java.util.HashMap<>();
-            for (String[] r : Sql.list(tx, "SELECT id,name,currency FROM bank_accounts", rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)})) {
+            for (String[] r : Sql.list(tx, "SELECT id,name FROM bank_accounts", rs -> new String[]{rs.getString(1), rs.getString(2)})) {
                 n.put(r[1].toLowerCase(), r[0]);
-                c.put(r[0], r[2]);
-                Ledger.CACHE.put(Acct.bank(r[0]).key(r[2]), Ledger.bal(tx, Acct.bank(r[0]), r[2]));
             }
             banks.keySet().retainAll(n.keySet()); banks.putAll(n);
-            bankCur.keySet().retainAll(c.keySet()); bankCur.putAll(c);
             return null;
         });
     }
@@ -313,7 +308,6 @@ public final class VaultBridge implements InvocationHandler {
         });
         if (!o.ok()) return resp(0, 0, "FAILURE", "bank-exists".equals(o.err()) ? "Ya existe un banco con ese nombre" : o.err());
         banks.put(name.toLowerCase(), o.val());
-        bankCur.put(o.val(), c);
         return resp(0, 0, "SUCCESS", null);
     }
 
@@ -330,7 +324,6 @@ public final class VaultBridge implements InvocationHandler {
         });
         if (!o.ok()) return resp(0, 0, "FAILURE", o.err());
         banks.remove(name.toLowerCase());
-        bankCur.remove(id);
         return resp(0, 0, "SUCCESS", null);
     }
 
