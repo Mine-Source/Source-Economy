@@ -40,7 +40,7 @@ public final class Ledger {
     public static void set(Tx tx, Acct a, String cur, BigDecimal value) throws SQLException {
         if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
         BigDecimal v = Money.scale(cur, value);
-        if (v.signum() < 0) throw new EcoException("invalid-amount");
+        if (v.signum() < 0 || v.precision() - v.scale() > 24) throw new EcoException("invalid-amount");
         Sql.exec(tx, "INSERT INTO balances(owner_type,owner_id,currency,amount) VALUES(?,?,?,?) ON CONFLICT(owner_type,owner_id,currency) DO UPDATE SET amount=excluded.amount",
                 a.type(), a.id(), cur, v);
         tx.cache(a.key(cur), v);
