@@ -27,6 +27,7 @@ public final class Ledger {
 
     /** Adds delta (may be negative). Non-system accounts can never go below zero. */
     public static BigDecimal add(Tx tx, Acct a, String cur, BigDecimal delta) throws SQLException {
+        if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
         BigDecimal now = bal(tx, a, cur).add(Money.scale(cur, delta));
         if (now.signum() < 0 && !a.isSystem()) throw new EcoException("insufficient-funds");
         if (now.precision() - now.scale() > 24) throw new EcoException("invalid-amount"); // overflow guard
@@ -37,6 +38,7 @@ public final class Ledger {
     }
 
     public static void set(Tx tx, Acct a, String cur, BigDecimal value) throws SQLException {
+        if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
         BigDecimal v = Money.scale(cur, value);
         if (v.signum() < 0) throw new EcoException("invalid-amount");
         Sql.exec(tx, "INSERT INTO balances(owner_type,owner_id,currency,amount) VALUES(?,?,?,?) ON CONFLICT(owner_type,owner_id,currency) DO UPDATE SET amount=excluded.amount",
@@ -75,7 +77,15 @@ public final class Ledger {
         BigDecimal tax = BigDecimal.ZERO;
         if (taxKind != null && taxSubject != null) tax = Money.scale(cur, Taxes.compute(tx, taxKind, cur, gross, taxSubject));
         BigDecimal fees = commission.add(tax);
-        if (fees.compareTo(gross) > 0) { fees = gross; tax = gross.subtract(commission).max(BigDecimal.ZERO); }
+        if (fees.compareTo(gross) > 0) {
+            if (commission.compareTo(gross) >= 0) {
+                commission = gross;
+                tax = BigDecimal.ZERO;
+            } else {
+                tax = gross.subtract(commission);
+            }
+            fees = gross;
+        }
         BigDecimal net = gross.subtract(fees);
         add(tx, payer, cur, gross.negate());
         if (net.signum() > 0) add(tx, payee, cur, net);
