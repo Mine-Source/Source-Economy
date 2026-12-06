@@ -149,7 +149,12 @@ public final class MarketService {
                 Sql.exec(tx, "INSERT INTO market_limits(product_id,player,window_start,count) VALUES(?,?,?,?) ON CONFLICT(product_id,player) DO UPDATE SET window_start=excluded.window_start,count=excluded.count", pr.id(), id, ws, cnt + qty);
             }
             String cur = m.currency();
+            if (m.discountPct().signum() < 0 || m.discountPct().compareTo(BigDecimal.valueOf(100)) > 0
+                    || m.taxPct().signum() < 0 || m.taxPct().compareTo(BigDecimal.valueOf(100)) > 0) {
+                throw new EcoException("invalid-number");
+            }
             BigDecimal unit = pr.effectiveBuy(m.discountPct());
+            if (unit == null || unit.signum() <= 0) throw new EcoException("invalid-amount");
             BigDecimal total = Money.scale(cur, unit.multiply(BigDecimal.valueOf(qty)));
             BigDecimal tax = Money.scale(cur, Money.pct(total, m.taxPct()).add(Taxes.compute(tx, "SALES", cur, total, taxSub)));
             Ledger.add(tx, Acct.player(id), cur, total.add(tax).negate());
@@ -233,6 +238,8 @@ public final class MarketService {
     // ---------- admin ----------
     public CompletableFuture<Void> createMarket(String actor, String id, String name, String currency) {
         return pl.db().tx(tx -> {
+            if (id == null || !id.matches("[a-z0-9_-]{1,32}") || name == null || name.isBlank() || name.length() > 64) throw new EcoException("invalid-number");
+            if (!pl.currencies().exists(currency)) throw new EcoException("unknown-currency", currency);
             if (Sql.count(tx, "SELECT COUNT(*) FROM markets WHERE id=?", id) > 0) throw new EcoException("market-exists");
             Sql.exec(tx, "INSERT INTO markets(id,name,icon,currency) VALUES(?,?,?,?)", id, name, "CHEST", currency);
             Audit.log(tx, actor, "market.create", id, name);
@@ -271,9 +278,16 @@ public final class MarketService {
     }
 
     public CompletableFuture<Long> addProduct(String actor, String market, String category, ItemStack item, BigDecimal buy, BigDecimal sell) {
+        if (item == null || item.getType().isAir() || (buy == null && sell == null)
+                || (buy != null && buy.signum() <= 0) || (sell != null && sell.signum() <= 0)) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         boolean plain = !item.hasItemMeta();
         String data = plain ? null : Inv.encode(item);
         return pl.db().tx(tx -> {
+            if (Sql.count(tx, "SELECT COUNT(*) FROM markets WHERE id=?", market) == 0) throw new EcoException("market-closed");
+            if (category != null && !category.isBlank()
+                    && Sql.count(tx, "SELECT COUNT(*) FROM market_categories WHERE market=? AND id=?", market, category) == 0) throw new EcoException("invalid-number");
             long id = Sql.insert(tx, "INSERT INTO market_products(market,category,material,item_data,buy_price,sell_price,last_restock) VALUES(?,?,?,?,?,?,?)",
                     market, category == null ? "" : category, item.getType().name(), data, buy, sell, System.currentTimeMillis());
             Audit.log(tx, actor, "market.product.add", market, item.getType().name());
