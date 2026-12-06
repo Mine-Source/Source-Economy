@@ -119,6 +119,9 @@ public final class PShopService {
     /** Items must already be removed from the player's inventory; returned through the mailbox on failure. */
     public CompletableFuture<Void> addStock(Player p, long shopId, ItemStack tmpl, int qty, BigDecimal price) {
         UUID id = p.getUniqueId();
+        if (qty <= 0 || qty > 100_000 || price == null || price.signum() <= 0) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         String data = Inv.encode(tmpl);
         CompletableFuture<Void> f = pl.db().tx(tx -> {
             Shop s = load(tx, shopId);
