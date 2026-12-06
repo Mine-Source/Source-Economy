@@ -59,8 +59,8 @@ public final class OrderBook {
     /** price == null means a market order (immediate-or-cancel at any price). */
     public PlaceResult place(Tx tx, UUID owner, String ownerName, String product, String side, BigDecimal price, int amount, boolean ioc) throws SQLException {
         if (amount <= 0 || amount > 10_000_000) throw new EcoException("invalid-amount");
-        if (!"BUY".equals(side) && !"SELL".equals(side)) throw new EcoException("invalid-order-side");
-        if (owner == null || product == null || product.isBlank() || ownerName == null) throw new EcoException("invalid-order");
+        if (!"BUY".equals(side) && !"SELL".equals(side)) throw new EcoException("invalid-amount");
+        if (owner == null || product == null || product.isBlank() || ownerName == null) throw new EcoException("invalid-amount");
         String cur = currency.apply(product);
         if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
         boolean buy = side.equals("BUY");
