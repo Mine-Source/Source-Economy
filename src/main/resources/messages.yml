@@ -1,3 +1,4 @@
+orderbook-busy: "&cEl libro tiene demasiadas órdenes para procesar esta operación ahora. Inténtalo de nuevo."
 # Source-Economy messages. Placeholders: {0}, {1}, ...
 #
 # FORMATOS ADMITIDOS (se pueden mezclar en el mismo mensaje):
