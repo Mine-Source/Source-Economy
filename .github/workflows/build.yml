@@ -38,6 +38,9 @@ jobs:
           jar tf "$JAR" | grep -qx 'org/sqlite/JDBC.class'
           echo "Verified package: $JAR"
 
+      - name: Smoke test on Paper 1.21.11
+        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+
       - uses: actions/upload-artifact@v6
         with:
           name: Source-Economy
