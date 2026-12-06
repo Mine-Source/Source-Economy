@@ -46,7 +46,13 @@ SERVER_PID=$!
 
 for _ in $(seq 1 120); do
   if grep -q "Source-Economy enabled" server.log 2>/dev/null; then
-    echo "Source-Economy successfully enabled on Paper 1.21.11."
+    if grep -E "SEVERE.*Module .* failed to start|SEVERE.*No se pudo abrir la base de datos" server.log; then
+      echo "Source-Economy logged a startup failure."
+      cat server.log
+      exit 1
+    fi
+    grep -E "SQLite JDBC|Source-Economy enabled" server.log
+    echo "Source-Economy successfully enabled on Paper 1.21.11 with no module startup failures."
     kill -TERM "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
     SERVER_PID=""
