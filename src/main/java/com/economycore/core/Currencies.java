@@ -51,9 +51,12 @@ public final class Currencies {
                 Currency fallback = new Currency("coins", "Monedas", "$", 2, new BigDecimal("100"), true, true, "&e");
                 insert(c, fallback);
                 map.put(fallback.id(), fallback);
+            } else if (!map.containsKey(def)) {
+                throw new IllegalArgumentException("economy.default-currency '" + def + "' does not match any configured currency id");
             }
         }
         map.clear();
+        int defaultCount = 0;
         try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT * FROM currencies ORDER BY id")) {
             while (rs.next()) {
                 Currency cur = read(rs);
@@ -61,12 +64,13 @@ public final class Currencies {
                 if (bad != null) throw new java.sql.SQLException("Invalid persisted currency '" + cur.id() + "': " + bad.key());
                 map.put(cur.id(), cur);
                 if (cur.isDefault()) {
-                    if (!defaultId.equals("coins") && !defaultId.equals(cur.id())) throw new java.sql.SQLException("More than one default currency is configured");
+                    defaultCount++;
                     defaultId = cur.id();
                 }
             }
         }
-        if (!map.isEmpty() && map.values().stream().noneMatch(Currency::isDefault)) {
+        if (defaultCount > 1) throw new java.sql.SQLException("More than one default currency is configured");
+        if (!map.isEmpty() && defaultCount == 0) {
             defaultId = map.keySet().stream().sorted().findFirst().orElseThrow();
             try (java.sql.PreparedStatement ps = c.prepareStatement("UPDATE currencies SET is_default=CASE WHEN id=? THEN 1 ELSE 0 END")) {
                 ps.setString(1, defaultId);
