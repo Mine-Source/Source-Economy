@@ -181,6 +181,7 @@ public final class CompanyService {
 
     public CompletableFuture<Void> disband(Player p, String id, boolean admin) {
         UUID u = p.getUniqueId();
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
             if (!admin && !c.ceo().equals(u.toString())) throw new EcoException("no-permission");
@@ -196,7 +197,7 @@ public final class CompanyService {
             Sql.exec(tx, "UPDATE companies SET active=0, listed=0 WHERE id=?", id);
             Sql.exec(tx, "DELETE FROM company_members WHERE company=?", id);
             Sql.exec(tx, "UPDATE company_products SET active=0 WHERE company=?", id);
-            Audit.log(tx, p.getName(), "company.disband", id, c.name());
+            Audit.log(tx, actor, "company.disband", id, c.name());
             return null;
         });
     }
@@ -204,22 +205,24 @@ public final class CompanyService {
     // ---------- money ----------
     public CompletableFuture<Void> deposit(Player p, String id, BigDecimal amt, boolean admin) {
         UUID u = p.getUniqueId();
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
             need(tx, id, u, null, admin);
             Ledger.transfer(tx, Acct.player(u), Acct.company(id), c.currency(), amt, "COMPANY_DEPOSIT", c.name());
-            book(tx, id, "DEPOSIT", Money.scale(c.currency(), amt), p.getName());
+            book(tx, id, "DEPOSIT", Money.scale(c.currency(), amt), actor);
             return null;
         });
     }
 
     public CompletableFuture<Void> withdraw(Player p, String id, BigDecimal amt, boolean admin) {
         UUID u = p.getUniqueId();
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
             need(tx, id, u, "FINANCE", admin);
             Ledger.transfer(tx, Acct.company(id), Acct.player(u), c.currency(), amt, "COMPANY_WITHDRAW", c.name());
-            book(tx, id, "WITHDRAW", Money.scale(c.currency(), amt).negate(), p.getName());
+            book(tx, id, "WITHDRAW", Money.scale(c.currency(), amt).negate(), actor);
             return null;
         });
     }
@@ -487,6 +490,7 @@ public final class CompanyService {
 
     /** Admin: creates a server-owned (default) company with initial capital from the system account. */
     public CompletableFuture<String> adminCreate(Player p, String name, String ticker, String industry, int shares, BigDecimal price, BigDecimal capital) {
+        String actor = p.getName();
         String t = ticker.toUpperCase();
         return pl.db().tx(tx -> {
             if (!t.matches("[A-Z]{2,5}")) throw new EcoException("company-bad-ticker");
@@ -501,7 +505,7 @@ public final class CompanyService {
                 Ledger.transfer(tx, Acct.SYSTEM, Acct.company(cid), cur, capital, "COMPANY_CAPITAL", cid);
                 book(tx, cid, "CAPITAL", capital, "capital inicial");
             }
-            Audit.log(tx, p.getName(), "company.admin-create", cid, name);
+            Audit.log(tx, actor, "company.admin-create", cid, name);
             tx.afterCommit(() -> currencyOf.put(cid, cur));
             return cid;
         });
@@ -509,6 +513,7 @@ public final class CompanyService {
 
     /** Admin: assign the CEO of any company (the previous CEO becomes director). */
     public CompletableFuture<Void> setCeo(Player p, String id, String targetName) {
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
             Players.Ref r = Players.require(tx, targetName);
@@ -518,7 +523,7 @@ public final class CompanyService {
                 Sql.exec(tx, "INSERT INTO company_members(company,uuid,name,role,flags,hired) VALUES(?,?,?,'CEO',?,?)", id, nu, r.name(), CompanyModels.defaultFlags("CEO"), System.currentTimeMillis());
             else Sql.exec(tx, "UPDATE company_members SET role='CEO', flags=? WHERE company=? AND uuid=?", CompanyModels.defaultFlags("CEO"), id, nu);
             Sql.exec(tx, "UPDATE companies SET ceo=? WHERE id=?", nu, id);
-            Audit.log(tx, p.getName(), "company.set-ceo", id, r.name());
+            Audit.log(tx, actor, "company.set-ceo", id, r.name());
             return null;
         });
     }
