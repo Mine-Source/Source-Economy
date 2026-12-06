@@ -181,7 +181,7 @@ public final class Db {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         int quietChecks = 0;
         try {
-            while (System.nanoTime() < deadline && quietChecks < 3) {
+            while (System.nanoTime() < deadline && quietChecks < 10) {
                 if (pool.getActiveCount() == 0 && pool.getQueue().isEmpty()) quietChecks++;
                 else quietChecks = 0;
                 Thread.sleep(100L);
@@ -196,7 +196,7 @@ public final class Db {
         boolean stopped;
         try {
             // Never cancel queued writes: a transaction may represent items already removed from an inventory.
-            stopped = exec.awaitTermination(60, TimeUnit.SECONDS);
+            stopped = exec.awaitTermination(10, TimeUnit.SECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             plugin.getLogger().severe("Apagado interrumpido: SQLite seguirá drenando en segundo plano y la conexión no se cerrará concurrentemente.");
