@@ -166,6 +166,7 @@ public final class AuctionService {
         long window = pl.getConfig().getLong("auction-house.anti-snipe.window-seconds", 120) * 1000L;
         long extend = pl.getConfig().getLong("auction-house.anti-snipe.extend-seconds", 120) * 1000L;
         int maxExt = pl.getConfig().getInt("auction-house.anti-snipe.max-extensions", 10);
+        BigDecimal commission = Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO);
         return pl.db().tx(tx -> {
             Auction a = Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, auctionId);
             long now = System.currentTimeMillis();
