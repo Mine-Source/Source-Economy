@@ -26,6 +26,18 @@ jobs:
       - name: Compile and run tests
         run: mvn -B verify
 
+      - name: Verify distributable JAR contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          test -n "$JAR"
+          jar tf "$JAR" | grep -qx 'plugin.yml'
+          jar tf "$JAR" | grep -qx 'config.yml'
+          jar tf "$JAR" | grep -qx 'messages.yml'
+          jar tf "$JAR" | grep -qx 'org/sqlite/JDBC.class'
+          echo "Verified package: $JAR"
+
       - uses: actions/upload-artifact@v6
         with:
           name: Source-Economy
