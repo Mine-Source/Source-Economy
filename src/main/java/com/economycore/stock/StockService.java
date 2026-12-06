@@ -154,6 +154,7 @@ public final class StockService {
 
     public CompletableFuture<Void> setIpo(Player p, String company, int shares, BigDecimal price, boolean admin) {
         UUID u = p.getUniqueId();
+        String actor = p.getName();
         return pl.db().tx(tx -> {
             Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
             if (c == null || !c.active()) throw new EcoException("company-gone");
@@ -169,7 +170,7 @@ public final class StockService {
             }
             Sql.exec(tx, "UPDATE companies SET ipo_remaining=ipo_remaining+?, ipo_price=?, listed=1 WHERE id=?", shares, Money.scale(c.currency(), price), company);
             if (!admin) return null;
-            Audit.log(tx, p.getName(), "stock.ipo", company, shares + "@" + price);
+            Audit.log(tx, actor, "stock.ipo", company, shares + "@" + price);
             return null;
         });
     }
