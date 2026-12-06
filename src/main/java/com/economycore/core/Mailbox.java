@@ -85,11 +85,11 @@ public final class Mailbox {
         }).whenComplete((ok, t) -> Tasks.sync(() -> {
             int g = given;
             if (t == null && Boolean.TRUE.equals(ok)) {
+                int before = Inv.count(p, tmpl);
                 int left;
                 try {
                     left = Inv.give(p, tmpl, take);
                 } catch (Throwable deliveryError) {
-                    int before = Inv.count(p, tmpl);
                     int delivered = 0;
                     try { delivered = Math.max(0, Math.min(take, Inv.count(p, tmpl) - before)); } catch (Throwable ignored) {}
                     left = take - delivered;
