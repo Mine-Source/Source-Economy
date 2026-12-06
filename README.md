@@ -42,7 +42,7 @@ Requisitos: Paper/Spigot 1.21.11+, Java 21. El controlador SQLite JDBC se incluy
 
 **Comisiones e impuestos.** Muchas operaciones (ventas, subastas, bazaar, bolsa, tiendas de jugadores, transferencias) cobran una comisión y/o un impuesto progresivo. Todo lo cobrado va a la **tesorería**.
 
-**Buzón (`/mailbox`).** Cuando un objeto no puede entregarse (inventario lleno, jugador desconectado, fallo) se guarda en el buzón y se reclama después. El registro del objeto se escribe en la misma transacción que el movimiento de dinero, así que **no se pierden ni se duplican objetos**.
+**Buzón (`/mailbox`).** Cuando una operación debe entregar un objeto, lo registra en el buzón dentro de la misma transacción de base de datos que el movimiento de dinero. El jugador lo reclama cuando tiene espacio. La escritura en SQLite es transaccional; la entrega física al inventario de Bukkit ocurre después y no puede formar parte de la misma transacción atómica. Por eso, ante un cierre abrupto exactamente durante la entrega, revisa el inventario y el buzón antes de reintentar una recuperación.
 
 **Menús.** Todos los menús tienen paginación, búsqueda (cuando aplica), botón de volver y cerrar, y confirmación en acciones destructivas. Los valores se editan escribiendo en el chat (se puede cancelar).
 
@@ -95,7 +95,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 - GUI bilateral: cada jugador ofrece objetos y dinero.
 - Flujo: **ofertas → aceptan ambos → bloqueo de ofertas → confirmación final**. Cualquier cambio reinicia las aceptaciones.
 - Retardo anti-error antes de confirmar, distancia máxima opcional, cancelación, cancelación automática por inactividad o desconexión, e historial (`/trade history`).
-- Al ejecutar se **vuelve a verificar todo** (objetos y dinero) en una transacción, lo que evita duplicaciones y exploits.
+- Antes de ejecutar se vuelven a verificar las ofertas y los fondos; el movimiento de dinero y la creación de las entregas pendientes sí se confirman en una transacción SQLite. La retirada de objetos del inventario de Minecraft es una operación separada.
 
 ### Tiendas de jugadores (`/pshop`)
 - Cada jugador crea sus tiendas (coste y límite configurables y por permiso `economycore.pshop.limit.N`).
@@ -276,7 +276,7 @@ Source-Economy no crea NPCs. Se enlaza con los de otros plugins de dos formas:
 - **Base de datos:** SQLite en `plugins/Source-Economy/data/economy.db`, con WAL, índices y migraciones versionadas.
 - **Backups:** se hacen automáticamente al arrancar, cada `interval-hours`, y antes de cada migración. Se guardan en `data/backups` y se rotan según `keep`. También con `/eco backup`.
 - **Asíncrono:** todas las operaciones de base de datos corren fuera del hilo principal, con un único escritor que serializa las transacciones; el servidor no se bloquea.
-- **Protección contra duplicaciones y concurrencia:** transacciones atómicas, reservas de dinero en escrow, reverificación al ejecutar intercambios y entrega de objetos a través del buzón.
+- **Concurrencia y consistencia:** transacciones SQLite, reservas de dinero en escrow, reverificación de ofertas y registro de entregas pendientes. Los cambios en inventarios de Bukkit no son atómicos con SQLite; los cierres abruptos durante una transferencia de objetos requieren revisión y pruebas de recuperación.
 - **Sin NMS:** solo API pública de Bukkit/Paper, con una pequeña capa de compatibilidad entre versiones.
 
 ---
