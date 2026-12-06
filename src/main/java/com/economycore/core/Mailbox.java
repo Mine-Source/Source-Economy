@@ -46,7 +46,19 @@ public final class Mailbox {
             fallback = tmpl.clone();
             data = Inv.encode(fallback);
         } catch (Throwable t) {
-            pl.getLogger().severe("ITEMS NOT REFUNDED (encode) owner=" + owner + " amount=" + amount + " source=" + source + " item=" + tmpl + " error=" + t);
+            pl.getLogger().severe("Mailbox serialization failed; attempting direct recovery. owner=" + owner + " amount=" + amount + " source=" + source + " error=" + t);
+            ItemStack direct = tmpl == null ? null : tmpl.clone();
+            Tasks.sync(() -> {
+                Player online = Bukkit.getPlayer(owner);
+                if (online == null || direct == null) {
+                    pl.getLogger().severe("ITEMS NOT REFUNDED (serialization failed and player offline). Manual recovery required. owner="
+                            + owner + " amount=" + amount + " source=" + source + " item=" + direct);
+                    return;
+                }
+                int left = Inv.give(online, direct, amount);
+                pl.getLogger().severe("Direct inventory recovery after serialization failure. owner=" + owner + " amount=" + amount
+                        + " delivered=" + (amount - left) + " left=" + left + " source=" + source);
+            });
             return;
         }
         persistRefund(pl, owner, data, fallback, amount, source, 0);
