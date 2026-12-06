@@ -317,6 +317,9 @@ public final class CompanyService {
         if (name == null || name.isBlank() || name.length() > 64) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (stock < 0 || stock > 1_000_000) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (tmpl == null && "PRODUCT".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        if ("SERVICE".equals(kind) && (tmpl != null || command == null || command.isBlank() || command.length() > 256)) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             Company c = load(tx, id);
             need(tx, id, u, "PRODUCTS", admin);
