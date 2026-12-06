@@ -62,14 +62,14 @@ public final class Mailbox {
 
     private static void step(Player p, List<Row> rows, int i, int given) {
         UUID id = p.getUniqueId();
-        if (i >= rows.size() || !p.isOnline()) { finish(p, given); return; }
+        if (i >= rows.size() || !p.isOnline()) { finish(p, given, p.isOnline() && rows.size() >= 200); return; }
         Row r = rows.get(i);
         ItemStack tmpl = Inv.decode(r.itemData());
         if (tmpl == null) {
-            // Keep the durable row untouched. Replacing corrupt/unreadable data with a barrier would destroy the owed item.
+            // Keep the durable row untouched, but do not let one corrupt row block later valid deliveries.
             EconomyCore.get().getLogger().severe("Mailbox item could not be decoded; row retained for recovery. owner="
                     + id + " row=" + r.id() + " source=" + r.source());
-            finish(p, given);
+            step(p, rows, i + 1, given);
             return;
         }
         int fit = Inv.space(p, tmpl);
@@ -87,7 +87,11 @@ public final class Mailbox {
                 g += take - left;
                 if (left > 0) {
                     final int back = left;
-                    EconomyCore.get().db().tx(tx -> { Mailbox.add(tx, id, r.itemData(), back, r.source()); return null; });
+                    EconomyCore.get().db().tx(tx -> { Mailbox.add(tx, id, r.itemData(), back, r.source()); return null; })
+                            .whenComplete((restored, restoreError) -> {
+                                if (restoreError != null) EconomyCore.get().getLogger().severe("Mailbox partial-delivery restore failed; manual recovery required. owner="
+                                        + id + " row=" + r.id() + " amount=" + back + " error=" + restoreError);
+                            });
                 }
             }
             if (take < r.amount()) { finish(p, g); Msg.send(p, "mailbox-full"); }
@@ -95,8 +99,11 @@ public final class Mailbox {
         }));
     }
 
-    private static void finish(Player p, int given) {
+    private static void finish(Player p, int given) { finish(p, given, false); }
+
+    private static void finish(Player p, int given, boolean more) {
         BUSY.remove(p.getUniqueId());
         if (given > 0) Msg.send(p, "mailbox-delivered", given);
+        if (more && p.isOnline()) Tasks.later(1L, () -> deliver(p));
     }
 }
