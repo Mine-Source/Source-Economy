@@ -125,7 +125,7 @@ public final class Currencies {
     /** Create or update a currency (unlimited count). */
     /** Poka-Yoke: everything that could make a currency ambiguous or broken is rejected before it is stored. */
     private EcoException validate(Currency cur) {
-        if (cur.id() == null || !cur.id().matches("[a-z0-9_]{1,24}")) return new EcoException("currency-bad-id");
+        if (cur.id() == null || !cur.id().matches("[a-z0-9_-]{1,24}")) return new EcoException("currency-bad-id");
         if (cur.name() == null || cur.name().isBlank() || cur.name().length() > 32) return new EcoException("currency-bad-name");
         if (cur.symbol() == null || cur.symbol().isBlank() || cur.symbol().length() > 6) return new EcoException("currency-bad-symbol");
         if (cur.decimals() < 0 || cur.decimals() > 8) return new EcoException("invalid-number");
