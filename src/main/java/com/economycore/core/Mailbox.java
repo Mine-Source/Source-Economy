@@ -65,8 +65,8 @@ public final class Mailbox {
     }
 
     private static void persistRefund(EconomyCore pl, UUID owner, String data, ItemStack fallback, int amount, String source, int attempt) {
-        if (!pl.isEnabled()) {
-            pl.getLogger().severe("ITEMS NOT REFUNDED (plugin disabled) owner=" + owner + " amount=" + amount + " source=" + source + " itemData=" + data);
+        if (!pl.isEnabled() && attempt > 0) {
+            pl.getLogger().severe("ITEMS NOT REFUNDED (plugin disabled before refund retry) owner=" + owner + " amount=" + amount + " source=" + source + " itemData=" + data);
             return;
         }
         pl.db().tx(tx -> { add(tx, owner, data, amount, source); return null; }).whenComplete((r, t) -> {
