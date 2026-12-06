@@ -29,6 +29,7 @@ public final class Currencies {
         map.clear();
         if (empty) {
             String def = plugin.getConfig().getString("economy.default-currency", "coins");
+            def = def == null || def.isBlank() ? "coins" : def.trim().toLowerCase(java.util.Locale.ROOT);
             List<?> list = plugin.getConfig().getMapList("economy.currencies");
             List<Currency> configured = new ArrayList<>();
             for (Object o : list) {
