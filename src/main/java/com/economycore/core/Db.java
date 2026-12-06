@@ -1,0 +1,177 @@
+package com.economycore.core;
+
+import java.io.File;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.text.SimpleDateFormat;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+
+/** SQLite access. A single writer thread serialises every transaction, which makes each one atomic and race free. */
+public final class Db {
+    private final EconomyCore plugin;
+    private final ExecutorService exec;
+    private Connection conn;
+    private File file;
+
+    public Db(EconomyCore plugin) {
+        this.plugin = plugin;
+        this.exec = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "Source-Economy-DB");
+            t.setDaemon(false);
+            return t;
+        });
+    }
+
+    public File backupDir() {
+        File d = new File(plugin.getDataFolder(), "backups");
+        d.mkdirs();
+        return d;
+    }
+
+    public void open() throws Exception {
+        File dir = new File(plugin.getDataFolder(), "data");
+        dir.mkdirs();
+        file = new File(dir, "economy.db");
+        // The driver is loaded from the plugin's own ClassLoader (shaded sqlite-jdbc) and used directly,
+        // so it does not depend on what DriverManager happens to see from the server's ClassLoader.
+        java.sql.Driver driver;
+        try {
+            Class<?> dc = Class.forName("org.sqlite.JDBC", true, getClass().getClassLoader());
+            driver = (java.sql.Driver) dc.getDeclaredConstructor().newInstance();
+        } catch (ReflectiveOperationException | LinkageError e) {
+            throw new IllegalStateException("Controlador SQLite (org.sqlite.JDBC) no disponible en el JAR del plugin: " + e, e);
+        }
+        plugin.getLogger().info("SQLite JDBC " + driver.getMajorVersion() + "." + driver.getMinorVersion()
+                + " cargado desde " + driver.getClass().getProtectionDomain().getCodeSource());
+        conn = driver.connect("jdbc:sqlite:" + file.getAbsolutePath(), new java.util.Properties());
+        if (conn == null) throw new SQLException("El controlador SQLite rechazó la URL de conexión");
+        try (Statement s = conn.createStatement()) {
+            s.execute("PRAGMA journal_mode=WAL");
+            s.execute("PRAGMA synchronous=NORMAL");
+            s.execute("PRAGMA foreign_keys=OFF");
+            s.execute("PRAGMA busy_timeout=5000");
+        }
+        Migrations.run(this, conn);
+    }
+
+    /** Blocking access to the raw connection; only valid during startup before async use begins. */
+    public Connection raw() { return conn; }
+
+    public <T> CompletableFuture<T> tx(SqlFn<T> fn) {
+        CompletableFuture<T> f = new CompletableFuture<>();
+        try {
+            exec.execute(() -> runTx(fn, f));
+        } catch (RejectedExecutionException e) {
+            f.completeExceptionally(e);
+        }
+        return f;
+    }
+
+    private <T> void runTx(SqlFn<T> fn, CompletableFuture<T> f) {
+        Tx tx = new Tx(conn);
+        T r;
+        try {
+            conn.setAutoCommit(false);
+            r = fn.apply(tx);
+            conn.commit();
+        } catch (Throwable t) {
+            try { conn.rollback(); } catch (SQLException e) { plugin.getLogger().log(Level.SEVERE, "Rollback failed", e); }
+            if (!(t instanceof EcoException)) plugin.getLogger().log(Level.SEVERE, "Database error", t);
+            try { conn.setAutoCommit(true); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e); }
+            f.completeExceptionally(t);
+            return;
+        }
+        try { conn.setAutoCommit(true); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e); }
+        // The commit already happened: a failure in the post-commit hooks must never be reported as a failed transaction.
+        try { tx.finish(); } catch (Throwable t) { plugin.getLogger().log(Level.SEVERE, "Post-commit hook failed", t); }
+        f.complete(r);
+    }
+
+    /** Runs a transaction and delivers the result (or error) on the main thread. */
+    public <T> void run(SqlFn<T> fn, Consumer<T> ok, Consumer<Throwable> err) {
+        tx(fn).whenComplete((r, t) -> Tasks.sync(() -> {
+            if (t != null) err.accept(unwrap(t));
+            else ok.accept(r);
+        }));
+    }
+
+    public static Throwable unwrap(Throwable t) {
+        while ((t instanceof java.util.concurrent.CompletionException || t instanceof java.util.concurrent.ExecutionException) && t.getCause() != null) t = t.getCause();
+        return t;
+    }
+
+    /** Creates a consistent snapshot using VACUUM INTO (safe with WAL). */
+    public CompletableFuture<File> backup(String label) {
+        CompletableFuture<File> f = new CompletableFuture<>();
+        try {
+            exec.execute(() -> {
+                try {
+                    File out = new File(backupDir(), label + "-" + new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date()) + ".db");
+                    try (Statement s = conn.createStatement()) {
+                        s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
+                    }
+                    rotate();
+                    f.complete(out);
+                } catch (Throwable t) {
+                    plugin.getLogger().log(Level.WARNING, "Backup failed", t);
+                    f.completeExceptionally(t);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            f.completeExceptionally(e);
+        }
+        return f;
+    }
+
+    /** Used by migrations during open(), already on the calling thread. */
+    void backupNow(String label) {
+        try {
+            File out = new File(backupDir(), label + "-" + new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date()) + ".db");
+            try (Statement s = conn.createStatement()) {
+                s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
+            }
+        } catch (Throwable t) {
+            plugin.getLogger().log(Level.WARNING, "Pre-migration backup failed", t);
+        }
+    }
+
+    private void rotate() {
+        int keep = plugin.getConfig().getInt("database.backup.keep", 20);
+        File[] files = backupDir().listFiles((d, n) -> n.startsWith("economy-") && n.endsWith(".db"));
+        if (files == null || files.length <= keep) return;
+        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+        for (int i = 0; i < files.length - keep; i++) files[i].delete();
+    }
+
+    public void shutdown() {
+        exec.shutdown();
+        try {
+            if (!exec.awaitTermination(20, TimeUnit.SECONDS)) {
+                plugin.getLogger().severe("Operaciones de base de datos pendientes tras 20 s: se cancelan.");
+                exec.shutdownNow();
+                if (!exec.awaitTermination(5, TimeUnit.SECONDS)) plugin.getLogger().severe("La base de datos sigue ocupada; se cierra igualmente.");
+            }
+        } catch (InterruptedException e) {
+            exec.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+        if (conn == null) return;
+        try (Statement s = conn.createStatement()) {
+            s.execute("PRAGMA wal_checkpoint(TRUNCATE)");
+        } catch (SQLException e) {
+            plugin.getLogger().log(Level.WARNING, "WAL checkpoint failed", e);
+        }
+        try { conn.close(); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "Closing database failed", e); }
+        conn = null;
+    }
+}

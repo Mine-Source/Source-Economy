@@ -1,0 +1,394 @@
+package com.economycore.api;
+
+import com.economycore.core.Acct;
+import com.economycore.core.EconomyCore;
+import com.economycore.core.Ledger;
+import com.economycore.core.Money;
+import com.economycore.core.Sql;
+import com.economycore.core.Tasks;
+import java.util.concurrent.TimeUnit;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.plugin.ServicePriority;
+
+/**
+ * Optional Vault bridge. Vault is NOT a compile dependency: the Economy interface is implemented at runtime
+ * with a dynamic proxy, so other plugins that use Vault see Source-Economy's default currency.
+ * Reads use the committed-balance cache (falling back to a bounded DB read); deposits and withdrawals report success
+ * only after the transaction has actually committed.
+ */
+public final class VaultBridge implements InvocationHandler {
+    private final EconomyCore pl;
+    private Class<?> respClass;
+    private Class<?> typeClass;
+    private Class<Object> svc;
+    private Object proxy;
+    private final Map<String, String> banks = new ConcurrentHashMap<>();   // lower(name) -> id
+    private final Map<String, String> bankCur = new ConcurrentHashMap<>(); // id -> currency
+
+    private VaultBridge(EconomyCore pl) { this.pl = pl; }
+
+    /** Registers the Vault Economy service if Vault is present. Never throws. */
+    public static void tryRegister(EconomyCore pl) {
+        if (!pl.getConfig().getBoolean("vault.enabled", true)) return;
+        if (Bukkit.getPluginManager().getPlugin("Vault") == null) return;
+        try {
+            Class<?> eco = Class.forName("net.milkbowl.vault.economy.Economy");
+            VaultBridge b = new VaultBridge(pl);
+            b.respClass = Class.forName("net.milkbowl.vault.economy.EconomyResponse", true, eco.getClassLoader());
+            b.typeClass = Class.forName("net.milkbowl.vault.economy.EconomyResponse$ResponseType", true, eco.getClassLoader());
+            b.proxy = Proxy.newProxyInstance(eco.getClassLoader(), new Class<?>[]{eco}, b);
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            Class<Object> svc = (Class) eco;
+            b.svc = svc;
+            boolean force = pl.getConfig().getBoolean("vault.force-priority", false);
+            // Coexistence by default: Normal priority. Highest only when the admin explicitly opts into force-priority.
+            Bukkit.getServicesManager().register(svc, b.proxy, pl, force ? ServicePriority.Highest : ServicePriority.Normal);
+            if (force) {
+                Bukkit.getPluginManager().registerEvents(new org.bukkit.event.Listener() {
+                    @org.bukkit.event.EventHandler
+                    public void onLoad(org.bukkit.event.server.ServerLoadEvent e) { b.enforce(); }
+                    @org.bukkit.event.EventHandler
+                    public void onEnable(org.bukkit.event.server.PluginEnableEvent e) {
+                        if (e.getPlugin() != pl) com.economycore.core.Tasks.later(1L, b::enforce);
+                    }
+                }, pl);
+                b.enforce();
+            }
+            b.refreshBanks();
+            pl.track(Tasks.timer(1200L, 1200L, b::refreshBanks));
+            pl.getLogger().info("Vault detectado: Source-Economy registrado como proveedor de economía (prioridad " + (force ? "máxima, force-priority=true" : "normal") + ").");
+        } catch (Throwable t) {
+            pl.getLogger().log(Level.WARNING, "No se pudo registrar el puente de Vault", t);
+        }
+    }
+
+    /** Removes any other Vault economy provider so Source-Economy is always the one in use. */
+    private void enforce() {
+        try {
+            for (var reg : new java.util.ArrayList<>(Bukkit.getServicesManager().getRegistrations(svc))) {
+                if (reg.getPlugin() == pl) continue;
+                Bukkit.getServicesManager().unregister(svc, reg.getProvider());
+                pl.getLogger().info("Proveedor de economía de " + reg.getPlugin().getName() + " desactivado en Vault (vault.force-priority).");
+            }
+            if (!Bukkit.getServicesManager().isProvidedFor(svc)
+                    || Bukkit.getServicesManager().getRegistrations(svc).stream().noneMatch(r -> r.getPlugin() == pl)) {
+                Bukkit.getServicesManager().register(svc, proxy, pl, ServicePriority.Highest);
+            }
+        } catch (Throwable t) {
+            pl.getLogger().log(Level.WARNING, "No se pudo forzar la prioridad en Vault", t);
+        }
+    }
+
+    private String cur() {
+        String c = pl.getConfig().getString("vault.currency", "");
+        return c != null && pl.currencies().exists(c) ? c.toLowerCase() : pl.currencies().defId();
+    }
+
+    /** Resolves a player without ever hitting Mojang's servers (getOfflinePlayer(String) can block the main thread). */
+    @SuppressWarnings("deprecation")
+    private static OfflinePlayer player(Object o) {
+        if (o instanceof OfflinePlayer op) return op;
+        if (o instanceof String s && !s.isBlank()) {
+            OfflinePlayer online = Bukkit.getPlayerExact(s);
+            return online != null ? online : Bukkit.getOfflinePlayerIfCached(s);
+        }
+        return null;
+    }
+
+    private static double amountOf(Object[] a) {
+        if (a == null) return 0;
+        for (int i = a.length - 1; i >= 0; i--) if (a[i] instanceof Double d) return d;
+        return 0;
+    }
+
+    private Object resp(double amount, double balance, String type, String err) {
+        try {
+            Object t = null;
+            for (Object k : typeClass.getEnumConstants()) if (((Enum<?>) k).name().equals(type)) t = k;
+            Constructor<?> c = respClass.getConstructor(double.class, double.class, typeClass, String.class);
+            return c.newInstance(amount, balance, t, err);
+        } catch (Throwable e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private record Out<T>(T val, String err) {
+        boolean ok() { return err == null; }
+    }
+
+    private static final String PENDING_MSG = "Datos pendientes de cargar, inténtalo de nuevo";
+
+    private static boolean main() { return Bukkit.isPrimaryThread(); }
+
+    private Out<?> failure(Throwable t) {
+        Throwable u = com.economycore.core.Db.unwrap(t);
+        if (u instanceof InterruptedException) Thread.currentThread().interrupt();
+        if (u instanceof com.economycore.core.EcoException e) {
+            return new Out<>(null, switch (e.key()) {
+                case "insufficient-funds" -> "Fondos insuficientes";
+                case "invalid-amount" -> "Cantidad inválida";
+                case "vault-timeout" -> "Base de datos ocupada, inténtalo de nuevo";
+                default -> e.key();
+            });
+        }
+        pl.getLogger().log(Level.WARNING, "Vault: error de base de datos", u);
+        return new Out<>(null, "Error de base de datos");
+    }
+
+    /**
+     * Runs a transaction and waits (bounded) for its real outcome, so a success is only reported once it is committed.
+     * If the DB queue is too busy and the transaction has not started yet it is cancelled (never applied late);
+     * if it already started it is short, so its real result is awaited.
+     */
+    @SuppressWarnings("unchecked")
+    private <T> Out<T> confirmed(com.economycore.core.SqlFn<T> fn) {
+        java.util.concurrent.atomic.AtomicInteger st = new java.util.concurrent.atomic.AtomicInteger(0); // 0 queued, 1 running, 2 abandoned
+        java.util.concurrent.CompletableFuture<T> f = pl.db().tx(tx -> {
+            if (!st.compareAndSet(0, 1)) throw new com.economycore.core.EcoException("vault-timeout");
+            return fn.apply(tx);
+        });
+        try {
+            return new Out<>(f.get(main() ? 1500 : 5000, TimeUnit.MILLISECONDS), null);
+        } catch (java.util.concurrent.TimeoutException e) {
+            if (st.compareAndSet(0, 2)) return new Out<>(null, "Base de datos ocupada, operación cancelada");
+            try {
+                return new Out<>(f.get(10, TimeUnit.SECONDS), null);
+            } catch (java.util.concurrent.TimeoutException e2) {
+                pl.getLogger().severe("Vault: una operación sigue sin confirmarse tras 10 s; revisa el ledger.");
+                return new Out<>(null, "Estado de la operación desconocido");
+            } catch (Throwable t2) {
+                return (Out<T>) failure(t2);
+            }
+        } catch (Throwable t) {
+            return (Out<T>) failure(t);
+        }
+    }
+
+    /** Committed balance, or null while it cannot be read (never a made-up zero). */
+    private BigDecimal balance(UUID u) {
+        String c = cur();
+        BigDecimal cached = Ledger.CACHE.get(Acct.player(u).key(c));
+        if (cached != null) return cached;
+        try {
+            return pl.db().tx(tx -> Ledger.bal(tx, Acct.player(u), c)).get(main() ? 750 : 5000, TimeUnit.MILLISECONDS);
+        } catch (Throwable t) {
+            if (com.economycore.core.Db.unwrap(t) instanceof InterruptedException) Thread.currentThread().interrupt();
+            pl.getLogger().warning("Vault: saldo de " + u + " aún no disponible (" + com.economycore.core.Db.unwrap(t).getClass().getSimpleName() + ")");
+            return null;
+        }
+    }
+
+    private BigDecimal amt(double d) { return Money.scale(cur(), BigDecimal.valueOf(d)); }
+
+    private static boolean badAmount(double d) { return d < 0 || Double.isNaN(d) || Double.isInfinite(d); }
+
+    private Object withdraw(OfflinePlayer p, double d) {
+        if (p == null) return resp(0, 0, "FAILURE", "Jugador no encontrado");
+        if (badAmount(d)) return resp(0, 0, "FAILURE", "Cantidad inválida");
+        UUID u = p.getUniqueId();
+        BigDecimal a = amt(d);
+        if (a.signum() == 0) {
+            BigDecimal b = balance(u);
+            return b == null ? resp(0, 0, "FAILURE", PENDING_MSG) : resp(d, b.doubleValue(), "SUCCESS", null);
+        }
+        String c = cur();
+        Out<BigDecimal> o = confirmed(tx -> {
+            Ledger.transfer(tx, Acct.player(u), Acct.SYSTEM, c, a, "VAULT_WITHDRAW", "vault");
+            return Ledger.bal(tx, Acct.player(u), c);
+        });
+        return o.ok() ? resp(d, o.val().doubleValue(), "SUCCESS", null) : resp(0, 0, "FAILURE", o.err());
+    }
+
+    private Object deposit(OfflinePlayer p, double d) {
+        if (p == null) return resp(0, 0, "FAILURE", "Jugador no encontrado");
+        if (badAmount(d)) return resp(0, 0, "FAILURE", "Cantidad inválida");
+        UUID u = p.getUniqueId();
+        BigDecimal a = amt(d);
+        if (a.signum() == 0) {
+            BigDecimal b = balance(u);
+            return b == null ? resp(0, 0, "FAILURE", PENDING_MSG) : resp(d, b.doubleValue(), "SUCCESS", null);
+        }
+        String c = cur();
+        Out<BigDecimal> o = confirmed(tx -> {
+            Ledger.transfer(tx, Acct.SYSTEM, Acct.player(u), c, a, "VAULT_DEPOSIT", "vault");
+            return Ledger.bal(tx, Acct.player(u), c);
+        });
+        return o.ok() ? resp(d, o.val().doubleValue(), "SUCCESS", null) : resp(0, 0, "FAILURE", o.err());
+    }
+
+
+    // ---------------------------------------------------------------- banks
+
+    private void refreshBanks() {
+        pl.db().tx(tx -> {
+            Map<String, String> n = new java.util.HashMap<>();
+            Map<String, String> c = new java.util.HashMap<>();
+            for (String[] r : Sql.list(tx, "SELECT id,name,currency FROM bank_accounts", rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)})) {
+                n.put(r[1].toLowerCase(), r[0]);
+                c.put(r[0], r[2]);
+                Ledger.CACHE.put(Acct.bank(r[0]).key(r[2]), Ledger.bal(tx, Acct.bank(r[0]), r[2]));
+            }
+            banks.keySet().retainAll(n.keySet()); banks.putAll(n);
+            bankCur.keySet().retainAll(c.keySet()); bankCur.putAll(c);
+            return null;
+        });
+    }
+
+    private <T> T block(java.util.concurrent.CompletableFuture<T> f) {
+        try { return f.get(main() ? 1500 : 5000, TimeUnit.MILLISECONDS); } catch (Throwable t) { return null; }
+    }
+
+    /** Committed bank balance, or null while unreadable. */
+    private BigDecimal bankBal(String id) {
+        String c = bankCur.get(id);
+        if (c == null) return null;
+        BigDecimal b = Ledger.CACHE.get(Acct.bank(id).key(c));
+        if (b != null) return b;
+        return block(pl.db().tx(tx -> Ledger.bal(tx, Acct.bank(id), c)));
+    }
+
+    private Object createBank(String name, OfflinePlayer owner) {
+        if (owner == null) return resp(0, 0, "FAILURE", "Jugador no encontrado");
+        if (name == null || name.isBlank() || name.length() > 32) return resp(0, 0, "FAILURE", "Nombre inválido");
+        if (banks.containsKey(name.toLowerCase())) return resp(0, 0, "FAILURE", "Ya existe un banco con ese nombre");
+        String c = cur();
+        String ownerName = owner.getName() == null ? owner.getUniqueId().toString() : owner.getName();
+        UUID ownerId = owner.getUniqueId();
+        Out<String> o = confirmed(tx -> {
+            if (Sql.count(tx, "SELECT COUNT(*) FROM bank_accounts WHERE LOWER(name)=LOWER(?)", name) > 0) throw new com.economycore.core.EcoException("bank-exists");
+            Long mx = Sql.one(tx, "SELECT MAX(CAST(SUBSTR(id,2) AS INTEGER)) FROM bank_accounts", rs -> rs.getLong(1));
+            String nid = "B" + ((mx == null || mx < 1000 ? 1000 : mx) + 1);
+            Sql.exec(tx, "INSERT INTO bank_accounts(id,name,type,owner,currency,created) VALUES(?,?,'SHARED',?,?,?)", nid, name, ownerId.toString(), c, System.currentTimeMillis());
+            Sql.exec(tx, "INSERT INTO bank_members(account,uuid,name,role) VALUES(?,?,?,'OWNER')", nid, ownerId.toString(), ownerName);
+            Ledger.set(tx, Acct.bank(nid), c, BigDecimal.ZERO);
+            return nid;
+        });
+        if (!o.ok()) return resp(0, 0, "FAILURE", "bank-exists".equals(o.err()) ? "Ya existe un banco con ese nombre" : o.err());
+        banks.put(name.toLowerCase(), o.val());
+        bankCur.put(o.val(), c);
+        return resp(0, 0, "SUCCESS", null);
+    }
+
+    private Object deleteBank(String name) {
+        String id = banks.get(name == null ? "" : name.toLowerCase());
+        if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
+        String c = bankCur.get(id);
+        Out<Boolean> o = confirmed(tx -> {
+            BigDecimal b = Ledger.bal(tx, Acct.bank(id), c);
+            if (b.signum() > 0) Ledger.transfer(tx, Acct.bank(id), Acct.SYSTEM, c, b, "VAULT_BANK_CLOSE", id);
+            Sql.exec(tx, "DELETE FROM bank_members WHERE account=?", id);
+            Sql.exec(tx, "DELETE FROM bank_accounts WHERE id=?", id);
+            return true;
+        });
+        if (!o.ok()) return resp(0, 0, "FAILURE", o.err());
+        banks.remove(name.toLowerCase());
+        bankCur.remove(id);
+        return resp(0, 0, "SUCCESS", null);
+    }
+
+    private Object bankBalance(String name) {
+        String id = banks.get(name == null ? "" : name.toLowerCase());
+        if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
+        BigDecimal b = bankBal(id);
+        return b == null ? resp(0, 0, "FAILURE", PENDING_MSG) : resp(0, b.doubleValue(), "SUCCESS", null);
+    }
+
+    private Object bankHas(String name, double d) {
+        String id = banks.get(name == null ? "" : name.toLowerCase());
+        if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
+        if (badAmount(d)) return resp(0, 0, "FAILURE", "Cantidad inválida");
+        BigDecimal av = bankBal(id);
+        if (av == null) return resp(0, 0, "FAILURE", PENDING_MSG);
+        BigDecimal need = Money.scale(bankCur.get(id), BigDecimal.valueOf(d));
+        return av.compareTo(need) >= 0 ? resp(d, av.doubleValue(), "SUCCESS", null) : resp(0, av.doubleValue(), "FAILURE", "Fondos insuficientes");
+    }
+
+    private Object bankMove(String name, double d, boolean withdraw) {
+        String id = banks.get(name == null ? "" : name.toLowerCase());
+        if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
+        if (badAmount(d)) return resp(0, 0, "FAILURE", "Cantidad inválida");
+        String c = bankCur.get(id);
+        BigDecimal a = Money.scale(c, BigDecimal.valueOf(d));
+        if (a.signum() == 0) {
+            BigDecimal b = bankBal(id);
+            return b == null ? resp(0, 0, "FAILURE", PENDING_MSG) : resp(d, b.doubleValue(), "SUCCESS", null);
+        }
+        Out<BigDecimal> o = confirmed(tx -> {
+            if (withdraw) Ledger.transfer(tx, Acct.bank(id), Acct.SYSTEM, c, a, "VAULT_BANK_WITHDRAW", id);
+            else Ledger.transfer(tx, Acct.SYSTEM, Acct.bank(id), c, a, "VAULT_BANK_DEPOSIT", id);
+            return Ledger.bal(tx, Acct.bank(id), c);
+        });
+        return o.ok() ? resp(d, o.val().doubleValue(), "SUCCESS", null) : resp(0, 0, "FAILURE", o.err());
+    }
+
+    private Object bankRole(String name, OfflinePlayer p, boolean ownerOnly) {
+        String id = banks.get(name == null ? "" : name.toLowerCase());
+        if (id == null || p == null) return resp(0, 0, "FAILURE", "Banco o jugador no encontrado");
+        Long n = block(pl.db().tx(tx -> Sql.count(tx, ownerOnly
+                ? "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=? AND role='OWNER'"
+                : "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=?", id, p.getUniqueId().toString())));
+        return resp(0, 0, n != null && n > 0 ? "SUCCESS" : "FAILURE", null);
+    }
+
+    @Override
+    public Object invoke(Object proxy, Method m, Object[] a) {
+        String n = m.getName();
+        switch (n) {
+            case "toString": return "Source-Economy-Vault";
+            case "hashCode": return System.identityHashCode(proxy);
+            case "equals": return a != null && a.length == 1 && proxy == a[0];
+            case "isEnabled": return pl.isEnabled();
+            case "getName": return "Source-Economy";
+            case "hasBankSupport": return true;
+            case "fractionalDigits": return pl.currencies().getOrDefault(cur()).decimals();
+            case "format": return Money.plain(cur(), amt((Double) a[0]));
+            case "currencyNamePlural":
+            case "currencyNameSingular": return pl.currencies().getOrDefault(cur()).name();
+            case "hasAccount":
+            case "createPlayerAccount": return player(a[0]) != null;
+            case "getBalance": {
+                OfflinePlayer p = player(a[0]);
+                if (p == null) return 0.0;
+                BigDecimal b = balance(p.getUniqueId());
+                return b == null ? 0.0 : b.doubleValue(); // Vault's API has no "unknown": has()/withdraw/deposit never act on this value
+            }
+            case "has": {
+                OfflinePlayer p = player(a[0]);
+                if (p == null) return false;
+                double want = amountOf(a);
+                if (badAmount(want)) return false;
+                BigDecimal b = balance(p.getUniqueId());
+                return b != null && b.compareTo(amt(want)) >= 0;
+            }
+            case "withdrawPlayer": return withdraw(player(a[0]), amountOf(a));
+            case "depositPlayer": return deposit(player(a[0]), amountOf(a));
+            case "getBanks": return new java.util.ArrayList<>(banks.keySet());
+            case "createBank": return createBank((String) a[0], player(a[1]));
+            case "deleteBank": return deleteBank((String) a[0]);
+            case "bankBalance": return bankBalance((String) a[0]);
+            case "bankHas": return bankHas((String) a[0], (Double) a[1]);
+            case "bankWithdraw": return bankMove((String) a[0], (Double) a[1], true);
+            case "bankDeposit": return bankMove((String) a[0], (Double) a[1], false);
+            case "isBankOwner": return bankRole((String) a[0], player(a[1]), true);
+            case "isBankMember": return bankRole((String) a[0], player(a[1]), false);
+            default:
+                if (n.startsWith("bank") || n.endsWith("Bank") || n.startsWith("isBank")) {
+                    if (m.getReturnType() == boolean.class) return false;
+                    return resp(0, 0, "NOT_IMPLEMENTED", "Source-Economy no soporta bancos de Vault");
+                }
+                if (m.getReturnType() == boolean.class) return false;
+                if (m.getReturnType() == double.class) return 0.0;
+                return null;
+        }
+    }
+}

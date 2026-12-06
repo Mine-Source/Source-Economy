@@ -1,0 +1,228 @@
+# Source-Economy - configuración. Las claves nuevas se añaden solas al actualizar.
+modules:
+  economy: true
+  shop: true
+  markets: true
+  auction: true
+  bazaar: true
+  traders: true
+  trade: true
+  playershops: true
+  bank: true
+  stocks: true
+  company: true
+  treasury: true
+  analytics: true
+  sinks: true
+  vault: true      # bóveda personal (/vault)
+  showcase: true   # vitrinas físicas con subastas / tienda (/showcase)
+
+database:
+  backup:
+    enabled: true
+    interval-hours: 6
+    keep: 20
+    on-shutdown: false
+
+economy:
+  default-currency: coins
+  notify-admin-changes: true   # avisa al jugador cuando un admin le da/quita/fija saldo (indicando la moneda)
+  min-transfer: "0.01"
+  transfer-fee-percent: "0"
+  currencies:
+    - id: coins
+      name: Monedas
+      symbol: "$"
+      decimals: 2
+      start-balance: "100"
+      transferable: true
+
+markets:
+  timezone: "UTC"
+
+auction-house:
+  commission-percent: "5"
+  listing-fee-percent: "1"
+  max-listings: 10
+  min-price: "1"
+  max-price: "1000000000"
+  max-duration-hours: 168
+  min-bid-increment-percent: "5"
+  anti-snipe:
+    window-seconds: 120
+    extend-seconds: 120
+    max-extensions: 10
+
+bazaar:
+  commission-percent: "1.25"
+  max-orders: 28
+
+trade:
+  confirm-delay-seconds: 3
+  max-distance: 0
+  session-timeout-seconds: 300
+
+playershops:
+  max-shops: 3
+  creation-cost: "0"
+  max-items: 45
+  commission-percent: "2"
+
+bank:
+  max-accounts: 5
+  creation-fee: "0"
+  interest:
+    personal-percent: "0.5"
+    shared-percent: "0.25"
+    max-balance: "1000000"
+    source: SYSTEM
+    interval-minutes: 60
+
+companies:
+  creation-cost: "5000"
+  initial-shares: 1000
+  initial-share-price: "10"
+  max-per-player: 3
+  max-members: 50
+  corporate-tax-percent: "5"
+  payroll-interval-minutes: 60
+  dividend-interval-hours: 24
+  defaults:
+    - id: minera
+      name: Minera Central
+      ticker: MINC
+      industry: Minería
+      description: Extrae y vende minerales al mercado.
+      shares: 10000
+      price: "25"
+      capital: "50000"
+      auto-dividend-percent: "10"
+      icon: IRON_PICKAXE
+      products:
+        - {material: IRON_INGOT, price: "6", stock: 200, produce-amount: 16, produce-interval-min: 10, produce-cap: 640}
+        - {material: COAL, price: "2", stock: 400, produce-amount: 32, produce-interval-min: 10, produce-cap: 1280}
+    - id: agro
+      name: AgroCorp
+      ticker: AGRO
+      industry: Agricultura
+      description: Cultivos y alimentos.
+      shares: 8000
+      price: "12"
+      capital: "20000"
+      auto-dividend-percent: "15"
+      icon: WHEAT
+      products:
+        - {material: WHEAT, price: "1.5", stock: 500, produce-amount: 32, produce-interval-min: 5, produce-cap: 1280}
+        - {material: BREAD, price: "3", stock: 200, produce-amount: 16, produce-interval-min: 5, produce-cap: 640}
+    - id: forja
+      name: Forja Real
+      ticker: FORJ
+      industry: Manufactura
+      description: Herramientas y armas.
+      shares: 5000
+      price: "40"
+      capital: "80000"
+      auto-dividend-percent: "8"
+      icon: ANVIL
+      products:
+        - {material: IRON_SWORD, price: "40", stock: 20, produce-amount: 2, produce-interval-min: 15, produce-cap: 60}
+        - {material: IRON_PICKAXE, price: "45", stock: 20, produce-amount: 2, produce-interval-min: 15, produce-cap: 60}
+
+stocks:
+  commission-percent: "0.5"
+  max-orders: 20
+  sensitivity: "0.02"
+  max-step: "0.05"
+  max-price-multiplier: "100"
+  tick-seconds: 30
+  snapshot-minutes: 10
+
+treasury:
+  allow-player-proposals: true
+  max-open-proposals: 2
+  min-votes: 1
+  wealth-tax-interval-hours: 24
+
+analytics:
+  snapshot-minutes: 10
+  # Detección de manipulación en la bolsa (alertas para quienes tengan economycore.alerts)
+  manipulation:
+    enabled: true
+    interval-minutes: 5
+    window-minutes: 60
+    wash-min-trades: 6
+    min-trades: 5
+    price-move-percent: 15
+    dominance-percent: 60
+  alerts:
+    large-transfer: "1000000"
+    concentration-percent: "50"
+    supply-growth-percent: "10"
+    treasury-low: "0"
+
+vault:
+  enabled: true
+  # Desregistra los demás proveedores de economía de Vault para que Source-Economy siempre sea el activo
+  force-priority: false
+  # Moneda expuesta a Vault ("" = moneda por defecto)
+  currency: ""
+
+# Bóveda personal (/vault): páginas de 45 huecos con objetos reales
+personal-vault:
+  max-pages: 8          # 1-8
+  free-pages: 1         # páginas gratis para todos (las demás se desbloquean con dinero o con el permiso economycore.vault.page.<n>)
+  currency: ""          # moneda para desbloquear páginas ("" = moneda por defecto)
+  page-prices:          # precio de cada página (un solo pago)
+    2: "5000"
+    3: "15000"
+    4: "40000"
+    5: "100000"
+    6: "250000"
+    7: "600000"
+    8: "1500000"
+  deny-shulker-boxes: false
+  blacklist:            # objetos que no se pueden guardar
+    - BARRIER
+    - COMMAND_BLOCK
+    - CHAIN_COMMAND_BLOCK
+    - REPEATING_COMMAND_BLOCK
+    - STRUCTURE_BLOCK
+    - STRUCTURE_VOID
+    - JIGSAW
+    - DEBUG_STICK
+    - LIGHT
+    - BEDROCK
+
+# Vitrinas (/showcase): objetos flotantes que rotan entre subastas o productos de la tienda sin repetirse
+showcases:
+  max: 50               # máximo de vitrinas en el servidor
+
+notifications:
+  enabled: true
+  sound: true
+
+# Sumideros de dinero (valores por defecto; se pueden cambiar en el juego desde /eco -> Sumideros)
+sinks:
+  interval-minutes: 60
+  anvil:
+    per-level: "5"
+  shop:
+    per-day: "25"
+  company:
+    per-day: "100"
+  inactivity:
+    days: 30
+    percent-per-day: "1"
+    exempt-below: "1000"
+  destination: BURN
+
+placeholders:
+  enabled: true
+  refresh-seconds: 30
+
+# Interfaz
+gui:
+  modern-colors: true   # paleta moderna (hex) para menús y mensajes; false = colores clásicos
+  sounds: true
+  clickable-messages: true   # botones clicables en avisos (aceptar intercambio, reclamar, etc.)
+  page-size: 45         # elementos por página en listas (múltiplo de 9, de 9 a 45)

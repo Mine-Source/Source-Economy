@@ -1,0 +1,90 @@
+# ============================================================================
+#  Source-Economy · menus.yml
+#  Edita el tamaño, el título, el relleno y CADA botón de los menús del plugin,
+#  y crea tus propios menús (estilo DeluxeMenus). Recarga con /eco menus reload.
+# ============================================================================
+#
+# MENÚS DEL PLUGIN  (sección "menus")
+#   Cada menú tiene un id automático (ej. bank-account, auction-browser, economy-main).
+#   La primera vez que alguien abre un menú, su id aparece aquí con "default-title",
+#   "default-rows" y los botones que tiene ("default" = material | nombre). Esos
+#   valores "default" son solo informativos: NO cambian nada.
+#   /eco menus list  muestra los ids que el servidor ya conoce.
+#
+#   menus:
+#     bank-account:
+#       enabled: true              # false = este menú ignora todo lo de abajo
+#       title: "{default} &8- VIP"  # {default} = título original. Admite %player% y PlaceholderAPI
+#       rows: 5                    # 1-6 (si reduces filas, los botones de las filas quitadas desaparecen)
+#       filler: GRAY_STAINED_GLASS_PANE   # relleno del menú; "none" = sin relleno
+#       buttons:
+#         '11':                    # slot ORIGINAL del botón (cuenta desde 0, arriba-izquierda)
+#           slot: [13, 31]         # nuevo(s) slot(s); omítelo para dejarlo donde está
+#           material: DIAMOND
+#           name: "&bDepositar &7(%player%)"
+#           lore:                  # reemplaza el lore. Usa lore-prepend / lore-append para añadir
+#             - "&7Saldo: &f%balance%"
+#           glow: true
+#           amount: 1
+#           model-data: 1234       # CustomModelData
+#           hide: false            # true = quita el botón
+#           commands:              # acciones extra al hacer clic (ver ACCIONES)
+#             - "[sound] entity.experience_orb.pickup"
+#           cancel-original: false # true = solo tus comandos, no la acción original
+#
+# ACCIONES  (en "commands" y en los menús propios)
+#   [player] cmd      el jugador ejecuta un comando          [console] cmd   la consola ejecuta (cuidado)
+#   [message] texto   mensaje (admite MiniMessage)           [sound] sonido volumen tono
+#   [open] modulo     abre un módulo (bank, auction, bazaar, shop, vault, ...)
+#   [menu] id         abre un menú propio                    [back] [close] [refresh]
+#   Variables: %player%, %balance%, %balance_<moneda>% y todo PlaceholderAPI.
+#
+# MENÚS PROPIOS  (sección "custom", se abren con /eco menu <id> o [menu] <id>)
+#   permission: opcional · open-commands: acciones al abrir · nav-button: false quita Volver/Cerrar
+#   Cada ítem: slot (o lista de slots), material, name, lore, glow, amount, model-data, own-head,
+#   view-permission (oculto sin ese permiso) y click / left-click / right-click /
+#   shift-left-click / shift-right-click / middle-click (listas de acciones).
+#
+# AJUSTES GLOBALES
+global:
+  record-defaults: true            # anota en este archivo los menús y botones que se abren
+  filler: BLACK_STAINED_GLASS_PANE # relleno por defecto ("none" = ninguno)
+  back-item:                       # aspecto del botón Volver de todos los menús
+    material: ARROW
+    name: "&a◀ Volver"
+    lore: ["&7Regresa al menú anterior"]
+  close-item:                      # aspecto del botón Cerrar
+    material: BARRIER
+    name: "&c✖ Cerrar"
+
+menus: {}
+
+custom:
+  ejemplo:
+    title: "&6Accesos rápidos"
+    rows: 3
+    items:
+      subastas:
+        slot: 10
+        material: GOLD_BLOCK
+        name: "&6Casa de subastas"
+        lore: ["&7Compra y vende objetos", "", "&e▸ Clic para abrir"]
+        click: ["[player] ah"]
+      bazar:
+        slot: 12
+        material: EMERALD
+        name: "&aBazaar"
+        lore: ["&7Órdenes de compra y venta", "", "&e▸ Clic para abrir"]
+        click: ["[player] bazaar"]
+      banco:
+        slot: 14
+        material: CHEST
+        name: "&eBanco"
+        lore: ["&7Tu saldo: &f%balance%", "", "&e▸ Clic para abrir"]
+        click: ["[player] bank"]
+      boveda:
+        slot: 16
+        material: ENDER_CHEST
+        name: "&5Bóveda"
+        lore: ["&7Guarda tus objetos", "", "&e▸ Clic para abrir"]
+        click: ["[player] vault"]

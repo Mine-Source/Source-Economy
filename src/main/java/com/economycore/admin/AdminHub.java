@@ -1,0 +1,211 @@
+package com.economycore.admin;
+
+import com.economycore.core.Cmds;
+import com.economycore.core.Currency;
+import com.economycore.core.EconomyCore;
+import com.economycore.core.Ledger;
+import com.economycore.core.Module;
+import com.economycore.core.Money;
+import com.economycore.core.Msg;
+import com.economycore.core.Tasks;
+import com.economycore.eco.EconomyModule;
+import com.economycore.gui.Btn;
+import com.economycore.gui.ButtonMenu;
+import com.economycore.gui.Items;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import org.bukkit.Material;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Player;
+
+/** /eco: the central menu that links every module. */
+public final class AdminHub {
+    private static final int[] SLOTS = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34};
+    private final EconomyCore pl;
+
+    public AdminHub(EconomyCore pl) { this.pl = pl; }
+
+    public void registerCommand() {
+        Cmds.register(pl, "eco", "economycore.use", false, this::command, (s, a) -> {
+            if (a.length == 1) {
+                List<String> o = new ArrayList<>(Arrays.asList("give", "take", "set", "currency", "menu", "menus", "reload", "backup", "open"));
+                return Cmds.filter(o, a[0]);
+            }
+            boolean bal = a[0].equals("give") || a[0].equals("take") || a[0].equals("set");
+            if (a.length == 2 && bal) return Cmds.players(a[1]);
+            if (bal && (a.length == 3 || a.length == 4)) {
+                List<String> o = currencyIds();
+                if (a.length == 3) o.addAll(List.of("100", "1000", "1k", "1m"));
+                return Cmds.filter(o, a[a.length - 1]);
+            }
+            if (a[0].equals("currency")) {
+                if (a.length == 2) return Cmds.filter(Arrays.asList("list", "default", "delete"), a[1]);
+                if (a.length == 3 && !a[1].equals("list")) return Cmds.filter(currencyIds(), a[2]);
+                if (a.length >= 4 && a[1].equals("delete")) return Cmds.filter(Arrays.asList("convert", "confirm"), a[a.length - 1]);
+            }
+            if (a[0].equals("menus") && a.length == 2) return Cmds.filter(Arrays.asList("list", "reload"), a[1]);
+            if (a[0].equals("menu") && a.length == 2) return Cmds.filter(new ArrayList<>(com.economycore.gui.MenuCfg.customIds()), a[1]);
+            if (a.length == 2 && a[0].equals("open")) return Cmds.filter(new ArrayList<>(pl.modules().keySet()), a[1]);
+            return null;
+        });
+    }
+
+    private void command(CommandSender s, String[] a) {
+        if (a.length == 0) {
+            if (!(s instanceof Player p)) { Msg.send(s, "players-only"); return; }
+            open(p);
+            return;
+        }
+        String sub = a[0].toLowerCase();
+        if (sub.equals("menu") && a.length > 1 && s instanceof Player p) {
+            if (!com.economycore.gui.CustomMenu.open(pl, p, a[1], () -> open(p))) Msg.send(s, "menu-not-found", a[1]);
+            return;
+        }
+        if (sub.equals("open") && a.length > 1 && s instanceof Player p) {
+            Module m = pl.module(a[1].toLowerCase());
+            if (m == null) { Msg.send(s, "module-disabled"); return; }
+            m.open(p, () -> open(p));
+            return;
+        }
+        if (!s.hasPermission("economycore.admin")) { Msg.send(s, "no-permission"); return; }
+        switch (sub) {
+            case "reload" -> { pl.reloadAll(); Msg.send(s, "reloaded"); }
+            case "backup" -> pl.db().backup("economy-manual").whenComplete((f, t) -> Tasks.sync(() -> {
+                if (t != null) Msg.send(s, "backup-failed"); else Msg.send(s, "backup-done", f.getName());
+            }));
+            case "give", "take", "set" -> balanceOp(s, sub, a);
+            case "currency", "moneda" -> currencyCmd(s, a);
+            case "menus" -> menusCmd(s, a);
+            default -> Msg.send(s, "usage-eco");
+        }
+    }
+
+
+    /** The currency ids, for messages and tab completion. */
+    private String currencyList() {
+        StringBuilder sb = new StringBuilder();
+        for (Currency c : pl.currencies().all()) sb.append(c.id()).append(c.isDefault() ? "*" : "").append(", ");
+        return sb.length() > 2 ? sb.substring(0, sb.length() - 2) : "-";
+    }
+
+    private List<String> currencyIds() {
+        List<String> ids = new ArrayList<>();
+        for (Currency c : pl.currencies().all()) ids.add(c.id());
+        return ids;
+    }
+
+    /**
+     * /eco give|take|set <player> <amount> [currency]  (the amount and the currency may come in either order).
+     * With several currencies the currency is mandatory: no silent default, no guessing.
+     */
+    private void balanceOp(CommandSender s, String sub, String[] a) {
+        if (a.length < 3) { Msg.send(s, "usage-eco"); return; }
+        String target = a[1];
+        BigDecimal amt = null;
+        Currency c = null;
+        for (int i = 2; i < a.length && i < 4; i++) {
+            Currency maybe = pl.currencies().get(a[i]);
+            if (maybe != null && c == null) { c = maybe; continue; }
+            BigDecimal v = Money.parse(a[i]);
+            if (v != null && amt == null) { amt = v; continue; }
+            Msg.send(s, maybe == null && v == null && i == 3 ? "unknown-currency" : "invalid-amount", a[i]);
+            return;
+        }
+        if (amt == null) { Msg.send(s, "invalid-amount"); return; }
+        if (c == null) {
+            if (pl.currencies().all().size() > 1) { Msg.send(s, "currency-required", currencyList()); return; }
+            c = pl.currencies().def();
+        }
+        if (amt.signum() < 0) { Msg.send(s, "invalid-amount"); return; }
+        final Currency cur = c;
+        final BigDecimal fAmt = amt;
+        EconomyModule em = (EconomyModule) pl.module("economy");
+        em.service().admin(s.getName(), sub, target, cur.id(), fAmt).whenComplete((r, t) -> Tasks.sync(() -> {
+            if (t != null) { Msg.error(s, t); return; }
+            Msg.send(s, "admin-" + sub + "-done", target, Money.fmt(cur.id(), fAmt), cur.name(), Money.fmt(cur.id(), r));
+            Player tp = org.bukkit.Bukkit.getPlayerExact(target);
+            if (tp != null && !tp.equals(s) && pl.getConfig().getBoolean("economy.notify-admin-changes", true)) {
+                Msg.send(tp, "admin-" + sub + "-notify", Money.fmt(cur.id(), fAmt), cur.name(), Money.fmt(cur.id(), r));
+            }
+        }));
+    }
+
+    /** /eco currency list | default <id> | delete <id> [convert <rate>] [confirm] */
+    private void currencyCmd(CommandSender s, String[] a) {
+        String op = a.length > 1 ? a[1].toLowerCase() : "list";
+        switch (op) {
+            case "list" -> {
+                Msg.send(s, "currency-list-header");
+                for (Currency c : pl.currencies().all()) s.sendMessage(Msg.raw("currency-list-line", c.id(), c.name(), c.symbol(), c.decimals(), c.isDefault() ? Msg.raw("currency-default-tag") : ""));
+            }
+            case "default" -> {
+                Currency c = a.length > 2 ? pl.currencies().get(a[2]) : null;
+                if (c == null) { Msg.send(s, "unknown-currency", a.length > 2 ? a[2] : "?"); return; }
+                pl.currencies().save(new Currency(c.id(), c.name(), c.symbol(), c.decimals(), c.startBalance(), c.transferable(), true, c.color()), s.getName())
+                        .whenComplete((r, t) -> Tasks.sync(() -> { if (t != null) Msg.error(s, t); else Msg.send(s, "currency-now-default", c.name()); }));
+            }
+            case "delete" -> {
+                if (a.length < 3) { Msg.send(s, "usage-eco-currency"); return; }
+                Currency c = pl.currencies().get(a[2]);
+                if (c == null) { Msg.send(s, "unknown-currency", a[2]); return; }
+                BigDecimal rate = BigDecimal.ZERO;
+                boolean confirm = false;
+                for (int i = 3; i < a.length; i++) {
+                    if (a[i].equalsIgnoreCase("confirm") || a[i].equalsIgnoreCase("confirmar")) confirm = true;
+                    else if ((a[i].equalsIgnoreCase("convert") || a[i].equalsIgnoreCase("convertir")) && i + 1 < a.length) {
+                        rate = Money.parse(a[++i]);
+                        if (rate == null || rate.signum() <= 0) { Msg.send(s, "invalid-amount"); return; }
+                    } else { Msg.send(s, "usage-eco-currency"); return; }
+                }
+                final BigDecimal fRate = rate;
+                final boolean fConfirm = confirm;
+                final String def = pl.currencies().defId();
+                pl.currencies().impact(c.id()).whenComplete((im, t) -> Tasks.sync(() -> {
+                    if (t != null) { Msg.error(s, t); return; }
+                    if (c.isDefault()) { Msg.send(s, "currency-default-delete"); return; }
+                    if (im.blocked()) { Msg.send(s, "currency-has-live", im.liveAuctions(), im.liveOrders()); return; }
+                    if (!fConfirm) {
+                        Msg.send(s, "currency-delete-preview", c.name(), im.holders(), im.total().toPlainString(), im.configRows(), def,
+                                fRate.signum() == 0 ? Msg.raw("currency-delete-discard") : Msg.raw("currency-delete-convert", fRate.toPlainString()));
+                        Msg.send(s, "currency-delete-confirm", c.id() + (fRate.signum() > 0 ? " convert " + fRate.toPlainString() : ""));
+                        return;
+                    }
+                    pl.currencies().delete(c.id(), s.getName(), def, fRate).whenComplete((r, t2) -> Tasks.sync(() -> {
+                        if (t2 != null) Msg.error(s, t2); else Msg.send(s, "currency-deleted", c.name());
+                    }));
+                }));
+            }
+            default -> Msg.send(s, "usage-eco-currency");
+        }
+    }
+
+    private void menusCmd(CommandSender s, String[] a) {
+        String op = a.length > 1 ? a[1].toLowerCase() : "list";
+        if (op.equals("reload")) { com.economycore.gui.MenuCfg.load(pl); Msg.send(s, "menus-reloaded"); return; }
+        if (op.equals("list")) {
+            Msg.send(s, "menus-list-header");
+            for (String id : com.economycore.gui.MenuCfg.knownIds()) s.sendMessage(Msg.color("&8- &f" + id));
+            return;
+        }
+        Msg.send(s, "usage-eco-menus");
+    }
+
+    public void open(Player p) {
+        boolean admin = p.hasPermission("economycore.admin");
+        new ButtonMenu(pl, p, com.economycore.gui.Theme.gradient("Source-Economy", "FFB020", "FF6B6B", true) + (admin ? " &8- &cAdministración" : ""), 5, true, () -> {
+            List<Btn> l = new ArrayList<>();
+            int i = 0;
+            for (Module m : pl.modules().values()) {
+                if (i >= SLOTS.length) break;
+                if (!p.hasPermission(m.permission())) continue;
+                l.add(Btn.of(SLOTS[i++], Items.of(m.icon(), m.title(), "&7" + m.description(), "", "&e▸ Clic para abrir"), () -> m.open(p, () -> open(p))));
+            }
+            String dc = pl.currencies().defId();
+            l.add(Btn.of(4, Items.head(p, "&6&l" + p.getName(), "&7Saldo: &a" + Money.plain(dc, Ledger.cached(p.getUniqueId(), dc)), "", admin ? "&aModo administrador" : "&7Modo jugador"), () -> {}));
+            l.add(Btn.of(40, Items.of(Material.BOOK, "&7Source-Economy v" + pl.getDescription().getVersion(), "&7Módulos activos: &f" + pl.modules().size(), admin ? "&aModo administrador" : "&7Modo jugador"), () -> {}));
+            return l;
+        }).open();
+    }
+}
