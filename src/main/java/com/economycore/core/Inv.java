@@ -13,6 +13,7 @@ import org.bukkit.util.io.BukkitObjectOutputStream;
 
 /** Inventory helpers (main thread) and portable item serialisation. */
 public final class Inv {
+    private static final int MAX_ITEM_BYTES = 1_048_576;
     private Inv() {}
 
     /** Serialises a template (amount normalised to 1). */
@@ -24,6 +25,7 @@ public final class Inv {
             try (BukkitObjectOutputStream out = new BukkitObjectOutputStream(bos)) {
                 out.writeObject(c);
             }
+            if (bos.size() > MAX_ITEM_BYTES) throw new IllegalArgumentException("Serialized item exceeds 1 MiB");
             return Base64.getEncoder().encodeToString(bos.toByteArray());
         } catch (Exception e) {
             throw new IllegalStateException("Cannot serialise item", e);
@@ -37,6 +39,7 @@ public final class Inv {
             try (BukkitObjectOutputStream out = new BukkitObjectOutputStream(bos)) {
                 out.writeObject(it.clone());
             }
+            if (bos.size() > MAX_ITEM_BYTES) throw new IllegalArgumentException("Serialized item exceeds 1 MiB");
             return Base64.getEncoder().encodeToString(bos.toByteArray());
         } catch (Exception e) {
             throw new IllegalStateException("Cannot serialise item", e);
@@ -45,8 +48,14 @@ public final class Inv {
 
     public static ItemStack decode(String data) {
         if (data == null || data.isEmpty()) return null;
-        try (BukkitObjectInputStream in = new BukkitObjectInputStream(new ByteArrayInputStream(Base64.getDecoder().decode(data)))) {
-            return (ItemStack) in.readObject();
+        if (data.length() > (MAX_ITEM_BYTES * 4L / 3L) + 8L) return null;
+        try {
+            byte[] bytes = Base64.getDecoder().decode(data);
+            if (bytes.length > MAX_ITEM_BYTES) return null;
+            try (BukkitObjectInputStream in = new BukkitObjectInputStream(new ByteArrayInputStream(bytes))) {
+                Object decoded = in.readObject();
+                return decoded instanceof ItemStack item ? item : null;
+            }
         } catch (Exception e) {
             return null;
         }
