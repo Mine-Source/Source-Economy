@@ -1,6 +1,6 @@
 # Source-Economy
 
-Plugin de economía avanzada para **Paper / Spigot 1.21+** (Java 21). Un solo JAR, sin NMS, sin panel web: **todo se administra dentro del juego** con menús (`/eco`).
+Plugin de economía avanzada para **Paper 1.21.11+** (Java 21). Un solo JAR, sin NMS, sin panel web: **todo se administra dentro del juego** con menús (`/eco`).
 
 Incluye: economía multimoneda, tienda, mercados personalizados, casa de subastas, bazaar, comerciantes para NPCs, intercambio entre jugadores, tiendas de jugadores, banco, bolsa de valores, empresas, tesorería e impuestos, y analítica. Se integra con **Vault** (opcional).
 
@@ -28,7 +28,7 @@ Incluye: economía multimoneda, tienda, mercados personalizados, casa de subasta
 
 Al actualizar el JAR, **tus datos y tu configuración se conservan**: las claves nuevas se añaden solas a `config.yml` y `messages.yml` sin pisar tus valores, y la base de datos se migra con backup previo.
 
-Requisitos: Paper/Spigot 1.21.11+, Java 21. El controlador SQLite JDBC se incluye dentro del JAR de Source-Economy; no necesitas instalarlo por separado. Vault es opcional.
+Requisitos: Paper 1.21.11+, Java 21. El controlador SQLite JDBC se incluye dentro del JAR de Source-Economy; no necesitas instalarlo por separado. Vault es opcional.
 
 ---
 
