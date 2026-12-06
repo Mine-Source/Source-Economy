@@ -59,7 +59,11 @@ public final class Currencies {
             while (rs.next()) {
                 Currency cur = read(rs);
                 EcoException bad = validate(cur);
-                if (bad != null) throw new java.sql.SQLException("Invalid persisted currency '" + cur.id() + "': " + bad.key());
+                if (bad != null && !bad.key().equals("currency-symbol-used") && !bad.key().equals("currency-name-used")) {
+                    throw new java.sql.SQLException("Invalid persisted currency '" + cur.id() + "': " + bad.key());
+                }
+                if (bad != null) plugin.getLogger().warning("Persisted currencies share a name or symbol ('" + cur.id()
+                        + "'); existing data is kept for compatibility. New duplicates are blocked.");
                 map.put(cur.id(), cur);
                 if (cur.isDefault()) {
                     defaultCount++;
