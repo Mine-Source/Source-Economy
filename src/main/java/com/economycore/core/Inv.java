@@ -134,6 +134,7 @@ public final class Inv {
             java.util.Map<Integer, ItemStack> rest = p.getInventory().addItem(stack);
             int remaining = 0;
             for (ItemStack leftover : rest.values()) remaining += leftover.getAmount();
+            remaining = Math.min(requested, remaining);
             left -= requested - remaining;
             if (remaining > 0) return left;
         }
