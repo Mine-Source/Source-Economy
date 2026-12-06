@@ -123,18 +123,19 @@ public final class Inv {
 
     /** Adds items; whatever does not fit is returned (count). */
     public static int give(Player p, ItemStack tmpl, int amount) {
+        if (p == null || isEmpty(tmpl) || amount <= 0) return Math.max(0, amount);
         int left = amount;
         int max = Math.max(1, tmpl.getMaxStackSize());
         while (left > 0) {
-            ItemStack s = tmpl.clone();
-            s.setAmount(Math.min(max, left));
-            java.util.Map<Integer, ItemStack> rest = p.getInventory().addItem(s);
-            if (!rest.isEmpty()) {
-                int r = 0;
-                for (ItemStack x : rest.values()) r += x.getAmount();
-                return left - s.getAmount() + r;
-            }
-            left -= s.getAmount();
+            int requested = Math.min(max, left);
+            ItemStack stack = tmpl.clone();
+            stack.setAmount(requested);
+            // Some implementations mutate the input stack; the leftovers map is the authoritative result.
+            java.util.Map<Integer, ItemStack> rest = p.getInventory().addItem(stack);
+            int remaining = 0;
+            for (ItemStack leftover : rest.values()) remaining += leftover.getAmount();
+            left -= requested - remaining;
+            if (remaining > 0) return left;
         }
         return 0;
     }
