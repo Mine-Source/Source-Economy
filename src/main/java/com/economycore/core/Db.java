@@ -133,6 +133,7 @@ public final class Db {
                     try (Statement s = conn.createStatement()) {
                         s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
                     }
+                    if (!out.isFile() || out.length() == 0) throw new SQLException("La copia de seguridad está vacía");
                     rotate();
                     f.complete(out);
                 } catch (Throwable t) {
@@ -157,6 +158,7 @@ public final class Db {
                 s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
             }
             if (!out.isFile() || out.length() == 0) throw new SQLException("La copia previa a migración está vacía");
+            rotate();
         } catch (Throwable t) {
             plugin.getLogger().log(Level.SEVERE, "Pre-migration backup failed; migration aborted to protect existing data.", t);
             throw t instanceof SQLException se ? se : new SQLException("No se pudo crear la copia previa a la migración; se cancela la migración.", t);
@@ -165,7 +167,7 @@ public final class Db {
 
     private void rotate() {
         int keep = Math.max(1, Math.min(100, plugin.getConfig().getInt("database.backup.keep", 20)));
-        File[] files = backupDir().listFiles((d, n) -> n.startsWith("economy-") && n.endsWith(".db"));
+        File[] files = backupDir().listFiles((d, n) -> n.endsWith(".db"));
         if (files == null || files.length <= keep) return;
         Arrays.sort(files, Comparator.comparingLong(File::lastModified));
         for (int i = 0; i < files.length - keep; i++) {
