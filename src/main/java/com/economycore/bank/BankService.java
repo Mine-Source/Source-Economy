@@ -53,8 +53,12 @@ public final class BankService {
     }
 
     public CompletableFuture<String> create(UUID owner, String ownerName, String name, String type, String currency) {
-        int max = pl.getConfig().getInt("bank.max-accounts", 5);
+        int max = Math.max(0, Math.min(1000, pl.getConfig().getInt("bank.max-accounts", 5)));
         BigDecimal fee = Money.dec(pl.getConfig().getString("bank.creation-fee", "0"), BigDecimal.ZERO);
+        if (owner == null || ownerName == null || name == null || name.isBlank() || name.length() > 32
+                || (!"PERSONAL".equals(type) && !"SHARED".equals(type)) || !pl.currencies().exists(currency) || fee.signum() < 0) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-number"));
+        }
         return pl.db().tx(tx -> {
             if (Sql.count(tx, "SELECT COUNT(*) FROM bank_accounts WHERE owner=?", owner.toString()) >= max) throw new EcoException("bank-limit", max);
             if (fee.signum() > 0) Ledger.transfer(tx, Acct.player(owner), Acct.TREASURY, currency, fee, "BANK_FEE", name);
@@ -110,7 +114,10 @@ public final class BankService {
             Account a = load(tx, id, actor, false);
             if (!a.role().equals("OWNER")) throw new EcoException("no-permission");
             if (!a.type().equals("SHARED")) throw new EcoException("bank-not-shared");
+            int maxMembers = Math.max(1, Math.min(100, pl.getConfig().getInt("bank.max-members", 20)));
             Players.Ref r = Players.require(tx, name);
+            if (Sql.count(tx, "SELECT COUNT(*) FROM bank_members WHERE account=?", id) >= maxMembers
+                    && Sql.count(tx, "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=?", id, r.uuid()) == 0) throw new EcoException("bank-limit", maxMembers);
             Sql.exec(tx, "INSERT OR IGNORE INTO bank_members(account,uuid,name,role) VALUES(?,?,?,'MEMBER')", id, r.uuid(), r.name());
             return null;
         });
@@ -121,8 +128,13 @@ public final class BankService {
             Account a = load(tx, id, actor, false);
             if (!a.role().equals("OWNER")) throw new EcoException("no-permission");
             if (member.equals(a.owner())) throw new EcoException("bank-owner-fixed");
-            if (role == null) Sql.exec(tx, "DELETE FROM bank_members WHERE account=? AND uuid=?", id, member);
-            else Sql.exec(tx, "UPDATE bank_members SET role=? WHERE account=? AND uuid=?", role, id, member);
+            if (role == null) {
+                Sql.exec(tx, "DELETE FROM bank_members WHERE account=? AND uuid=?", id, member);
+            } else {
+                if (!"ADMIN".equals(role) && !"MEMBER".equals(role)) throw new EcoException("invalid-number");
+                if (Sql.count(tx, "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=?", id, member) == 0) throw new EcoException("player-not-found", member);
+                Sql.exec(tx, "UPDATE bank_members SET role=? WHERE account=? AND uuid=?", role, id, member);
+            }
             return null;
         });
     }
@@ -158,8 +170,8 @@ public final class BankService {
     /** Periodic interest. Source is the system (mint) or the treasury, per config. */
     public void payInterest() {
         pl.db().tx(tx -> {
-            BigDecimal pp = Money.dec(pl.getConfig().getString("bank.interest.personal-percent", "0.5"), BigDecimal.ZERO);
-            BigDecimal sp = Money.dec(pl.getConfig().getString("bank.interest.shared-percent", "0.25"), BigDecimal.ZERO);
+            BigDecimal pp = Money.dec(pl.getConfig().getString("bank.interest.personal-percent", "0.5"), BigDecimal.ZERO).max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
+            BigDecimal sp = Money.dec(pl.getConfig().getString("bank.interest.shared-percent", "0.25"), BigDecimal.ZERO).max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
             BigDecimal cap = Money.dec(pl.getConfig().getString("bank.interest.max-balance", "1000000"), null);
             boolean treasury = pl.getConfig().getString("bank.interest.source", "SYSTEM").equalsIgnoreCase("TREASURY");
             for (Account a : Sql.list(tx, SEL + "'' AS role FROM bank_accounts a WHERE a.interest_enabled=1", BankService::map)) {
