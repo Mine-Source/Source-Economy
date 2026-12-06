@@ -308,14 +308,14 @@ public final class CompanyService {
         boolean canCreateCommands = p.hasPermission("economycore.admin");
         String data = tmpl == null ? null : Inv.encode(tmpl);
         String mat = tmpl == null ? null : tmpl.getType().name();
-        if (!"PRODUCT".equals(kind) && !"SERVICE".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-product-kind"));
+        if (!"PRODUCT".equals(kind) && !"SERVICE".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (stock < 0 || stock > 1_000_000) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        if (tmpl == null && "PRODUCT".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-product"));
+        if (tmpl == null && "PRODUCT".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             Company c = load(tx, id);
             need(tx, id, u, "PRODUCTS", admin);
             if (price == null || price.signum() <= 0) throw new EcoException("invalid-amount");
-            if (command != null && !command.isBlank() && !canCreateCommands) throw new EcoException("no-permission");
+            if (command != null && !command.isBlank() && (!canCreateCommands || !"SERVICE".equals(kind))) throw new EcoException("no-permission");
             return Sql.insert(tx, "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,description,command,last_produce) VALUES(?,?,?,?,?,?,?,?,?,?)",
                     id, kind, name, data, mat, Money.scale(c.currency(), price), kind.equals("SERVICE") ? -1 : stock, "", command, System.currentTimeMillis());
         });
