@@ -29,6 +29,11 @@ public final class Taxes {
         if (subject == null || amount.signum() <= 0) return BigDecimal.ZERO;
         List<Bracket> br = brackets(tx, kind, cur);
         if (br.isEmpty() || exempt(tx, subject, kind)) return BigDecimal.ZERO;
+        for (Bracket b : br) {
+            if (b.min().signum() < 0 || b.ratePct().signum() < 0 || b.ratePct().compareTo(BigDecimal.valueOf(100)) > 0) {
+                throw new EcoException("tax-bracket-invalid");
+            }
+        }
         BigDecimal tax = BigDecimal.ZERO;
         for (int i = 0; i < br.size(); i++) {
             BigDecimal lower = br.get(i).min();
