@@ -19,6 +19,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CompletableFuture;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -136,13 +137,13 @@ final class ShowcaseMenus {
     private void pick(Player p, long id, String market, Runnable back) {
         if (market == null) { Msg.send(p, "market-not-found"); back.run(); return; }
         MarketHub hub = MarketHub.of(pl);
-        final Set<Long>[] chosen = new Set[]{new HashSet<Long>()};
+        AtomicReference<Set<Long>> chosen = new AtomicReference<>(new HashSet<>());
         new PagedMenu<Product>(pl, p, "&bProductos de la vitrina", () -> svc.get(id).thenCompose(sc -> {
-            chosen[0] = sc == null ? new HashSet<>() : sc.productSet();
+            chosen.set(sc == null ? new HashSet<>() : sc.productSet());
             return hub.service.products(market, null, false);
         }), pr -> {
             ItemStack base = Inv.decodeOr(pr.itemData(), pr.material());
-            boolean on = chosen[0].contains(pr.id());
+            boolean on = chosen.get().contains(pr.id());
             ItemStack it = Items.withLore(base, "", on ? "&a✔ Incluido en la rotación" : "&7No incluido", "&e▸ Clic para " + (on ? "quitar" : "incluir"));
             return on ? Items.glow(it) : it;
         }, (pr, ci) -> svc.toggleProduct(p.getName(), id, pr.id()).whenComplete((r, t) -> Tasks.sync(() -> {
