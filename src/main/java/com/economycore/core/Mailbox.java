@@ -23,6 +23,8 @@ public final class Mailbox {
 
     public static void add(Tx tx, UUID owner, String itemData, int amount, String source) throws SQLException {
         if (amount <= 0) return;
+        if (owner == null || itemData == null || itemData.isBlank() || itemData.length() > (1_048_576L * 4L / 3L) + 8L
+                || source == null || source.length() > 128) throw new EcoException("invalid-amount");
         Sql.exec(tx, "INSERT INTO pending_items(owner,item_data,amount,source,ts) VALUES(?,?,?,?,?)", owner, itemData, amount, source, System.currentTimeMillis());
         tx.afterCommit(() -> {
             Player p = Bukkit.getPlayer(owner);
@@ -83,7 +85,17 @@ public final class Mailbox {
         }).whenComplete((ok, t) -> Tasks.sync(() -> {
             int g = given;
             if (t == null && Boolean.TRUE.equals(ok)) {
-                int left = Inv.give(p, tmpl, take);
+                int left;
+                try {
+                    left = Inv.give(p, tmpl, take);
+                } catch (Throwable deliveryError) {
+                    int before = Inv.count(p, tmpl);
+                    int delivered = 0;
+                    try { delivered = Math.max(0, Math.min(take, Inv.count(p, tmpl) - before)); } catch (Throwable ignored) {}
+                    left = take - delivered;
+                    EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
+                            "Mailbox inventory delivery failed; attempting to restore undelivered items. owner=" + id + " row=" + r.id(), deliveryError);
+                }
                 g += take - left;
                 if (left > 0) {
                     final int back = left;
