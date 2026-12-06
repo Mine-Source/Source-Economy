@@ -129,8 +129,9 @@ public final class AuctionService {
         if (hours < 1 || hours > pl.getConfig().getInt("auction-house.max-duration-hours", 168)) {
             return CompletableFuture.failedFuture(new EcoException("invalid-number"));
         }
-        price = Money.scale(cur, price);
-        if (buyNow != null) buyNow = Money.scale(cur, buyNow);
+        if (price == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        final BigDecimal listingPrice = Money.scale(cur, price);
+        final BigDecimal buyNowPrice = buyNow == null ? null : Money.scale(cur, buyNow);
         final String itemType = item.getType().name();
         String data = Inv.encode(item);
         String itemName = Inv.name(item);
@@ -138,18 +139,19 @@ public final class AuctionService {
         BigDecimal feePct = Money.dec(pl.getConfig().getString("auction-house.listing-fee-percent", "1"), BigDecimal.ZERO);
         BigDecimal minP = Money.dec(pl.getConfig().getString("auction-house.min-price", "1"), BigDecimal.ONE);
         BigDecimal maxP = Money.dec(pl.getConfig().getString("auction-house.max-price", "1000000000"), null);
-        if (price == null || price.signum() <= 0 || feePct.signum() < 0 || feePct.compareTo(BigDecimal.valueOf(100)) > 0) {
+        if (listingPrice.signum() <= 0 || minP.signum() < 0 || (maxP != null && maxP.compareTo(minP) < 0)
+                || feePct.signum() < 0 || feePct.compareTo(BigDecimal.valueOf(100)) > 0) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
         CompletableFuture<Long> f = pl.db().tx(tx -> {
-            if (price.compareTo(minP) < 0 || (maxP != null && price.compareTo(maxP) > 0)) throw new EcoException("ah-price-range", Money.plain(cur, minP));
-            if (buyNow != null && buyNow.compareTo(price) <= 0) throw new EcoException("ah-buynow-low");
+            if (listingPrice.compareTo(minP) < 0 || (maxP != null && listingPrice.compareTo(maxP) > 0)) throw new EcoException("ah-price-range", Money.plain(cur, minP));
+            if (buyNowPrice != null && buyNowPrice.compareTo(listingPrice) <= 0) throw new EcoException("ah-buynow-low");
             if (Sql.count(tx, "SELECT COUNT(*) FROM auctions WHERE seller=? AND state='ACTIVE'", id.toString()) >= max) throw new EcoException("ah-limit", max);
-            BigDecimal fee = Money.scale(cur, Money.pct(price, feePct));
+            BigDecimal fee = Money.scale(cur, Money.pct(listingPrice, feePct));
             if (fee.signum() > 0) Ledger.transfer(tx, Acct.player(id), Acct.TREASURY, cur, fee, "AH_LISTING_FEE", "listing");
             long now = System.currentTimeMillis();
             return Sql.insert(tx, "INSERT INTO auctions(seller,seller_name,item_data,material,item_name,amount,category,currency,type,start_price,buy_now,created,ends,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE')",
-                    id, name, data, itemType, itemName, amount, cat, cur, type, price, buyNow, now, now + hours * 3_600_000L);
+                    id, name, data, itemType, itemName, amount, cat, cur, type, listingPrice, buyNowPrice, now, now + hours * 3_600_000L);
         });
         f.whenComplete((r, t) -> { if (t != null) Mailbox.refund(id, item, amount, "ah-return"); });
         return f;
@@ -170,7 +172,7 @@ public final class AuctionService {
             if (a == null || !a.state().equals("ACTIVE") || a.ends() <= now) throw new EcoException("ah-gone");
             if (a.isBin()) throw new EcoException("ah-not-auction");
             if (a.seller().equals(id.toString())) throw new EcoException("ah-own");
-            if (a.buyNow() != null && amount.compareTo(a.buyNow()) >= 0) return doBuy(tx, a, id, name, a.buyNow(), now, Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO));
+            if (a.buyNow() != null && amount.compareTo(a.buyNow()) >= 0) return doBuy(tx, a, id, name, a.buyNow(), now, commission);
             BigDecimal min = minBid(a, incrementPct);
             if (Money.scale(a.currency(), amount).compareTo(min) < 0) throw new EcoException("ah-bid-low", Money.plain(a.currency(), min));
             BigDecimal amt = Money.scale(a.currency(), amount);
@@ -212,6 +214,7 @@ public final class AuctionService {
     public CompletableFuture<BidResult> buyNow(Player p, long auctionId) {
         UUID id = p.getUniqueId();
         String name = p.getName();
+        BigDecimal commission = Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO);
         return pl.db().tx(tx -> {
             Auction a = Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, auctionId);
             long now = System.currentTimeMillis();
@@ -219,7 +222,7 @@ public final class AuctionService {
             if (a.seller().equals(id.toString())) throw new EcoException("ah-own");
             BigDecimal price = a.isBin() ? a.startPrice() : a.buyNow();
             if (price == null) throw new EcoException("ah-no-buynow");
-            return doBuy(tx, a, id, name, price, now, Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO));
+            return doBuy(tx, a, id, name, price, now, commission);
         });
     }
 
