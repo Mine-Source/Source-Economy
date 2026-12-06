@@ -29,6 +29,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.AnvilInventory;
+import org.bukkit.inventory.view.AnvilView;
 import org.bukkit.inventory.ItemStack;
 
 /** Money sinks that keep long-term inflation under control: anvil fee, upkeep of shops/companies, inactivity decay. */
@@ -60,8 +61,8 @@ public final class SinksModule extends Module implements Listener {
         if (p.hasPermission("economycore.sinks.bypass")) return;
         BigDecimal per = set.dec("anvil.per-level");
         if (e.getCursor() != null && e.getCursor().getType() != Material.AIR && !e.isShiftClick()) return;
-        int levels;
-        try { levels = ai.getRepairCost(); } catch (Throwable t) { return; }
+        if (!(e.getView() instanceof AnvilView anvilView)) return;
+        int levels = anvilView.getRepairCost();
         if (per.signum() <= 0 || levels <= 0) return;
         BigDecimal fee = per.multiply(BigDecimal.valueOf(levels));
         String cur = pl.currencies().defId();
