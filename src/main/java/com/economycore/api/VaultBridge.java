@@ -287,11 +287,11 @@ public final class VaultBridge implements InvocationHandler {
     private record BankBalance(String currency, BigDecimal amount) {}
 
     /** Reads the live account row as well as its balance; a stale cache must never resurrect a deleted bank. */
-    private BankBalance bankSnapshot(String id) {
+    private java.util.Optional<BankBalance> bankSnapshot(String id) {
         return block(pl.db().tx(tx -> {
             String currency = Sql.one(tx, "SELECT currency FROM bank_accounts WHERE id=?", rs -> rs.getString(1), id);
-            if (currency == null) return null;
-            return new BankBalance(currency, Ledger.bal(tx, Acct.bank(id), currency));
+            if (currency == null) return java.util.Optional.empty();
+            return java.util.Optional.of(new BankBalance(currency, Ledger.bal(tx, Acct.bank(id), currency)));
         }));
     }
 
@@ -337,16 +337,20 @@ public final class VaultBridge implements InvocationHandler {
     private Object bankBalance(String name) {
         String id = banks.get(name == null ? "" : name.toLowerCase());
         if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
-        BankBalance b = bankSnapshot(id);
-        return b == null ? resp(0, 0, "FAILURE", PENDING_MSG) : resp(0, b.amount().doubleValue(), "SUCCESS", null);
+        java.util.Optional<BankBalance> snapshot = bankSnapshot(id);
+        if (snapshot == null) return resp(0, 0, "FAILURE", PENDING_MSG);
+        return snapshot.isEmpty() ? resp(0, 0, "FAILURE", "Banco no encontrado")
+                : resp(0, snapshot.get().amount().doubleValue(), "SUCCESS", null);
     }
 
     private Object bankHas(String name, double d) {
         String id = banks.get(name == null ? "" : name.toLowerCase());
         if (id == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
         if (badAmount(d)) return resp(0, 0, "FAILURE", "Cantidad inválida");
-        BankBalance snapshot = bankSnapshot(id);
-        if (snapshot == null) return resp(0, 0, "FAILURE", "Banco no encontrado");
+        java.util.Optional<BankBalance> result = bankSnapshot(id);
+        if (result == null) return resp(0, 0, "FAILURE", PENDING_MSG);
+        if (result.isEmpty()) return resp(0, 0, "FAILURE", "Banco no encontrado");
+        BankBalance snapshot = result.get();
         BigDecimal need = Money.scale(snapshot.currency(), BigDecimal.valueOf(d));
         return snapshot.amount().compareTo(need) >= 0 ? resp(d, snapshot.amount().doubleValue(), "SUCCESS", null)
                 : resp(0, snapshot.amount().doubleValue(), "FAILURE", "Fondos insuficientes");
