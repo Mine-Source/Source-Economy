@@ -310,6 +310,10 @@ El nombre visible es Source-Economy, pero se conservan el paquete Java, los perm
 
 ---
 
+## Preproducción
+
+Antes de instalar en un servidor con jugadores, sigue la [Guía de preproducción](docs/PRE-PRODUCTION.md). Incluye instalación controlada, configuración de pruebas, matriz funcional por módulo, pruebas de recuperación y criterios explícitos de aprobación. La CI valida compilación, pruebas unitarias, contenido del JAR y arranque de Paper; no sustituye las pruebas funcionales con jugadores ni certifica integraciones externas.
+
 ## Compilar y publicar
 
 ```bash
