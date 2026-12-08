@@ -50,7 +50,7 @@ Requisitos: Paper 1.21.11+, Java 21. El controlador SQLite JDBC se incluye dentr
 
 ## Módulos
 
-Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
+Cada módulo se puede activar o desactivar en `config.yml` → `modules`. Si falla un módulo opcional al iniciar, Source-Economy cancela sus tareas, libera sus listeners y deja sus comandos en estado desactivado sin apagar los demás módulos. Si falla el módulo económico principal o no se puede limpiar un módulo fallido, el plugin se desactiva para proteger la integridad de los saldos.
 
 ### Economía
 - Saldos por moneda, `/balance`, `/pay`, `/baltop`.

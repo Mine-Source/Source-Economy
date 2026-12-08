@@ -34,6 +34,8 @@ public final class EconomyCore extends JavaPlugin {
     private AdminHub hub;
     private final Map<String, Module> modules = new LinkedHashMap<>();
     private final List<BukkitTask> tasks = new ArrayList<>();
+    private final Map<String, List<BukkitTask>> moduleTasks = new LinkedHashMap<>();
+    private String startingModule;
 
     public static EconomyCore get() { return instance; }
 
@@ -44,7 +46,11 @@ public final class EconomyCore extends JavaPlugin {
 
     public Module module(String id) { return modules.get(id); }
 
-    public void track(BukkitTask t) { if (t != null) tasks.add(t); }
+    public void track(BukkitTask t) {
+        if (t == null) return;
+        tasks.add(t);
+        if (startingModule != null) moduleTasks.computeIfAbsent(startingModule, ignored -> new ArrayList<>()).add(t);
+    }
 
     /**
      * The plugin used to be called EconomyCore. If the old data folder exists and the new one has no database yet,
@@ -122,16 +128,41 @@ public final class EconomyCore extends JavaPlugin {
         for (Module m : all) {
             m.bind(this);
             if (!getConfig().getBoolean("modules." + m.id(), true) && !m.id().equals("economy")) continue;
+            startingModule = m.id();
             try {
                 m.enable();
                 modules.put(m.id(), m);
-            } catch (Throwable t) {
-                getLogger().log(java.util.logging.Level.SEVERE, "Module " + m.id() + " failed to start; disabling Source-Economy to avoid a partially available economy.", t);
-                try { m.disable(); } catch (Throwable cleanup) {
-                    getLogger().log(java.util.logging.Level.SEVERE, "Module " + m.id() + " cleanup after startup failure also failed", cleanup);
+            } catch (Throwable failure) {
+                getLogger().log(java.util.logging.Level.SEVERE,
+                        "Module " + m.id() + " failed to start; isolating it from the remaining economy modules.", failure);
+                boolean cleanupFailed = false;
+                try {
+                    m.disable();
+                } catch (Throwable cleanup) {
+                    cleanupFailed = true;
+                    getLogger().log(java.util.logging.Level.SEVERE,
+                            "Module " + m.id() + " cleanup after startup failure also failed; the plugin cannot safely continue.", cleanup);
                 }
-                getServer().getPluginManager().disablePlugin(this);
-                return;
+                if (m instanceof org.bukkit.event.Listener listener) {
+                    org.bukkit.event.HandlerList.unregisterAll(listener);
+                }
+                for (BukkitTask task : moduleTasks.getOrDefault(m.id(), List.of())) {
+                    task.cancel();
+                    tasks.remove(task);
+                }
+                moduleTasks.remove(m.id());
+                for (String command : ModuleStartupPolicy.commandsFor(m.id())) {
+                    Cmds.disabled(this, command);
+                }
+                if (ModuleStartupPolicy.mustStopPlugin(m.id(), cleanupFailed)) {
+                    getLogger().severe("The core economy module failed or module cleanup was incomplete; disabling Source-Economy to protect balances and transactions.");
+                    getServer().getPluginManager().disablePlugin(this);
+                    startingModule = null;
+                    return;
+                }
+                getLogger().warning("Optional module '" + m.id() + "' is disabled for this session; other modules remain available.");
+            } finally {
+                startingModule = null;
             }
         }
         hub.registerCommand();
@@ -154,6 +185,7 @@ public final class EconomyCore extends JavaPlugin {
     public void onDisable() {
         for (BukkitTask t : tasks) t.cancel();
         tasks.clear();
+        moduleTasks.clear();
         for (Module m : new ArrayList<>(modules.values())) {
             try { m.disable(); } catch (Throwable t) { getLogger().warning("Module " + m.id() + " disable: " + t); }
         }
@@ -164,6 +196,7 @@ public final class EconomyCore extends JavaPlugin {
             }
             db.shutdown();
         }
+        if (instance == this) instance = null;
     }
 
     public void reloadAll() {
