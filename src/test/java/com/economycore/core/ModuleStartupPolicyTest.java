@@ -2,7 +2,6 @@ package com.economycore.core;
 
 import org.junit.jupiter.api.Test;
 
-import java.util.HashSet;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -13,9 +12,7 @@ class ModuleStartupPolicyTest {
         Set<String> expected = Set.of("economy", "shop", "markets", "auction", "bazaar", "traders",
                 "trade", "playershops", "bank", "company", "stocks", "treasury", "analytics",
                 "sinks", "vault", "showcase");
-        assertEquals(expected, new HashSet<>(java.util.List.of(
-                "economy", "shop", "markets", "auction", "bazaar", "traders", "trade", "playershops",
-                "bank", "company", "stocks", "treasury", "analytics", "sinks", "vault", "showcase")));
+        assertEquals(expected, ModuleStartupPolicy.moduleIds());
         assertEquals(java.util.List.of("balance", "pay", "baltop", "mailbox"),
                 ModuleStartupPolicy.commandsFor("economy"));
         assertEquals(java.util.List.of("showcase"), ModuleStartupPolicy.commandsFor("showcase"));
