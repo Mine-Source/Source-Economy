@@ -326,3 +326,8 @@ El workflow de GitHub Actions (`.github/workflows/build.yml`) ejecuta pruebas un
 
 
 Automated ecosystem-boundary tests verify that Source-Economy has no dependency on another Source plugin and remains the sole owner of its economy commands (`/pay`, `/mailbox`, `/balance`).
+
+
+### Integración con los plugins Source
+
+Source-Economy es el único dueño de saldos y pagos del ecosistema. SourceChat, SourceWarp y SourceGames pueden consumir su proveedor Vault sin depender de Source-Economy; si Vault o un proveedor no está disponible, cada consumidor degrada solo sus funciones económicas. No instales dos comandos /pay o /balance activos: desactiva los equivalentes de otras economías.
