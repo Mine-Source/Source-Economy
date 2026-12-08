@@ -132,13 +132,13 @@ public final class EconomyCore extends JavaPlugin {
             try {
                 m.enable();
                 modules.put(m.id(), m);
-            } catch (Throwable failure) {
+            } catch (Exception | LinkageError failure) {
                 getLogger().log(java.util.logging.Level.SEVERE,
                         "Module " + m.id() + " failed to start; isolating it from the remaining economy modules.", failure);
                 boolean cleanupFailed = false;
                 try {
                     m.disable();
-                } catch (Throwable cleanup) {
+                } catch (Exception | LinkageError cleanup) {
                     cleanupFailed = true;
                     getLogger().log(java.util.logging.Level.SEVERE,
                             "Module " + m.id() + " cleanup after startup failure also failed; the plugin cannot safely continue.", cleanup);
