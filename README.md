@@ -331,3 +331,6 @@ Automated ecosystem-boundary tests verify that Source-Economy has no dependency 
 ### Integración con los plugins Source
 
 Source-Economy es el único dueño de saldos y pagos del ecosistema. SourceChat, SourceWarp y SourceGames pueden consumir su proveedor Vault sin depender de Source-Economy; si Vault o un proveedor no está disponible, cada consumidor degrada solo sus funciones económicas. No instales dos comandos /pay o /balance activos: desactiva los equivalentes de otras economías.
+
+
+Los fallos de módulos opcionales se registran por módulo: el resto de la economía sigue disponible únicamente si sus recursos se pudieron limpiar correctamente. Un fallo del módulo de saldos o una limpieza incompleta apaga el plugin de forma segura.
