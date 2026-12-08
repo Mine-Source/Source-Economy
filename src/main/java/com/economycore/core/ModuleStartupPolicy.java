@@ -26,6 +26,8 @@ final class ModuleStartupPolicy {
 
     private ModuleStartupPolicy() {}
 
+    static java.util.Set<String> moduleIds() { return COMMANDS.keySet(); }
+
     static List<String> commandsFor(String moduleId) {
         return COMMANDS.getOrDefault(moduleId, List.of());
     }
