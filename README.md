@@ -323,3 +323,6 @@ El workflow de GitHub Actions (`.github/workflows/build.yml`) ejecuta pruebas un
 ### Notas de la auditoría
 - El JAR incluye `sqlite-jdbc` (Maven Shade con `ServicesResourceTransformer`); compila contra Paper 1.21.11 con Java 21.
 - Vault: por defecto convive con otras economías (`force-priority: false`, prioridad normal) y solo confirma depósitos/retiros tras el commit en la base de datos.
+
+
+Automated ecosystem-boundary tests verify that Source-Economy has no dependency on another Source plugin and remains the sole owner of its economy commands (`/pay`, `/mailbox`, `/balance`).
