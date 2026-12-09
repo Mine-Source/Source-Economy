@@ -34,9 +34,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          find target -maxdepth 1 -type f -name '*.jar' \
-            ! -name 'original-*' ! -name '*-sources.jar' ! -name '*-javadoc.jar' \
-            -exec cp {} dist/ \\;
+          while IFS= read -r -d '' jar; do cp "$jar" dist/; done < <(
+            find target -maxdepth 1 -type f -name '*.jar' \
+              ! -name 'original-*' ! -name '*-sources.jar' ! -name '*-javadoc.jar' -print0
+          )
           if ! find dist -maxdepth 1 -type f -name '*.jar' -print -quit | grep -q .; then
             echo "::error::Maven did not produce a release JAR in target/."
             exit 1
