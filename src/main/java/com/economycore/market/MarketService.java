@@ -207,14 +207,14 @@ public final class MarketService {
         Mailbox.refund(id, tmpl, qty, "refund");
     }
 
-    private record SellLine(Product product, ItemOperation operation) {}
+    private record SellOperationLine(Product product, ItemOperation operation) {}
 
     /** Sells plain items in bulk; each inventory debit has a durable operation receipt. */
     public CompletableFuture<SellAllResult> sellAll(Player p, List<Product> prods) {
         UUID id = p.getUniqueId();
         boolean bypass = p.hasPermission("economycore.market.admin");
         UUID taxSub = Taxes.subject(p);
-        List<SellLine> lines = new ArrayList<>();
+        List<SellOperationLine> lines = new ArrayList<>();
         java.util.Set<String> seenMaterials = new java.util.HashSet<>();
         try {
             for (Product product : prods) {
@@ -225,10 +225,10 @@ public final class MarketService {
                 int count = Inv.count(p, template);
                 if (count <= 0) continue;
                 ItemOperation operation = Mailbox.prepareRemoval(p, template, count, "market-sellall");
-                lines.add(new SellLine(product, operation));
+                lines.add(new SellOperationLine(product, operation));
             }
         } catch (RuntimeException | LinkageError error) {
-            for (SellLine line : lines) Mailbox.refundItemOperation(line.operation());
+            for (SellOperationLine line : lines) Mailbox.refundItemOperation(line.operation());
             return CompletableFuture.failedFuture(error);
         }
         if (lines.isEmpty()) return CompletableFuture.failedFuture(new EcoException("nothing-to-sell"));
