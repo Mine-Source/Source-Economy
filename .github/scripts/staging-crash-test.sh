@@ -142,8 +142,24 @@ run_bot recover-uncommitted 5
 wait "$BOT_PID"
 BOT_PID=""
 
+JOIN_COUNT_BEFORE="$(grep -c 'StageBotA joined the game' server.log || true)"
 run_bot commit 10
-wait_for_join
+for _ in $(seq 1 60); do
+  JOIN_COUNT_NOW="$(grep -c 'StageBotA joined the game' server.log || true)"
+  [[ "$JOIN_COUNT_NOW" -gt "$JOIN_COUNT_BEFORE" ]] && break
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "Server stopped before StageBotA rejoined for the committed-operation test."
+    cat server.log
+    exit 1
+  fi
+  sleep 1
+done
+JOIN_COUNT_NOW="$(grep -c 'StageBotA joined the game' server.log || true)"
+if [[ "$JOIN_COUNT_NOW" -le "$JOIN_COUNT_BEFORE" ]]; then
+  echo "Timed out waiting for StageBotA to rejoin for the committed-operation test."
+  cat server.log
+  exit 1
+fi
 printf 'give StageBotA minecraft:diamond 5\n' >&3
 wait "$BOT_PID"
 BOT_PID=""
