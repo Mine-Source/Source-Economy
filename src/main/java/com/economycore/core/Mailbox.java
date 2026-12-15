@@ -13,6 +13,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -62,6 +63,10 @@ public final class Mailbox implements Listener {
 
     private static NamespacedKey deliveryKey() {
         return new NamespacedKey(EconomyCore.get(), "mailbox-delivery");
+    }
+
+    private static NamespacedKey itemOperationKey() {
+        return new NamespacedKey(EconomyCore.get(), "item-operation");
     }
 
     public static void add(Tx tx, UUID owner, String itemData, int amount, String source) throws SQLException {
@@ -122,6 +127,241 @@ public final class Mailbox implements Listener {
                             + owner + " amount=" + amount + " source=" + source, error);
         }
         persistRefund(pl, owner, data, amount, source, operationId, journal, 0, null);
+    }
+
+    /**
+     * Tags and durably removes an exact amount from a player's inventory before an economic transaction.
+     * The item-operation journal lets recovery distinguish an untouched stack from a removal interrupted
+     * between inventory save and database commit.
+     */
+    public static ItemOperation prepareRemoval(Player p, ItemStack template, int amount, String source) {
+        if (!Bukkit.isPrimaryThread()) throw new IllegalStateException("Item reservations must run on the server thread");
+        if (p == null || !p.isOnline() || template == null || template.getType().isAir()
+                || amount <= 0 || source == null || source.length() > 128) {
+            throw new EcoException("invalid-amount");
+        }
+
+        ItemStack one = template.clone();
+        one.setAmount(1);
+        if (Inv.count(p, one) < amount) throw new EcoException("invalid-amount");
+        final String data;
+        try {
+            data = Inv.encode(one);
+        } catch (RuntimeException | LinkageError error) {
+            throw new EcoException("invalid-amount");
+        }
+
+        UUID owner = p.getUniqueId();
+        String operationId = UUID.randomUUID().toString();
+        LOCKED.add(owner);
+        final int baseline;
+        try {
+            baseline = tagExistingOperation(p, one, operationId);
+            if (baseline < amount) throw new IllegalStateException("Inventory baseline changed during item reservation");
+        } catch (RuntimeException | LinkageError error) {
+            stripItemOperationToken(p, operationId);
+            LOCKED.remove(owner);
+            throw new EcoException("invalid-amount");
+        }
+
+        if (!savePlayerData(p, "item operation baseline")) {
+            stripItemOperationToken(p, operationId);
+            LOCKED.remove(owner);
+            throw new EcoException("database-error");
+        }
+
+        ItemOperation operation = new ItemOperation(operationId, owner, data, amount, baseline, source);
+        File journal;
+        try {
+            journal = writeItemOperationJournal(EconomyCore.get(), operation);
+        } catch (Exception error) {
+            stripItemOperationToken(p, operationId);
+            savePlayerData(p, "item operation journal rollback");
+            LOCKED.remove(owner);
+            EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
+                    "Could not write item-operation journal; inventory was not debited. owner=" + owner, error);
+            throw new EcoException("database-error");
+        }
+
+        int removed = removeItemOperationAmount(p, operationId, amount);
+        if (removed == amount && savePlayerData(p, "item operation removal")) return operation;
+
+        if (removed > 0) {
+            try {
+                ItemStack restore = withItemOperationToken(Inv.decode(data), operationId);
+                Inv.give(p, restore, removed);
+            } catch (RuntimeException | LinkageError restoreError) {
+                EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
+                        "Could not restore an interrupted item reservation; durable journal retained. owner=" + owner
+                                + " operation=" + operationId, restoreError);
+            }
+        }
+        stripItemOperationToken(p, operationId);
+        if (savePlayerData(p, "item operation rollback")) {
+            deleteJournal(EconomyCore.get(), journal);
+            LOCKED.remove(owner);
+        } else {
+            Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
+        }
+        throw new EcoException("database-error");
+    }
+
+    /** Must be called inside the same Tx that creates the listing/trade/order consuming the items. */
+    public static void commitItemOperation(Tx tx, ItemOperation operation) throws SQLException {
+        MailboxStore.commitItemOperation(tx, operation);
+        tx.afterCommit(() -> Tasks.sync(() -> cleanupItemOperation(EconomyCore.get(), operation.owner(),
+                operation.operationId(), null)));
+    }
+
+    /** Refunds a prepared removal with the same operation id, so a retry cannot duplicate it. */
+    public static void refundItemOperation(ItemOperation operation) {
+        if (operation == null) return;
+        refundEncoded(operation.owner(), operation.itemData(), operation.amount(), operation.source(), operation.operationId());
+    }
+
+    private static int tagExistingOperation(Player p, ItemStack template, String operationId) {
+        NamespacedKey key = itemOperationKey();
+        ItemStack[] contents = p.getInventory().getStorageContents();
+        int baseline = 0;
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack item = contents[i];
+            if (Inv.isEmpty(item) || !item.isSimilar(template)) continue;
+            ItemMeta meta = item.getItemMeta();
+            if (meta == null) throw new IllegalStateException("Item operation stack has no metadata");
+            meta.getPersistentDataContainer().set(key, PersistentDataType.STRING, operationId);
+            if (!item.setItemMeta(meta)) throw new IllegalStateException("Could not tag item operation stack");
+            baseline = Math.addExact(baseline, item.getAmount());
+            contents[i] = item;
+        }
+        p.getInventory().setStorageContents(contents);
+        return baseline;
+    }
+
+    private static int removeItemOperationAmount(Player p, String operationId, int amount) {
+        NamespacedKey key = itemOperationKey();
+        ItemStack[] contents = p.getInventory().getStorageContents();
+        int remaining = amount;
+        for (int i = 0; i < contents.length && remaining > 0; i++) {
+            ItemStack item = contents[i];
+            if (!operationId.equals(itemOperationToken(item, key))) continue;
+            int take = Math.min(remaining, item.getAmount());
+            if (take >= item.getAmount()) contents[i] = null;
+            else item.setAmount(item.getAmount() - take);
+            remaining -= take;
+        }
+        p.getInventory().setStorageContents(contents);
+        return amount - remaining;
+    }
+
+    private static int countItemOperationToken(Player p, String operationId) {
+        int count = 0;
+        NamespacedKey key = itemOperationKey();
+        for (ItemStack item : p.getInventory().getStorageContents()) {
+            if (operationId.equals(itemOperationToken(item, key))) count += item.getAmount();
+        }
+        return count;
+    }
+
+    private static String itemOperationToken(ItemStack item, NamespacedKey key) {
+        if (item == null || item.getType().isAir() || !item.hasItemMeta()) return null;
+        return item.getItemMeta().getPersistentDataContainer().get(key, PersistentDataType.STRING);
+    }
+
+    private static ItemStack withItemOperationToken(ItemStack template, String operationId) {
+        if (template == null) throw new IllegalStateException("Item operation template is missing");
+        ItemStack tagged = template.clone();
+        ItemMeta meta = tagged.getItemMeta();
+        if (meta == null) throw new IllegalStateException("Item operation item has no metadata");
+        meta.getPersistentDataContainer().set(itemOperationKey(), PersistentDataType.STRING, operationId);
+        if (!tagged.setItemMeta(meta)) throw new IllegalStateException("Could not tag item operation refund");
+        return tagged;
+    }
+
+    private static void stripItemOperationToken(Player p, String operationId) {
+        NamespacedKey key = itemOperationKey();
+        ItemStack[] contents = p.getInventory().getStorageContents();
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack item = contents[i];
+            if (!operationId.equals(itemOperationToken(item, key))) continue;
+            ItemMeta meta = item.getItemMeta();
+            meta.getPersistentDataContainer().remove(key);
+            item.setItemMeta(meta);
+            contents[i] = item;
+        }
+        p.getInventory().setStorageContents(contents);
+    }
+
+    private static File itemOperationFile(EconomyCore pl, String operationId) {
+        return new File(journalDirectory(pl), operationId + ".itemop");
+    }
+
+    private static File writeItemOperationJournal(EconomyCore pl, ItemOperation operation) throws IOException {
+        File dir = journalDirectory(pl);
+        Files.createDirectories(dir.toPath());
+        File target = itemOperationFile(pl, operation.operationId());
+        File temp = new File(dir, operation.operationId() + ".itemop.tmp");
+        byte[] bytes = operation.itemData().getBytes(StandardCharsets.UTF_8);
+        if (bytes.length <= 0 || bytes.length > MAX_JOURNAL_BYTES) throw new IOException("Item operation payload size is invalid");
+        try (FileOutputStream file = new FileOutputStream(temp);
+             DataOutputStream out = new DataOutputStream(new BufferedOutputStream(file))) {
+            out.writeInt(1);
+            out.writeUTF(operation.operationId());
+            out.writeUTF(operation.owner().toString());
+            out.writeUTF(operation.source());
+            out.writeInt(operation.amount());
+            out.writeInt(operation.baseline());
+            out.writeInt(bytes.length);
+            out.write(bytes);
+            out.flush();
+            file.getFD().sync();
+        }
+        try {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException ignored) {
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        return target;
+    }
+
+    private static ItemOperation readItemOperationJournal(File file) throws IOException {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+            int version = in.readInt();
+            if (version != 1) throw new IOException("Unsupported item operation journal version " + version);
+            String operationId = in.readUTF();
+            UUID owner = UUID.fromString(in.readUTF());
+            String source = in.readUTF();
+            int amount = in.readInt();
+            int baseline = in.readInt();
+            int size = in.readInt();
+            if (amount <= 0 || baseline < amount || size <= 0 || size > MAX_JOURNAL_BYTES) {
+                throw new IOException("Invalid item operation journal values");
+            }
+            byte[] bytes = new byte[size];
+            in.readFully(bytes);
+            if (in.read() != -1) throw new IOException("Trailing bytes in item operation journal");
+            return new ItemOperation(operationId, owner, new String(bytes, StandardCharsets.UTF_8), amount, baseline, source);
+        }
+    }
+
+    private static void cleanupItemOperation(EconomyCore pl, UUID owner, String operationId, Runnable completion) {
+        File journal = itemOperationFile(pl, operationId);
+        Player p = Bukkit.getPlayer(owner);
+        if (p == null) {
+            if (completion != null) completion.run();
+            return;
+        }
+        boolean hasMarker = countItemOperationToken(p, operationId) > 0;
+        if (hasMarker) {
+            stripItemOperationToken(p, operationId);
+            if (!savePlayerData(p, "item operation receipt cleanup")) {
+                Tasks.later(20L, () -> cleanupItemOperation(pl, owner, operationId, completion));
+                return;
+            }
+        }
+        deleteJournal(pl, journal);
+        LOCKED.remove(owner);
+        if (completion != null) completion.run();
+        else deliver(p);
     }
 
     /** Replays durable refund files after the database has completed its migrations. */
