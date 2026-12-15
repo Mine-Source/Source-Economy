@@ -8,6 +8,7 @@ import com.economycore.core.Audit;
 import com.economycore.core.EcoException;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Inv;
+import com.economycore.core.ItemOperation;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
@@ -311,8 +312,6 @@ public final class CompanyService {
     public CompletableFuture<Long> addProduct(Player p, String id, String kind, String name, ItemStack tmpl, int stock, BigDecimal price, String command, boolean admin) {
         UUID u = p.getUniqueId();
         boolean canCreateCommands = p.hasPermission("economycore.admin");
-        String data = tmpl == null ? null : Inv.encode(tmpl);
-        String mat = tmpl == null ? null : tmpl.getType().name();
         if (!"PRODUCT".equals(kind) && !"SERVICE".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (name == null || name.isBlank() || name.length() > 64) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (stock < 0 || stock > 1_000_000) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
@@ -320,31 +319,53 @@ public final class CompanyService {
         if ("SERVICE".equals(kind) && (tmpl != null || command == null || command.isBlank() || command.length() > 256)) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        if (price == null || price.signum() <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        final ItemOperation operation;
+        if (tmpl != null && stock > 0) {
+            try {
+                operation = Mailbox.prepareRemoval(p, tmpl, stock, "company-product-stock");
+            } catch (RuntimeException | LinkageError error) {
+                return CompletableFuture.failedFuture(error);
+            }
+        } else operation = null;
+        ItemStack normalized = operation == null ? tmpl : Inv.decode(operation.itemData());
+        String data = operation == null ? null : operation.itemData();
+        String mat = normalized == null ? null : normalized.getType().name();
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             Company c = load(tx, id);
             need(tx, id, u, "PRODUCTS", admin);
-            if (price == null || price.signum() <= 0) throw new EcoException("invalid-amount");
             int maxProducts = Math.max(1, Math.min(500, pl.getConfig().getInt("companies.max-products", 100)));
             if (Sql.count(tx, "SELECT COUNT(*) FROM company_products WHERE company=? AND active=1", id) >= maxProducts) throw new EcoException("company-full");
             if (command != null && !command.isBlank() && (!canCreateCommands || !"SERVICE".equals(kind))) throw new EcoException("no-permission");
-            return Sql.insert(tx, "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,description,command,last_produce) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            long productId = Sql.insert(tx, "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,description,command,last_produce) VALUES(?,?,?,?,?,?,?,?,?,?)",
                     id, kind, name, data, mat, Money.scale(c.currency(), price), kind.equals("SERVICE") ? -1 : stock, "", command, System.currentTimeMillis());
+            if (operation != null) Mailbox.commitItemOperation(tx, operation);
+            return productId;
         });
-        if (tmpl != null && stock > 0) f.whenComplete((r, t) -> { if (t != null) Mailbox.refund(u, tmpl, stock, "company-return"); });
+        if (operation != null) f.whenComplete((r, t) -> { if (t != null) Mailbox.refundItemOperation(operation); });
         return f;
     }
 
-    /** Items already removed from the inventory; stock increases, items return via mailbox on failure. */
-    public CompletableFuture<Void> addStock(Player p, long productId, int qty, boolean admin) {
+    /** Reserves stock deposits durably before updating the company inventory. */
+    public CompletableFuture<Void> addStock(Player p, long productId, ItemStack template, int qty, boolean admin) {
         UUID u = p.getUniqueId();
-        if (qty <= 0 || qty > 100_000) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        return pl.db().tx(tx -> {
+        if (qty <= 0 || qty > 100_000 || template == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        final ItemOperation operation;
+        try {
+            operation = Mailbox.prepareRemoval(p, template, qty, "company-stock");
+        } catch (RuntimeException | LinkageError error) {
+            return CompletableFuture.failedFuture(error);
+        }
+        CompletableFuture<Void> f = pl.db().tx(tx -> {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
             if (pr == null) throw new EcoException("product-gone");
             need(tx, pr.company(), u, "PRODUCTS", admin);
             Sql.exec(tx, "UPDATE company_products SET stock=stock+? WHERE id=?", qty, productId);
+            Mailbox.commitItemOperation(tx, operation);
             return null;
         });
+        f.whenComplete((r, t) -> { if (t != null) Mailbox.refundItemOperation(operation); });
+        return f;
     }
 
     public record BuyResult(BigDecimal total, String currency, String name) {}
