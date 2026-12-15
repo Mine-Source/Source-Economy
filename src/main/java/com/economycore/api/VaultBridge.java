@@ -1,6 +1,7 @@
 package com.economycore.api;
 
 import com.economycore.core.Acct;
+import com.economycore.core.Db;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Ledger;
 import com.economycore.core.Money;
