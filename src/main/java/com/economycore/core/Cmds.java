@@ -38,7 +38,10 @@ public final class Cmds {
 
     public static void disabled(EconomyCore pl, String name) {
         PluginCommand c = pl.getCommand(name);
-        if (c != null) c.setExecutor((CommandExecutor) (s, cmd, l, a) -> { Msg.send(s, "module-disabled"); return true; });
+        if (c != null) {
+            c.setExecutor((CommandExecutor) (s, cmd, l, a) -> { Msg.send(s, "module-disabled"); return true; });
+            c.setTabCompleter(null);
+        }
     }
 
     public static List<String> filter(List<String> opts, String prefix) {

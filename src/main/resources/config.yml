@@ -25,7 +25,7 @@ database:
     enabled: true
     interval-hours: 6
     keep: 20
-    on-shutdown: true
+    on-shutdown: false
 
 economy:
   default-currency: coins
