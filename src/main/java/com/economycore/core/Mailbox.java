@@ -245,10 +245,11 @@ public final class Mailbox implements Listener {
                             + " operation=" + operationId, error);
             try {
                 int removedNow = baseline - countItemOperationToken(p, operationId);
+                int restoreLeft = 0;
                 if (removedNow >= 0 && removedNow <= amount && removedNow > 0) {
-                    Inv.give(p, withItemOperationToken(Inv.decode(data), operationId), removedNow);
+                    restoreLeft = Inv.give(p, withItemOperationToken(Inv.decode(data), operationId), removedNow);
                 }
-                if (removedNow >= 0 && removedNow <= amount) {
+                if (removedNow >= 0 && removedNow <= amount && restoreLeft == 0) {
                     stripItemOperationToken(p, operationId);
                     if (savePlayerData(p, "item operation exception rollback")) {
                         deleteJournal(EconomyCore.get(), journal);
@@ -259,6 +260,8 @@ public final class Mailbox implements Listener {
                         Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
                     }
                 } else {
+                    // Keep every surviving token intact so recovery can refund only the amount
+                    // that could not be restored to the inventory.
                     ACTIVE_ITEM_OPERATIONS.remove(operationId);
                     Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
                 }
@@ -277,7 +280,8 @@ public final class Mailbox implements Listener {
         if (removed > 0) {
             try {
                 ItemStack restore = withItemOperationToken(Inv.decode(data), operationId);
-                Inv.give(p, restore, removed);
+                int restoreLeft = Inv.give(p, restore, removed);
+                if (restoreLeft > 0) restored = false;
             } catch (RuntimeException | LinkageError restoreError) {
                 restored = false;
                 EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
@@ -285,7 +289,7 @@ public final class Mailbox implements Listener {
                                 + " operation=" + operationId, restoreError);
             }
         }
-        stripItemOperationToken(p, operationId);
+        if (restored) stripItemOperationToken(p, operationId);
         if (restored && savePlayerData(p, "item operation rollback")) {
             deleteJournal(EconomyCore.get(), journal);
             ACTIVE_ITEM_OPERATIONS.remove(operationId);
@@ -655,8 +659,8 @@ public final class Mailbox implements Listener {
                         return;
                     }
                     int present = countItemOperationToken(p, operation.operationId());
-                    int removed = operation.baseline() - present;
-                    if (removed < 0 || removed > operation.amount()) {
+                    int removed = MailboxStore.recoveredItemRemoval(operation, present);
+                    if (removed < 0) {
                         EconomyCore.get().getLogger().severe("Item operation removal is ambiguous; journal quarantined without reissuing items. owner="
                                 + operation.owner() + " operation=" + operation.operationId() + " baseline="
                                 + operation.baseline() + " present=" + present + " requested=" + operation.amount());
