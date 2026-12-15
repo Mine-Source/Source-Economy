@@ -129,7 +129,8 @@ public final class PShopService {
         } catch (RuntimeException | LinkageError error) {
             return CompletableFuture.failedFuture(error);
         }
-        ItemStack normalized = Inv.decode(operation.itemData());
+        ItemStack normalized = tmpl.clone();
+        normalized.setAmount(1);
         CompletableFuture<Void> f = pl.db().tx(tx -> {
             Shop s = load(tx, shopId);
             if (!canManage(tx, s, id)) throw new EcoException("no-permission");
