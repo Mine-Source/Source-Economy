@@ -54,6 +54,13 @@ final class MailboxStore {
                 rs -> new Mailbox.Row(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getLong(5)), owner, limit);
     }
 
+    /** Returns -1 when the persisted marker cannot be reconciled safely. */
+    static int recoveredDelivery(Claim claim, int markerAmount) {
+        int delivered = markerAmount - claim.baseline();
+        if (delivered < 0 || delivered > Math.min(claim.claimAmount(), claim.amount())) return -1;
+        return delivered;
+    }
+
     static boolean claim(Tx tx, long rowId, UUID owner, String token, int amount, int baseline) throws SQLException {
         if (amount <= 0 || baseline < 0 || token == null || token.isBlank()) return false;
         return Sql.exec(tx, "UPDATE pending_items SET claim_token=?,claim_amount=?,claim_baseline=?,claimed_at=? "
