@@ -229,6 +229,14 @@ jobs:
           name: Source-Economy
           path: dist
 
+      - name: Verify checksum before publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
+          test -n "$JAR"
+          (cd dist && sha256sum -c "$(basename "$JAR").sha256")
+
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ github.ref_name }}
