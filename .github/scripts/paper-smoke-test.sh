@@ -51,9 +51,9 @@ case "$SERVER_TYPE" in
       fi
       cp "$SPIGOT_JAR" "$TMP_DIR/$SERVER_JAR"
       if [[ "${SPIGOT_SERVER_ARTIFACT:-false}" == "true" ]]; then
-        mkdir -p "${GITHUB_WORKSPACE:-$(pwd)}/.ci-artifacts"
-        cp "$TMP_DIR/$SERVER_JAR" "${GITHUB_WORKSPACE:-$(pwd)}/.ci-artifacts/spigot-1.21.11.jar"
-        (cd "${GITHUB_WORKSPACE:-$(pwd)}/.ci-artifacts" && sha256sum spigot-1.21.11.jar > spigot-1.21.11.jar.sha256)
+        mkdir -p "${GITHUB_WORKSPACE:-$(pwd)}/ci-artifacts"
+        cp "$TMP_DIR/$SERVER_JAR" "${GITHUB_WORKSPACE:-$(pwd)}/ci-artifacts/spigot-1.21.11.jar"
+        (cd "${GITHUB_WORKSPACE:-$(pwd)}/ci-artifacts" && sha256sum spigot-1.21.11.jar > spigot-1.21.11.jar.sha256)
       fi
     fi
     ;;
