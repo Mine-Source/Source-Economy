@@ -378,7 +378,6 @@ public final class AuctionMenus {
         if (hand == null) { Msg.send(p, "hold-item"); return; }
         ItemStack item = hand.clone();
         int amount = item.getAmount();
-        p.getInventory().setItemInMainHand(null);
         svc.create(p, item, amount, type, price, buyNow, hours, pl.currencies().defId()).whenComplete((r, t) -> Tasks.sync(() -> {
             if (t != null) Msg.error(p, t); else Msg.send(p, "ah-listed", Inv.name(item), Money.fmt(pl.currencies().defId(), price));
             if (back != null) back.run();
