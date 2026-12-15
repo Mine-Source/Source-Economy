@@ -47,6 +47,7 @@ restore-players-online: "&cNo se puede restaurar mientras haya jugadores conecta
 restore-invalid-backup: "&cCopia no válida. Selecciona un archivo .db de la carpeta backups."
 restore-started: "&ePreparando restauración de &f{0}&e. Se creará una copia de seguridad antes del reinicio del plugin."
 restore-success: "&aBase de datos restaurada correctamente desde &f{0}&a."
+restore-failed: "&cNo se pudo detener el plugin de forma segura. La base de datos activa no fue reemplazada."
 restore-rollback-success: "&cLa restauración falló. Se recuperó la base de datos anterior desde &f{0}&c."
 restore-rollback-failed: "&4Falló la restauración y también la recuperación automática. Consulta el registro y conserva la copia pre-restore."
 pay-sent: "&aEnviaste &f{0} &aa &f{1} &7(comisión e impuestos: {2})"
