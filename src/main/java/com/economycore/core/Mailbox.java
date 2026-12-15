@@ -214,8 +214,10 @@ public final class Mailbox implements Listener {
             stripItemOperationToken(p, operationId);
             if (savePlayerData(p, "item operation journal stage rollback")) {
                 deleteJournal(EconomyCore.get(), journal);
+                ACTIVE_ITEM_OPERATIONS.remove(operationId);
                 unlockIfNoActiveOperations(owner);
             } else {
+                ACTIVE_ITEM_OPERATIONS.remove(operationId);
                 Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
             }
             EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
