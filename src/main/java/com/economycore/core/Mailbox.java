@@ -172,6 +172,7 @@ public final class Mailbox implements Listener {
         }
 
         UUID owner = p.getUniqueId();
+        if (BUSY.contains(owner)) throw new EcoException("mailbox-busy");
         String operationId = UUID.randomUUID().toString();
         ACTIVE_ITEM_OPERATIONS.put(operationId, owner);
         LOCKED.add(owner);
