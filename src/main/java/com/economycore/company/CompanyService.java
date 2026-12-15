@@ -329,7 +329,8 @@ public final class CompanyService {
             }
         } else operation = null;
         String data = operation != null ? operation.itemData() : (tmpl == null ? null : Inv.encode(tmpl));
-        ItemStack normalized = tmpl == null ? null : (operation == null ? tmpl : Inv.decode(data));
+        ItemStack normalized = tmpl == null ? null : tmpl.clone();
+        if (normalized != null) normalized.setAmount(1);
         String mat = normalized == null ? null : normalized.getType().name();
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             Company c = load(tx, id);
