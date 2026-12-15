@@ -236,7 +236,7 @@ public final class MarketService {
             BigDecimal net = BigDecimal.ZERO;
             int sold = 0, returned = 0;
             String cur = pl.currencies().defId();
-            for (SellLine line : lines) {
+            for (SellOperationLine line : lines) {
                 Product product = line.product();
                 ItemOperation operation = line.operation();
                 Tx.Mark mark = tx.savepoint("sell_line");
@@ -255,7 +255,7 @@ public final class MarketService {
             sold = lines.stream().mapToInt(line -> line.operation().amount()).sum() - returned;
             return new SellAllResult(net, sold, returned, cur);
         }).whenComplete((r, t) -> {
-            if (t != null) for (SellLine line : lines) Mailbox.refundItemOperation(line.operation());
+            if (t != null) for (SellOperationLine line : lines) Mailbox.refundItemOperation(line.operation());
         });
     }
 
