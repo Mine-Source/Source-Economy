@@ -240,8 +240,32 @@ public final class Mailbox implements Listener {
             EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
                     "Item removal interrupted; durable journal retained for recovery. owner=" + owner
                             + " operation=" + operationId, error);
-            ACTIVE_ITEM_OPERATIONS.remove(operationId);
-            Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
+            try {
+                int removedNow = baseline - countItemOperationToken(p, operationId);
+                if (removedNow >= 0 && removedNow <= amount && removedNow > 0) {
+                    Inv.give(p, withItemOperationToken(Inv.decode(data), operationId), removedNow);
+                }
+                if (removedNow >= 0 && removedNow <= amount) {
+                    stripItemOperationToken(p, operationId);
+                    if (savePlayerData(p, "item operation exception rollback")) {
+                        deleteJournal(EconomyCore.get(), journal);
+                        ACTIVE_ITEM_OPERATIONS.remove(operationId);
+                        unlockIfNoActiveOperations(owner);
+                    } else {
+                        ACTIVE_ITEM_OPERATIONS.remove(operationId);
+                        Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
+                    }
+                } else {
+                    ACTIVE_ITEM_OPERATIONS.remove(operationId);
+                    Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
+                }
+            } catch (RuntimeException | LinkageError restoreError) {
+                ACTIVE_ITEM_OPERATIONS.remove(operationId);
+                EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
+                        "Could not restore interrupted item removal; recovery journal retained. owner=" + owner
+                                + " operation=" + operationId, restoreError);
+                Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
+            }
             throw new EcoException("database-error");
         }
         if (removalSaved) return operation;
