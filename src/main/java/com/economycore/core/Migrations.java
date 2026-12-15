@@ -151,7 +151,7 @@ final class Migrations {
         if (cur > STEPS.length) throw new SQLException("Database schema version " + cur
                 + " is newer than this plugin supports (" + STEPS.length + "); upgrade the plugin before opening this database.");
         if (cur == STEPS.length) return;
-        if (cur > 0) db.backupNow("pre-migration-v" + cur);
+        if (cur > 0 && db != null) db.backupNow("pre-migration-v" + cur);
         for (int v = cur; v < STEPS.length; v++) {
             c.setAutoCommit(false);
             try (Statement s = c.createStatement()) {
