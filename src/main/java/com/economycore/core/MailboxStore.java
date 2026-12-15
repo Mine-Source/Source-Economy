@@ -43,6 +43,15 @@ final class MailboxStore {
                 owner, itemData, amount, source, System.currentTimeMillis(), operationId);
     }
 
+    static boolean matches(ItemState state, ItemOperation operation) {
+        if (state == null || operation == null || !state.owner().equals(operation.owner().toString())
+                || !state.payloadHash().equals(sha256(operation.itemData())) || !state.source().equals(operation.source())) return false;
+        if ("COMMITTED".equals(state.state())) {
+            return state.amount() == operation.amount() && state.baseline() == operation.baseline();
+        }
+        return "REFUNDED".equals(state.state()) && state.amount() > 0 && state.amount() <= operation.amount();
+    }
+
     static ItemState itemOperation(Tx tx, String operationId) throws SQLException {
         return Sql.one(tx, "SELECT owner,payload_hash,amount,baseline,source,state FROM item_operations WHERE operation_id=?",
                 rs -> new ItemState(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getInt(4), rs.getString(5), rs.getString(6)),
