@@ -40,6 +40,8 @@ final class MailboxStoreTest {
             MailboxStore.add(tx, owner, "item-payload", 10, "test-refund", "operation-1");
             assertEquals(0, Sql.count(tx, "SELECT COUNT(*) FROM pending_items"));
             assertEquals(1, Sql.count(tx, "SELECT COUNT(*) FROM mailbox_receipts"));
+            assertThrows(EcoException.class,
+                    () -> MailboxStore.add(tx, owner, "different-payload", 10, "test-refund", "operation-1"));
             connection.commit();
         }
     }
@@ -93,6 +95,15 @@ final class MailboxStoreTest {
             assertEquals("claim-4", Sql.one(tx, "SELECT claim_token FROM pending_items WHERE id=?", rs -> rs.getString(1), id));
             connection.commit();
         }
+    }
+
+    @Test
+    void recoveryArithmeticSubtractsExistingStackBaselineAndRejectsAmbiguousMarkers() {
+        MailboxStore.Claim claim = new MailboxStore.Claim(1L, "claim", 7, 4, 10);
+        assertEquals(3, MailboxStore.recoveredDelivery(claim, 7));
+        assertEquals(0, MailboxStore.recoveredDelivery(claim, 4));
+        assertEquals(-1, MailboxStore.recoveredDelivery(claim, 3));
+        assertEquals(-1, MailboxStore.recoveredDelivery(claim, 12));
     }
 
     @Test
