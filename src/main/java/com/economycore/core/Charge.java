@@ -4,28 +4,78 @@ import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.bukkit.entity.Player;
 
-/** Instant (main-thread) charge for events that cannot wait for the database: checks the cache, commits asynchronously. */
+/** Confirmed charge for synchronous gameplay events: never lets an action proceed before the debit commits. */
 public final class Charge {
     private Charge() {}
 
-    private static final Map<UUID, BigDecimal> PENDING = new ConcurrentHashMap<>();
+    private static final Map<String, BigDecimal> PENDING = new ConcurrentHashMap<>();
+
+    private static String key(UUID u, String cur) { return Acct.player(u).key(cur); }
 
     public static BigDecimal available(UUID u, String cur) {
-        return Ledger.cached(u, cur).subtract(PENDING.getOrDefault(u, BigDecimal.ZERO));
+        String key = key(u, cur);
+        return Ledger.cached(u, cur).subtract(PENDING.getOrDefault(key, BigDecimal.ZERO));
     }
 
-    /** Returns false when the player cannot afford it. The money is reserved immediately and moved on the DB thread. */
+    /**
+     * Returns true only after SQLite confirms the debit. A queued transaction is abandoned on timeout;
+     * if it has already started, the event waits for its real outcome rather than granting a free action.
+     */
     public static boolean take(Player p, String cur, BigDecimal amount, Acct dest, String type, String note) {
         EconomyCore pl = EconomyCore.get();
         UUID u = p.getUniqueId();
         BigDecimal a = Money.scale(cur, amount);
         if (a.signum() <= 0) return true;
-        if (available(u, cur).compareTo(a) < 0) return false;
-        PENDING.merge(u, a, BigDecimal::add);
-        pl.db().tx(tx -> { Ledger.transfer(tx, Acct.player(u), dest, cur, a, type, note); return null; })
-                .whenComplete((r, t) -> PENDING.compute(u, (k, v) -> { BigDecimal n = v == null ? BigDecimal.ZERO : v.subtract(a); return n.signum() <= 0 ? null : n; }));
-        return true;
+
+        String key = key(u, cur);
+        AtomicBoolean reserved = new AtomicBoolean(false);
+        PENDING.compute(key, (k, current) -> {
+            BigDecimal pending = current == null ? BigDecimal.ZERO : current;
+            if (Ledger.cached(u, cur).subtract(pending).compareTo(a) < 0) return current;
+            reserved.set(true);
+            return pending.add(a);
+        });
+        if (!reserved.get()) return false;
+
+        AtomicInteger state = new AtomicInteger(0); // 0 queued, 1 running, 2 cancelled before start
+        try {
+            var future = pl.db().tx(tx -> {
+                if (!state.compareAndSet(0, 1)) throw new EcoException("charge-cancelled");
+                Ledger.transfer(tx, Acct.player(u), dest, cur, a, type, note);
+                return null;
+            });
+            try {
+                future.get(1500, TimeUnit.MILLISECONDS);
+                return true;
+            } catch (TimeoutException timeout) {
+                if (state.compareAndSet(0, 2)) return false;
+                // The writer already started this transaction. Wait for its commit/rollback so the
+                // inventory event cannot succeed without payment or be charged after being cancelled.
+                future.get();
+                return true;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                if (state.compareAndSet(0, 2)) return false;
+                try {
+                    future.get();
+                    return true;
+                } catch (Exception failure) {
+                    return false;
+                }
+            } catch (Exception failure) {
+                return false;
+            }
+        } finally {
+            PENDING.compute(key, (k, current) -> {
+                BigDecimal remaining = (current == null ? BigDecimal.ZERO : current).subtract(a);
+                return remaining.signum() <= 0 ? null : remaining;
+            });
+        }
     }
 }
