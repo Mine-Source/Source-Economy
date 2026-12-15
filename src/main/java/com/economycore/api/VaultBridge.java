@@ -115,8 +115,13 @@ public final class VaultBridge implements InvocationHandler {
         if (!(o instanceof String name) || name.isBlank()) return null;
         OfflinePlayer online = Bukkit.getPlayerExact(name);
         if (online != null) return online;
-        OfflinePlayer cached = Bukkit.getOfflinePlayerIfCached(name);
-        if (cached != null) return cached;
+        // Paper exposes a non-blocking cache lookup; use it reflectively so the same source
+        // compiles against Spigot, where this convenience method is absent.
+        try {
+            java.lang.reflect.Method cachedLookup = Bukkit.class.getMethod("getOfflinePlayerIfCached", String.class);
+            OfflinePlayer cached = (OfflinePlayer) cachedLookup.invoke(null, name);
+            if (cached != null) return cached;
+        } catch (ReflectiveOperationException ignored) {}
         try {
             UUID uuid;
             try {
