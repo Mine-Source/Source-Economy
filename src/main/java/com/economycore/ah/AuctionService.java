@@ -5,6 +5,7 @@ import com.economycore.core.Audit;
 import com.economycore.core.EcoException;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Inv;
+import com.economycore.core.ItemOperation;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
