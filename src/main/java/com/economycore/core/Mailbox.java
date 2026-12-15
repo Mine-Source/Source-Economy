@@ -13,7 +13,6 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -157,6 +156,9 @@ public final class Mailbox implements Listener {
                         "Mailbox refund remains in durable recovery storage after database retries. owner=" + owner
                                 + " amount=" + amount + " source=" + source + " operation=" + operationId
                                 + " journal=" + (journal == null ? "UNAVAILABLE" : journal.getAbsolutePath()), error);
+                if (journal != null && pl.isEnabled()) {
+                    Tasks.later(1_200L, () -> persistRefund(pl, owner, data, amount, source, operationId, journal, 0));
+                }
                 return;
             }
             long delay = Math.min(5_000L, 250L << attempt);
