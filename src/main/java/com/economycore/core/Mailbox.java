@@ -366,6 +366,8 @@ public final class Mailbox implements Listener {
         try {
             baseline = tagExisting(p, template, token);
         } catch (RuntimeException | LinkageError tagError) {
+            stripTokens(p, Set.of(token));
+            savePlayerData(p, "mailbox tag preparation rollback");
             LOCKED.remove(owner);
             EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
                     "Could not prepare mailbox inventory receipt; pending row retained. owner=" + owner + " row=" + row.id(), tagError);
@@ -437,6 +439,8 @@ public final class Mailbox implements Listener {
                         retryReconcile(p, 1, error);
                         return;
                     }
+                    stripTokens(p, Set.of(token));
+                    savePlayerData(p, "mailbox empty-claim cleanup");
                     LOCKED.remove(owner);
                     finish(p, given, false);
                     Msg.send(p, "mailbox-full");
