@@ -245,19 +245,24 @@ public final class Mailbox implements Listener {
             for (MailboxStore.Claim claim : MailboxStore.claims(tx, owner)) {
                 int present = tokens.getOrDefault(claim.token(), 0);
                 boolean ok;
-                if (present > 0) {
-                    int maxRecoverable = Math.min(claim.claimAmount(), claim.amount());
-                    if (present > maxRecoverable) {
-                        unresolved.add(claim.token());
-                        pl.getLogger().severe("Mailbox claim marker exceeds its durable claim amount; refusing to delete or reissue items. owner="
-                                + owner + " row=" + claim.id() + " token=" + claim.token() + " markerAmount=" + present
-                                + " claimAmount=" + claim.claimAmount());
-                        continue;
-                    }
-                    ok = MailboxStore.acknowledge(tx, claim.id(), owner, claim.token(), present);
-                } else {
-                    ok = MailboxStore.release(tx, claim.id(), owner, claim.token());
+                if (present < claim.baseline()) {
+                    unresolved.add(claim.token());
+                    pl.getLogger().severe("Mailbox claim baseline is incomplete; refusing to release or duplicate items. owner="
+                            + owner + " row=" + claim.id() + " token=" + claim.token() + " markerAmount=" + present
+                            + " baseline=" + claim.baseline());
+                    continue;
                 }
+                int delivered = present - claim.baseline();
+                if (delivered > Math.min(claim.claimAmount(), claim.amount())) {
+                    unresolved.add(claim.token());
+                    pl.getLogger().severe("Mailbox claim marker exceeds its durable claim amount; refusing to delete or reissue items. owner="
+                            + owner + " row=" + claim.id() + " token=" + claim.token() + " delivered=" + delivered
+                            + " claimAmount=" + claim.claimAmount());
+                    continue;
+                }
+                ok = delivered > 0
+                        ? MailboxStore.acknowledge(tx, claim.id(), owner, claim.token(), delivered)
+                        : MailboxStore.release(tx, claim.id(), owner, claim.token());
                 if (!ok) unresolved.add(claim.token());
             }
             return unresolved;
@@ -356,31 +361,50 @@ public final class Mailbox implements Listener {
         }
         int take = Math.min(fit, row.amount());
         String token = UUID.randomUUID().toString();
+        LOCKED.add(owner);
+        final int baseline;
+        try {
+            baseline = tagExisting(p, template, token);
+        } catch (RuntimeException | LinkageError tagError) {
+            LOCKED.remove(owner);
+            EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
+                    "Could not prepare mailbox inventory receipt; pending row retained. owner=" + owner + " row=" + row.id(), tagError);
+            finish(p, given, false);
+            return;
+        }
+        if (!savePlayerData(p, "mailbox claim baseline")) {
+            stripTokens(p, Set.of(token));
+            savePlayerData(p, "mailbox claim baseline rollback");
+            LOCKED.remove(owner);
+            finish(p, given, false);
+            return;
+        }
 
-        EconomyCore.get().db().tx(tx -> MailboxStore.claim(tx, row.id(), owner, token, take))
+        EconomyCore.get().db().tx(tx -> MailboxStore.claim(tx, row.id(), owner, token, take, baseline))
                 .whenComplete((claimed, error) -> Tasks.sync(() -> {
                     if (!p.isOnline()) {
                         BUSY.remove(owner);
                         LOCKED.remove(owner);
                         return;
                     }
-                    if (error != null) {
-                        retryReconcile(p, 1, error);
-                        return;
-                    }
-                    if (!Boolean.TRUE.equals(claimed)) {
-                        reconcile(p, countTokens(p), 0);
+                    if (error != null || !Boolean.TRUE.equals(claimed)) {
+                        stripTokens(p, Set.of(token));
+                        savePlayerData(p, "mailbox unclaimed baseline cleanup");
+                        if (error != null) {
+                            retryReconcile(p, 1, error);
+                        } else {
+                            reconcile(p, countTokens(p), 0);
+                        }
                         return;
                     }
 
-                    LOCKED.add(owner);
                     int delivered = 0;
                     try {
                         ItemStack tagged = withToken(template, token);
                         Inv.give(p, tagged, take);
-                        delivered = countToken(p, token);
+                        delivered = countToken(p, token) - baseline;
                     } catch (RuntimeException | LinkageError deliveryError) {
-                        delivered = countToken(p, token);
+                        delivered = Math.max(0, countToken(p, token) - baseline);
                         EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
                                 "Mailbox inventory insertion failed; reconciling the exact tagged amount. owner="
                                         + owner + " row=" + row.id() + " delivered=" + delivered, deliveryError);
@@ -462,6 +486,24 @@ public final class Mailbox implements Listener {
                         step(p, rows, index + 1, total);
                     }
                 }));
+    }
+
+    private static int tagExisting(Player p, ItemStack template, String token) {
+        NamespacedKey key = deliveryKey();
+        ItemStack[] contents = p.getInventory().getStorageContents();
+        int baseline = 0;
+        for (int i = 0; i < contents.length; i++) {
+            ItemStack item = contents[i];
+            if (Inv.isEmpty(item) || !item.isSimilar(template)) continue;
+            ItemMeta meta = item.getItemMeta();
+            if (meta == null) throw new IllegalStateException("Mailbox stack has no metadata container");
+            meta.getPersistentDataContainer().set(key, PersistentDataType.STRING, token);
+            if (!item.setItemMeta(meta)) throw new IllegalStateException("Could not tag an existing mailbox stack");
+            baseline = Math.addExact(baseline, item.getAmount());
+            contents[i] = item;
+        }
+        p.getInventory().setStorageContents(contents);
+        return baseline;
     }
 
     private static ItemStack withToken(ItemStack template, String token) {
