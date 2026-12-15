@@ -1,0 +1,130 @@
+# Source-Economy
+
+[Español](README.md) | [English](README.en.md)
+
+Advanced all-in-one economy suite for **Paper, Spigot, and Purpur 1.21.11** on Java 21. One JAR, no NMS, no web panel: administration is performed in-game through the /eco GUI.
+
+Features include multi-currency balances, shop, custom markets, auction house, bazaar order book, NPC traders, player trades, player shops, banks, stock exchange, companies, treasury, taxes, analytics, money sinks, personal vaults, and showcases.
+
+SQLite is local to one server instance. Shared multi-server databases and Folia are not supported.
+
+## Quick start
+
+1. Stop the server.
+2. Place one Source-Economy JAR in the plugins folder.
+3. Start the server and check the console for successful module enablement and migration/SQLite errors.
+4. Open /eco as an administrator.
+5. Review the default currency, fees, taxes, sinks, and module settings before opening the server to players.
+
+Requirements: Java 21 and Paper, Spigot, or Purpur 1.21.11. The SQLite JDBC driver is shaded into the plugin JAR. Vault, PlaceholderAPI, and LuckPerms are optional.
+
+See [Installation](docs/INSTALLATION.md) and [Upgrading](docs/UPGRADING.md).
+
+## Economy model and integrity
+
+- BigDecimal money amounts and versioned SQLite transactions.
+- Player, bank, company, treasury, system, and escrow accounts.
+- Fees, progressive taxes, audit records, and configurable treasury routing.
+- SQLite WAL with FULL synchronous durability by default.
+- Durable mailbox delivery journals, operation tokens, and idempotent receipts.
+- On restart, uncommitted item reservations are refunded once; committed operations are not refunded again.
+- Automated CI performs 1,000 concurrent ledger transfers and forced process termination before and after an item-operation commit.
+
+The inventory and database are not one physical transaction. Durable journals and receipts provide the recovery protocol across that boundary.
+
+## Modules
+
+| Module | Features |
+|---|---|
+| Economy | Multi-currency balances, pay, baltop, history, admin adjustments, taxes |
+| Shop | Categories, prices, stock, discounts, bulk sell |
+| Markets | Unlimited custom markets, currencies, schedules, rotation, stock, permissions |
+| Auction | BIN listings, bids, anti-sniping, favorites, commissions |
+| Bazaar | Price-time order book, partial fills, market/limit orders, escrow |
+| Traders | Native villager trades or custom money/command menus; NPC identifier linking |
+| Player trade | Two-sided item/money offers, dual acceptance, final confirmation |
+| Player shops | Player-owned stock, prices, limits, commissions |
+| Bank | Personal/shared accounts, deposits, withdrawals, transfers, interest |
+| Stocks | IPOs, market/limit orders, price movement, portfolios, dividends |
+| Companies | Player/default companies, members, payroll, products, accounting, shares |
+| Treasury | Taxes, budgets, subsidies, rewards, player proposals and votes |
+| Analytics | Money supply, circulation, inflation, rankings, alerts |
+| Sinks | Anvil fees, shop/company maintenance, inactivity decay |
+| Personal vault | Up to eight pages, page permissions/prices, blacklist |
+| Showcase | Physical item/text displays for auction and shop products |
+
+All 16 modules can be enabled or disabled through the modules section of config.yml.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| /eco | Administration center and module editors |
+| /balance [player] | View balances |
+| /pay <player> <amount> [currency] | Transfer money |
+| /baltop [currency] | Wealth ranking |
+| /shop and /sellall | Server shop and bulk sell |
+| /markets [id] | Browse custom markets |
+| /ah [sell ...] | Auction house |
+| /bazaar | Buy/sell order book |
+| /trader open <id> [player] | Open an NPC trader |
+| /trade <player> | Player-to-player trade |
+| /pshop | Player shops |
+| /bank | Bank accounts |
+| /stocks | Stock exchange |
+| /company | Companies |
+| /treasury | Treasury and projects |
+| /ecostats | Economy analytics |
+| /mailbox | Claim pending items |
+| /vault [player] | Personal vault |
+| /showcase | Physical showcases |
+
+Restore is available as /eco restore <backup-file.db> from the console only and requires no players to be online.
+
+## Vault, PlaceholderAPI, and LuckPerms
+
+- Vault is optional. Source-Economy registers at NORMAL priority by default and coexists with other economy providers. Set vault.force-priority true only when Source-Economy must replace them.
+- PlaceholderAPI is optional and registers the economycore expansion.
+- LuckPerms is an optional soft dependency. Permissions are exposed through Bukkit's permission system and can also be assigned by other Bukkit-compatible permission managers.
+- Startup detects declared command/alias collisions and reports the namespaced Source-Economy command to use.
+
+See [Ecosystem compatibility](docs/ECOSYSTEM-COMPATIBILITY.md).
+
+## Data, backups, and upgrades
+
+Data is stored under plugins/Source-Economy/. Automatic backups run on startup, periodically, on normal shutdown, and before migrations. Use /eco backup to create one manually. Do not edit SQLite or recovery journal files while the server is running.
+
+Do not use /reload or PlugMan. Stop the server before replacing the JAR. Migrations are forward-oriented; restore the complete pre-upgrade data directory and matching old JAR to roll back.
+
+See [Configuration](docs/CONFIGURATION.md), [Permissions](docs/PERMISSIONS.md), and [Upgrading](docs/UPGRADING.md).
+
+## Public Bukkit API
+
+The service interface is com.economycore.api.EconomyAPI, registered through Bukkit's ServicesManager. Reads and writes return CompletableFuture; do not block the main server thread. Use BigDecimal for all amounts.
+
+See [API documentation](docs/API.md).
+
+## Compatibility status
+
+| Platform | Version | Java | x86_64 CI |
+|---|---:|---:|---|
+| Paper | 1.21.11 | 21 | Pass |
+| Purpur | 1.21.11 | 21 | Pass |
+| Spigot | 1.21.11 | 21 | Pass |
+| Folia | — | — | Not supported |
+
+ARM64 runtime validation is part of the final six-way CI matrix and is not claimed until those jobs pass.
+
+## Build and release
+
+Paper API build:
+
+    mvn -B clean verify
+
+Spigot API compatibility build:
+
+    mvn -B -Pspigot-api clean verify
+
+The GitHub Actions workflow tests both API profiles, compares two builds byte-for-byte, starts Paper/Purpur/Spigot 1.21.11, probes Vault/PlaceholderAPI/LuckPerms, runs 1,000 concurrent transfers, and verifies mailbox crash recovery before and after commit.
+
+Official releases are published only from a Git tag matching the Maven revision, for example revision 1.0.0 and tag v1.0.0. See [Release procedure](RELEASE.md) and [Changelog](CHANGELOG.md).
