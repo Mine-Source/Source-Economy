@@ -55,7 +55,7 @@ final class MigrationsTest {
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:");
              Statement statement = connection.createStatement()) {
             statement.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)");
-            statement.execute("INSERT INTO meta(key,value) VALUES('schema_version','5')");
+            statement.execute("INSERT INTO meta(key,value) VALUES('schema_version','4')");
             statement.execute("CREATE TABLE pending_items(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, item_data TEXT NOT NULL, amount INTEGER NOT NULL, source TEXT NOT NULL, ts INTEGER NOT NULL)");
             statement.execute("INSERT INTO pending_items(owner,item_data,amount,source,ts) VALUES('owner','payload',3,'test',123)");
             Migrations.run(null, connection);
