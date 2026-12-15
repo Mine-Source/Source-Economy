@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.bukkit.entity.Player;
@@ -21,6 +22,24 @@ public final class Charge {
     public static BigDecimal available(UUID u, String cur) {
         String key = key(u, cur);
         return Ledger.cached(u, cur).subtract(PENDING.getOrDefault(key, BigDecimal.ZERO));
+    }
+
+    private static boolean awaitOutcome(CompletableFuture<?> future) {
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    future.get();
+                    return true;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                } catch (java.util.concurrent.ExecutionException | java.util.concurrent.CancellationException e) {
+                    return false;
+                }
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
     }
 
     /**
@@ -57,17 +76,13 @@ public final class Charge {
                 if (state.compareAndSet(0, 2)) return false;
                 // The writer already started this transaction. Wait for its commit/rollback so the
                 // inventory event cannot succeed without payment or be charged after being cancelled.
-                future.get();
-                return true;
+                return awaitOutcome(future);
             } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                if (state.compareAndSet(0, 2)) return false;
-                try {
-                    future.get();
-                    return true;
-                } catch (Exception failure) {
+                if (state.compareAndSet(0, 2)) {
+                    Thread.currentThread().interrupt();
                     return false;
                 }
+                return awaitOutcome(future);
             } catch (Exception failure) {
                 return false;
             }
