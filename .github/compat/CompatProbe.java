@@ -7,11 +7,26 @@ import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 
 public final class CompatProbe extends JavaPlugin {
     @Override
     public void onEnable() {
+        Bukkit.getPluginManager().registerEvents(new Listener() {
+            @EventHandler
+            public void onPluginEnable(PluginEnableEvent event) {
+                if ("Source-Economy".equals(event.getPlugin().getName())) {
+                    Bukkit.getScheduler().runTaskLater(CompatProbe.this, () -> verify("after-restore"), 2L);
+                }
+            }
+        }, this);
+        verify("initial");
+    }
+
+    private void verify(String stage) {
         try {
             EconomyAPI api = Bukkit.getServicesManager().load(EconomyAPI.class);
             if (api == null || api.currencies() == null || api.currencies().isEmpty()) {
@@ -50,9 +65,9 @@ public final class CompatProbe extends JavaPlugin {
             Object permissionService = Bukkit.getServicesManager().load(luckPermsApi);
             if (permissionService == null) throw new IllegalStateException("LuckPerms API service is unavailable");
 
-            getLogger().info("COMPAT_PROBE: PASS — EconomyAPI, Vault transactions, PlaceholderAPI expansion, and LuckPerms service.");
+            getLogger().info("COMPAT_PROBE: PASS [" + stage + "] — EconomyAPI, Vault transactions, PlaceholderAPI expansion, and LuckPerms service.");
         } catch (Throwable error) {
-            getLogger().severe("COMPAT_PROBE: FAIL — " + error.getClass().getSimpleName() + ": " + error.getMessage());
+            getLogger().severe("COMPAT_PROBE: FAIL [" + stage + "] — " + error.getClass().getSimpleName() + ": " + error.getMessage());
             error.printStackTrace();
         }
     }
