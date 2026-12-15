@@ -31,9 +31,16 @@ public final class AdminHub {
         Cmds.register(pl, "eco", "economycore.use", false, this::command, (s, a) -> {
             if (a.length == 1) {
                 List<String> o = new ArrayList<>();
-                if (s.hasPermission("economycore.admin")) o.addAll(Arrays.asList("give", "take", "set", "currency", "menus", "reload", "backup"));
+                if (s.hasPermission("economycore.admin")) o.addAll(Arrays.asList("give", "take", "set", "currency", "menus", "reload", "backup", "restore"));
                 if (s instanceof Player) o.addAll(List.of("menu", "open"));
                 return Cmds.filter(o, a[0]);
+            }
+            if (a.length == 2 && a[0].equalsIgnoreCase("restore") && s.hasPermission("economycore.admin")) {
+                java.io.File dir = pl.db().backupDir();
+                java.io.File[] backups = dir.listFiles((d, name) -> name.endsWith(".db") && !name.contains(".."));
+                List<String> names = new ArrayList<>();
+                if (backups != null) for (java.io.File backup : backups) names.add(backup.getName());
+                return Cmds.filter(names, a[1]);
             }
             if (a.length == 2 && a[0].equalsIgnoreCase("open") && s instanceof Player) {
                 return Cmds.filter(pl.modules().values().stream().filter(m -> s.hasPermission(m.permission())).map(Module::id).toList(), a[1]);
@@ -91,6 +98,61 @@ public final class AdminHub {
         }
     }
 
+
+    /**
+     * Restores a verified snapshot by restarting this plugin against the selected database.
+     * Console-only and refuses while players are online to prevent active sessions being rolled back.
+     */
+    private void restore(CommandSender sender, String[] args) {
+        if (sender instanceof Player) { Msg.send(sender, "restore-console-only"); return; }
+        if (args.length != 2) { Msg.send(sender, "usage-eco"); return; }
+        if (!org.bukkit.Bukkit.getOnlinePlayers().isEmpty()) { Msg.send(sender, "restore-players-online"); return; }
+
+        final java.io.File backup;
+        try {
+            java.io.File directory = pl.db().backupDir().getCanonicalFile();
+            backup = new java.io.File(directory, args[1]).getCanonicalFile();
+            if (!backup.isFile() || !backup.getName().endsWith(".db") || !directory.equals(backup.getParentFile())) {
+                Msg.send(sender, "restore-invalid-backup");
+                return;
+            }
+        } catch (Exception invalid) {
+            Msg.send(sender, "restore-invalid-backup");
+            return;
+        }
+
+        Msg.send(sender, "restore-started", backup.getName());
+        com.economycore.core.Db previousDb = pl.db();
+        previousDb.backup("pre-restore").whenComplete((safety, backupError) -> Tasks.sync(() -> {
+            if (backupError != null || safety == null) {
+                Msg.send(sender, "backup-failed");
+                return;
+            }
+            org.bukkit.plugin.PluginManager manager = org.bukkit.Bukkit.getPluginManager();
+            try {
+                manager.disablePlugin(pl);
+                previousDb.installBackup(backup);
+                manager.enablePlugin(pl);
+                if (pl.isEnabled()) {
+                    Msg.send(sender, "restore-success", backup.getName());
+                    return;
+                }
+                pl.getLogger().severe("Restore target failed to initialize; attempting automatic rollback from " + safety.getName());
+            } catch (Exception restoreError) {
+                pl.getLogger().log(java.util.logging.Level.SEVERE, "Database restore failed; attempting automatic rollback from " + safety.getName(), restoreError);
+            }
+
+            try {
+                previousDb.installBackup(safety);
+                if (!pl.isEnabled()) manager.enablePlugin(pl);
+                if (pl.isEnabled()) Msg.send(sender, "restore-rollback-success", safety.getName());
+                else Msg.send(sender, "restore-rollback-failed");
+            } catch (Exception rollbackError) {
+                pl.getLogger().log(java.util.logging.Level.SEVERE, "Automatic database rollback failed. Keep " + safety.getAbsolutePath() + " for manual recovery.", rollbackError);
+                Msg.send(sender, "restore-rollback-failed");
+            }
+        }));
+    }
 
     /** The currency ids, for messages and tab completion. */
     private String currencyList() {
