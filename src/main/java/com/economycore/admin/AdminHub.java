@@ -148,6 +148,11 @@ public final class AdminHub {
                 pl.getLogger().log(java.util.logging.Level.SEVERE, "Database restore failed; attempting automatic rollback from " + safety.getName(), restoreError);
             }
 
+            if (pl.isEnabled()) {
+                Msg.send(sender, "restore-failed");
+                return;
+            }
+
             try {
                 previousDb.installBackup(safety);
                 if (!pl.isEnabled()) manager.enablePlugin(pl);
