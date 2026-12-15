@@ -10,6 +10,46 @@ import org.junit.jupiter.api.Test;
 
 final class MigrationsTest {
     @Test
+    void newerSchemaVersionIsRejectedWithoutRunningMigrations() throws Exception {
+        Class.forName("org.sqlite.JDBC");
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:");
+             Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)");
+            statement.execute("INSERT INTO meta(key,value) VALUES('schema_version','999')");
+            assertThrows(java.sql.SQLException.class, () -> Migrations.run(null, connection));
+            try (ResultSet result = statement.executeQuery("SELECT value FROM meta WHERE key='schema_version'")) {
+                assertTrue(result.next());
+                assertEquals("999", result.getString(1));
+            }
+        }
+    }
+
+    @Test
+    void malformedSchemaVersionIsRejectedWithoutRunningMigrations() throws Exception {
+        Class.forName("org.sqlite.JDBC");
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:");
+             Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)");
+            statement.execute("INSERT INTO meta(key,value) VALUES('schema_version','not-a-number')");
+            assertThrows(java.sql.SQLException.class, () -> Migrations.run(null, connection));
+        }
+    }
+
+    @Test
+    void migrationRunnerIsIdempotentAfterLatestVersion() throws Exception {
+        Class.forName("org.sqlite.JDBC");
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+            Migrations.run(null, connection);
+            Migrations.run(null, connection);
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery("SELECT value FROM meta WHERE key='schema_version'")) {
+                assertTrue(result.next());
+                assertEquals(String.valueOf(Migrations.currentVersion()), result.getString(1));
+            }
+        }
+    }
+
+    @Test
     void freshDatabaseReceivesDurableMailboxSchema() throws Exception {
         Class.forName("org.sqlite.JDBC");
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
