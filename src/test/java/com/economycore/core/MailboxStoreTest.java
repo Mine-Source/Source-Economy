@@ -91,7 +91,7 @@ final class MailboxStoreTest {
             long id = Sql.one(tx, "SELECT id FROM pending_items WHERE delivery_key=?", rs -> rs.getLong(1), "operation-4");
             assertTrue(MailboxStore.claim(tx, id, owner, "claim-4", 3, 0));
             assertFalse(MailboxStore.acknowledge(tx, id, owner, "claim-4", 4));
-            assertEquals(8, Sql.one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id));
+            assertEquals(8, Sql.<Integer>one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id).intValue());
             assertEquals("claim-4", Sql.one(tx, "SELECT claim_token FROM pending_items WHERE id=?", rs -> rs.getString(1), id));
             connection.commit();
         }
