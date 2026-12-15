@@ -130,7 +130,11 @@ public final class AdminHub {
                 return;
             }
             org.bukkit.plugin.PluginManager manager = org.bukkit.Bukkit.getPluginManager();
+            boolean shutdownBackup = pl.getConfig().getBoolean("database.backup.on-shutdown", false);
             try {
+                // The pre-restore snapshot is already secured; avoid a second rotation pass deleting
+                // the selected restore source while the plugin is being disabled.
+                pl.getConfig().set("database.backup.on-shutdown", false);
                 manager.disablePlugin(pl);
                 previousDb.installBackup(backup);
                 manager.enablePlugin(pl);
@@ -140,6 +144,7 @@ public final class AdminHub {
                 }
                 pl.getLogger().severe("Restore target failed to initialize; attempting automatic rollback from " + safety.getName());
             } catch (Exception restoreError) {
+                if (pl.isEnabled()) pl.getConfig().set("database.backup.on-shutdown", shutdownBackup);
                 pl.getLogger().log(java.util.logging.Level.SEVERE, "Database restore failed; attempting automatic rollback from " + safety.getName(), restoreError);
             }
 
