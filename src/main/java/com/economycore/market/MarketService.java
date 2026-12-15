@@ -239,11 +239,14 @@ public final class MarketService {
             for (SellLine line : lines) {
                 Product product = line.product();
                 ItemOperation operation = line.operation();
+                Tx.Mark mark = tx.savepoint("sell_line");
                 try {
                     SellResult result = sellTx(tx, id, taxSub, bypass, product, operation.amount());
+                    tx.release(mark);
                     net = net.add(result.net());
                     cur = result.currency();
                 } catch (EcoException rejected) {
+                    tx.rollbackTo(mark);
                     Mailbox.add(tx, id, operation.itemData(), operation.amount(), "sellall-return");
                     returned += operation.amount();
                 }
