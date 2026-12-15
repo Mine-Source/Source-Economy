@@ -18,7 +18,7 @@ final class MailboxStore {
     static void add(Tx tx, UUID owner, String itemData, int amount, String source, String operationId) throws SQLException {
         if (amount <= 0) return;
         if (owner == null || itemData == null || itemData.isBlank()
-                || itemData.length() > (1_048_576L * 4L / 3L) + 8L
+                || itemData.length() > 8_388_608
                 || source == null || source.length() > 128
                 || operationId == null || operationId.isBlank() || operationId.length() > 128) {
             throw new EcoException("invalid-amount");
