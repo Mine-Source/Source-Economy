@@ -498,13 +498,104 @@ public final class Mailbox implements Listener {
         if (p == null || !p.isOnline()) return;
         UUID id = p.getUniqueId();
         if (!BUSY.add(id)) return;
-        if (QUARANTINED.contains(id)) {
-            loadPending(p, 0, 0);
+        LOCKED.add(id);
+        recoverItemOperations(p, () -> {
+            if (!p.isOnline()) {
+                BUSY.remove(id);
+                LOCKED.remove(id);
+                return;
+            }
+            if (QUARANTINED.contains(id)) {
+                loadPending(p, 0, 0);
+                return;
+            }
+            reconcile(p, countTokens(p), 0);
+        }, 0);
+    }
+
+    private static void recoverItemOperations(Player p, Runnable completion, int attempt) {
+        File[] files = journalDirectory(EconomyCore.get()).listFiles((dir, name) -> name.endsWith(".itemop"));
+        if (files == null || files.length == 0) {
+            completion.run();
             return;
         }
-        Map<String, Integer> tokens = countTokens(p);
-        LOCKED.add(id);
-        reconcile(p, tokens, 0);
+        List<ItemJournal> operations = new ArrayList<>();
+        for (File file : files) {
+            try {
+                ItemJournal journal = readItemOperationJournal(file);
+                if (journal.operation().owner().equals(p.getUniqueId())) operations.add(journal);
+            } catch (Exception error) {
+                EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
+                        "Item operation journal is corrupt and requires manual review: " + file.getName(), error);
+            }
+        }
+        processItemOperationJournals(p, operations, 0, completion, attempt);
+    }
+
+    private static void processItemOperationJournals(Player p, List<ItemJournal> operations, int index,
+                                                     Runnable completion, int attempt) {
+        if (!p.isOnline()) {
+            BUSY.remove(p.getUniqueId());
+            LOCKED.remove(p.getUniqueId());
+            return;
+        }
+        if (index >= operations.size()) {
+            completion.run();
+            return;
+        }
+        ItemJournal journal = operations.get(index);
+        ItemOperation operation = journal.operation();
+        File file = itemOperationFile(EconomyCore.get(), operation.operationId());
+        EconomyCore.get().db().tx(tx -> MailboxStore.itemOperation(tx, operation.operationId()))
+                .whenComplete((state, error) -> Tasks.sync(() -> {
+                    if (!p.isOnline()) {
+                        BUSY.remove(p.getUniqueId());
+                        LOCKED.remove(p.getUniqueId());
+                        return;
+                    }
+                    if (error != null) {
+                        if (attempt % 30 == 0) EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
+                                "Item operation recovery is waiting for SQLite. owner=" + p.getUniqueId()
+                                        + " operation=" + operation.operationId(), error);
+                        Tasks.later(20L, () -> processItemOperationJournals(p, operations, index, completion, attempt + 1));
+                        return;
+                    }
+
+                    if (state != null) {
+                        if (!MailboxStore.matches(state, operation)) {
+                            EconomyCore.get().getLogger().severe("Item operation receipt conflicts with its durable journal; no refund was issued. owner="
+                                    + operation.owner() + " operation=" + operation.operationId() + " state=" + state.state());
+                            processItemOperationJournals(p, operations, index + 1, completion, 0);
+                            return;
+                        }
+                        cleanupItemOperation(EconomyCore.get(), operation.owner(), operation.operationId(),
+                                () -> processItemOperationJournals(p, operations, index + 1, completion, 0));
+                        return;
+                    }
+
+                    if (!journal.baselineSaved()) {
+                        cleanupItemOperation(EconomyCore.get(), operation.owner(), operation.operationId(),
+                                () -> processItemOperationJournals(p, operations, index + 1, completion, 0));
+                        return;
+                    }
+                    int present = countItemOperationToken(p, operation.operationId());
+                    int removed = operation.baseline() - present;
+                    if (removed < 0 || removed > operation.amount()) {
+                        EconomyCore.get().getLogger().severe("Item operation removal is ambiguous; journal quarantined without reissuing items. owner="
+                                + operation.owner() + " operation=" + operation.operationId() + " baseline="
+                                + operation.baseline() + " present=" + present + " requested=" + operation.amount());
+                        processItemOperationJournals(p, operations, index + 1, completion, 0);
+                        return;
+                    }
+                    if (removed == 0) {
+                        cleanupItemOperation(EconomyCore.get(), operation.owner(), operation.operationId(),
+                                () -> processItemOperationJournals(p, operations, index + 1, completion, 0));
+                        return;
+                    }
+                    persistRefund(EconomyCore.get(), operation.owner(), operation.itemData(), removed, operation.source(),
+                            operation.operationId(), file, 0,
+                            () -> processItemOperationJournals(p, operations, index + 1, completion, 0));
+                }));
     }
 
     private static void reconcile(Player p, Map<String, Integer> tokens, int attempt) {
