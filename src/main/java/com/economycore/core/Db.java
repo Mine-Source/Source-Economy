@@ -150,6 +150,15 @@ public final class Db {
 
     /** Creates a consistent snapshot using VACUUM INTO (safe with WAL). */
     public CompletableFuture<File> backup(String label) {
+        return backup(label, true);
+    }
+
+    /** Creates a safety snapshot without rotating older files that may be the selected restore source. */
+    public CompletableFuture<File> backupPreservingHistory(String label) {
+        return backup(label, false);
+    }
+
+    private CompletableFuture<File> backup(String label, boolean rotateBackups) {
         if (label == null || !label.matches("[a-zA-Z0-9_-]{1,40}")) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Etiqueta de copia inválida"));
         }
@@ -162,7 +171,7 @@ public final class Db {
                         s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
                     }
                     if (!out.isFile() || out.length() == 0) throw new SQLException("La copia de seguridad está vacía");
-                    rotate();
+                    if (rotateBackups) rotate();
                     f.complete(out);
                 } catch (Throwable t) {
                     plugin.getLogger().log(Level.WARNING, "Backup failed", t);
