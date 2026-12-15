@@ -233,7 +233,7 @@ public final class Mailbox implements Listener {
         UUID id = p.getUniqueId();
         if (!BUSY.add(id)) return;
         Map<String, Integer> tokens = countTokens(p);
-        if (!tokens.isEmpty()) LOCKED.add(id);
+        LOCKED.add(id);
         reconcile(p, tokens, 0);
     }
 
@@ -364,10 +364,12 @@ public final class Mailbox implements Listener {
                         LOCKED.remove(owner);
                         return;
                     }
-                    if (error != null || !Boolean.TRUE.equals(claimed)) {
-                        if (error != null) EconomyCore.get().getLogger().log(java.util.logging.Level.WARNING,
-                                "Mailbox claim failed; row remains pending. owner=" + owner + " row=" + row.id(), error);
-                        finish(p, given, false);
+                    if (error != null) {
+                        retryReconcile(p, 1, error);
+                        return;
+                    }
+                    if (!Boolean.TRUE.equals(claimed)) {
+                        reconcile(p, countTokens(p), 0);
                         return;
                     }
 
