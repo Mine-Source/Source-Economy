@@ -158,7 +158,7 @@ public final class Mailbox implements Listener {
     public static ItemOperation prepareRemoval(Player p, ItemStack template, int amount, String source) {
         if (!Bukkit.isPrimaryThread()) throw new IllegalStateException("Item reservations must run on the server thread");
         if (p == null || !p.isOnline() || template == null || template.getType().isAir()
-                || amount <= 0 || source == null || source.length() > 128) {
+                || amount <= 0 || source == null || source.isBlank() || source.length() > 128) {
             throw new EcoException("invalid-amount");
         }
 
@@ -231,8 +231,20 @@ public final class Mailbox implements Listener {
             throw new EcoException("database-error");
         }
 
-        int removed = removeItemOperationAmount(p, operationId, amount);
-        if (removed == amount && savePlayerData(p, "item operation removal")) return operation;
+        final int removed;
+        final boolean removalSaved;
+        try {
+            removed = removeItemOperationAmount(p, operationId, amount);
+            removalSaved = removed == amount && savePlayerData(p, "item operation removal");
+        } catch (RuntimeException | LinkageError error) {
+            EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
+                    "Item removal interrupted; durable journal retained for recovery. owner=" + owner
+                            + " operation=" + operationId, error);
+            ACTIVE_ITEM_OPERATIONS.remove(operationId);
+            Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
+            throw new EcoException("database-error");
+        }
+        if (removalSaved) return operation;
 
         boolean restored = true;
         if (removed > 0) {
