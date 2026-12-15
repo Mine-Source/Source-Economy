@@ -155,14 +155,14 @@ public final class AuctionService {
         } catch (RuntimeException | LinkageError error) {
             return CompletableFuture.failedFuture(error);
         }
-        final String data = operation.itemData();
+        final String serializedItemData = operation.itemData();
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             if (Sql.count(tx, "SELECT COUNT(*) FROM auctions WHERE seller=? AND state='ACTIVE'", id.toString()) >= max) throw new EcoException("ah-limit", max);
             BigDecimal fee = Money.scale(cur, Money.pct(listingPrice, feePct));
             if (fee.signum() > 0) Ledger.transfer(tx, Acct.player(id), Acct.TREASURY, cur, fee, "AH_LISTING_FEE", "listing");
             long now = System.currentTimeMillis();
             long auctionId = Sql.insert(tx, "INSERT INTO auctions(seller,seller_name,item_data,material,item_name,amount,category,currency,type,start_price,buy_now,created,ends,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE')",
-                    id, name, data, itemType, itemName, amount, cat, cur, type, listingPrice, buyNowPrice, now, now + hours * 3_600_000L);
+                    id, name, serializedItemData, itemType, itemName, amount, cat, cur, type, listingPrice, buyNowPrice, now, now + hours * 3_600_000L);
             Mailbox.commitItemOperation(tx, operation);
             return auctionId;
         });
