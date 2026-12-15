@@ -54,6 +54,16 @@ public final class VaultBridge implements InvocationHandler {
             boolean force = pl.getConfig().getBoolean("vault.force-priority", false);
             // Coexistence by default: Normal priority. Highest only when the admin explicitly opts into force-priority.
             Bukkit.getServicesManager().register(svc, b.proxy, pl, force ? ServicePriority.Highest : ServicePriority.Normal);
+            if (!force) {
+                java.util.List<String> otherProviders = Bukkit.getServicesManager().getRegistrations(svc).stream()
+                        .filter(registration -> registration.getPlugin() != pl)
+                        .map(registration -> registration.getPlugin().getName() + " (" + registration.getPriority() + ")")
+                        .distinct().toList();
+                if (!otherProviders.isEmpty()) {
+                    pl.getLogger().warning("Vault economy providers also registered: " + String.join(", ", otherProviders)
+                            + ". Source-Economy uses NORMAL priority; set vault.force-priority=true only if it should replace them.");
+                }
+            }
             if (force) {
                 Bukkit.getPluginManager().registerEvents(new org.bukkit.event.Listener() {
                     @org.bukkit.event.EventHandler
