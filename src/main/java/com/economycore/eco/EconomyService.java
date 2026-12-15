@@ -46,9 +46,11 @@ public final class EconomyService {
             BigDecimal feePct = Money.dec(pl.getConfig().getString("economy.transfer-fee-percent", "0"), BigDecimal.ZERO);
             if (feePct.signum() < 0 || feePct.compareTo(BigDecimal.valueOf(100)) > 0) throw new EcoException("invalid-number");
             BigDecimal fee = feePct.signum() > 0 ? Money.scale(cur.id(), Money.pct(amt, feePct)) : BigDecimal.ZERO;
-            BigDecimal tax = Money.scale(cur.id(), Taxes.compute(tx, "TRANSFER", cur.id(), amt, taxSubject)).min(amt);
+            BigDecimal tax = Money.scale(cur.id(), Taxes.compute(tx, "TRANSFER", cur.id(), amt, taxSubject));
             // The sender pays the transfer plus fees, but combined fees can never exceed the transfer amount.
-            fee = fee.min(amt.subtract(tax));
+            Ledger.Fees fees = Ledger.capFees(amt, fee, tax);
+            fee = fees.fee();
+            tax = fees.tax();
             BigDecimal totalFees = fee.add(tax);
             Ledger.add(tx, Acct.player(fromId), cur.id(), amt.add(totalFees).negate());
             Ledger.add(tx, Acct.player(to.uuid()), cur.id(), amt);
