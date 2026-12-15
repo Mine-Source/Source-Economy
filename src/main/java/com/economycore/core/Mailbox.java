@@ -53,6 +53,7 @@ public final class Mailbox implements Listener {
     private static final Set<UUID> BUSY = ConcurrentHashMap.newKeySet();
     private static final Set<UUID> LOCKED = ConcurrentHashMap.newKeySet();
     private static final Set<UUID> QUARANTINED = ConcurrentHashMap.newKeySet();
+    private static final Map<String, UUID> ACTIVE_ITEM_OPERATIONS = new ConcurrentHashMap<>();
     private static final int MAX_ROWS_PER_PASS = 200;
     private static final int MAX_JOURNAL_BYTES = 8 * 1024 * 1024;
 
@@ -64,6 +65,20 @@ public final class Mailbox implements Listener {
 
     private static NamespacedKey deliveryKey() {
         return new NamespacedKey(EconomyCore.get(), "mailbox-delivery");
+    }
+
+    private static boolean hasActiveItemOperations(UUID owner) {
+        return ACTIVE_ITEM_OPERATIONS.containsValue(owner);
+    }
+
+    private static void unlockIfNoActiveOperations(UUID owner) {
+        if (!hasActiveItemOperations(owner)) LOCKED.remove(owner);
+    }
+
+    public static void resetActiveOperations() {
+        ACTIVE_ITEM_OPERATIONS.clear();
+        LOCKED.clear();
+        BUSY.clear();
     }
 
     private static NamespacedKey itemOperationKey() {
@@ -154,6 +169,7 @@ public final class Mailbox implements Listener {
 
         UUID owner = p.getUniqueId();
         String operationId = UUID.randomUUID().toString();
+        ACTIVE_ITEM_OPERATIONS.put(operationId, owner);
         LOCKED.add(owner);
         final int baseline;
         try {
@@ -161,7 +177,8 @@ public final class Mailbox implements Listener {
             if (baseline < amount) throw new IllegalStateException("Inventory baseline changed during item reservation");
         } catch (RuntimeException | LinkageError error) {
             stripItemOperationToken(p, operationId);
-            LOCKED.remove(owner);
+            ACTIVE_ITEM_OPERATIONS.remove(operationId);
+            unlockIfNoActiveOperations(owner);
             throw new EcoException("invalid-amount");
         }
 
@@ -173,7 +190,8 @@ public final class Mailbox implements Listener {
         } catch (Exception error) {
             stripItemOperationToken(p, operationId);
             savePlayerData(p, "item operation journal rollback");
-            LOCKED.remove(owner);
+            ACTIVE_ITEM_OPERATIONS.remove(operationId);
+            unlockIfNoActiveOperations(owner);
             EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
                     "Could not write item-operation journal; inventory was not debited. owner=" + owner, error);
             throw new EcoException("database-error");
@@ -182,8 +200,10 @@ public final class Mailbox implements Listener {
             stripItemOperationToken(p, operationId);
             if (savePlayerData(p, "item operation baseline rollback")) {
                 deleteJournal(EconomyCore.get(), journal);
-                LOCKED.remove(owner);
+                ACTIVE_ITEM_OPERATIONS.remove(operationId);
+                unlockIfNoActiveOperations(owner);
             } else {
+                ACTIVE_ITEM_OPERATIONS.remove(operationId);
                 Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
             }
             throw new EcoException("database-error");
@@ -194,7 +214,7 @@ public final class Mailbox implements Listener {
             stripItemOperationToken(p, operationId);
             if (savePlayerData(p, "item operation journal stage rollback")) {
                 deleteJournal(EconomyCore.get(), journal);
-                LOCKED.remove(owner);
+                unlockIfNoActiveOperations(owner);
             } else {
                 Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
             }
@@ -221,8 +241,10 @@ public final class Mailbox implements Listener {
         stripItemOperationToken(p, operationId);
         if (restored && savePlayerData(p, "item operation rollback")) {
             deleteJournal(EconomyCore.get(), journal);
-            LOCKED.remove(owner);
+            ACTIVE_ITEM_OPERATIONS.remove(operationId);
+            unlockIfNoActiveOperations(owner);
         } else {
+            ACTIVE_ITEM_OPERATIONS.remove(operationId);
             Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
         }
         throw new EcoException("database-error");
@@ -371,6 +393,7 @@ public final class Mailbox implements Listener {
         File journal = itemOperationFile(pl, operationId);
         Player p = Bukkit.getPlayer(owner);
         if (p == null) {
+            ACTIVE_ITEM_OPERATIONS.remove(operationId);
             if (completion != null) completion.run();
             return;
         }
@@ -383,7 +406,8 @@ public final class Mailbox implements Listener {
             }
         }
         deleteJournal(pl, journal);
-        LOCKED.remove(owner);
+        ACTIVE_ITEM_OPERATIONS.remove(operationId);
+        unlockIfNoActiveOperations(owner);
         if (completion != null) completion.run();
         else deliver(p);
     }
@@ -527,7 +551,8 @@ public final class Mailbox implements Listener {
         for (File file : files) {
             try {
                 ItemJournal journal = readItemOperationJournal(file);
-                if (journal.operation().owner().equals(p.getUniqueId())) operations.add(journal);
+                if (journal.operation().owner().equals(p.getUniqueId())
+                        && !ACTIVE_ITEM_OPERATIONS.containsKey(journal.operation().operationId())) operations.add(journal);
             } catch (Exception error) {
                 EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
                         "Item operation journal is corrupt and requires manual review: " + file.getName(), error);
@@ -652,7 +677,7 @@ public final class Mailbox implements Listener {
                 return;
             }
             QUARANTINED.remove(owner);
-            LOCKED.remove(owner);
+            unlockIfNoActiveOperations(owner);
             loadPending(p, 0, 0);
         }));
     }
@@ -800,7 +825,7 @@ public final class Mailbox implements Listener {
                         return;
                     }
                     stripTokens(p, Set.of(token));
-                    LOCKED.remove(owner);
+                    unlockIfNoActiveOperations(owner);
                     finish(p, given, false);
                     Msg.send(p, "mailbox-full");
                 }));
@@ -839,7 +864,7 @@ public final class Mailbox implements Listener {
                     }
 
                     stripTokens(p, Set.of(token));
-                    LOCKED.remove(owner);
+                    unlockIfNoActiveOperations(owner);
                     int total = given + delivered;
                     if (delivered < row.amount()) {
                         finish(p, total, false);
@@ -933,7 +958,7 @@ public final class Mailbox implements Listener {
     private static void finish(Player p, int given, boolean more) {
         UUID owner = p.getUniqueId();
         BUSY.remove(owner);
-        LOCKED.remove(owner);
+        unlockIfNoActiveOperations(owner);
         if (given > 0 && p.isOnline()) Msg.send(p, "mailbox-delivered", given);
         if (more && p.isOnline()) Tasks.later(1L, () -> deliver(p));
     }
