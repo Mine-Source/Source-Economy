@@ -1,6 +1,8 @@
 # Source-Economy
 
-Plugin de economía avanzada para **Paper 1.21.11+** (Java 21). Un solo JAR, sin NMS, sin panel web: **todo se administra dentro del juego** con menús (`/eco`).
+[Español](README.md) | [English](README.en.md)
+
+Plugin de economía avanzada para **Paper, Spigot y Purpur 1.21.11** con Java 21. Un solo JAR, sin NMS y sin panel web: **todo se administra dentro del juego** con menús (`/eco`). SQLite es local a una única instancia; no es una economía compartida entre servidores.
 
 Incluye: economía multimoneda, tienda, mercados personalizados, casa de subastas, bazaar, comerciantes para NPCs, intercambio entre jugadores, tiendas de jugadores, banco, bolsa de valores, empresas, tesorería e impuestos, y analítica. Se integra con **Vault** (opcional).
 
@@ -18,6 +20,7 @@ Incluye: economía multimoneda, tienda, mercados personalizados, casa de subasta
 8. [Integración con NPCs](#integración-con-npcs)
 9. [Datos, backups y seguridad](#datos-backups-y-seguridad)
 10. [Compilar y publicar](#compilar-y-publicar)
+11. [Documentación completa](#documentación-completa)
 
 ---
 
@@ -28,7 +31,7 @@ Incluye: economía multimoneda, tienda, mercados personalizados, casa de subasta
 
 Al actualizar el JAR, **tus datos y tu configuración se conservan**: las claves nuevas se añaden solas a `config.yml` y `messages.yml` sin pisar tus valores, y la base de datos se migra con backup previo.
 
-Requisitos: Paper 1.21.11+, Java 21. El controlador SQLite JDBC se incluye dentro del JAR de Source-Economy; no necesitas instalarlo por separado. Vault y PlaceholderAPI son opcionales. SQLite usa WAL y `synchronous: FULL` por defecto para priorizar la durabilidad de los saldos.
+Requisitos probados: Paper, Spigot o Purpur 1.21.11 y Java 21. Folia no está soportado. El controlador SQLite JDBC se incluye dentro del JAR. Vault, PlaceholderAPI y LuckPerms son integraciones opcionales. SQLite usa WAL y `synchronous: FULL` por defecto. Consulta la [matriz de compatibilidad](docs/ECOSYSTEM-COMPATIBILITY.md).
 
 ---
 
@@ -42,7 +45,7 @@ Requisitos: Paper 1.21.11+, Java 21. El controlador SQLite JDBC se incluye dentr
 
 **Comisiones e impuestos.** Muchas operaciones (ventas, subastas, bazaar, bolsa, tiendas de jugadores, transferencias) cobran una comisión y/o un impuesto progresivo. Todo lo cobrado va a la **tesorería**.
 
-**Buzón (`/mailbox`).** Cuando una operación debe entregar un objeto, lo registra en el buzón dentro de la misma transacción de base de datos que el movimiento de dinero. El jugador lo reclama cuando tiene espacio. La escritura en SQLite es transaccional; la entrega física al inventario de Bukkit ocurre después y no puede formar parte de la misma transacción atómica. Por eso, ante un cierre abrupto exactamente durante la entrega, revisa el inventario y el buzón antes de reintentar una recuperación.
+**Buzón (`/mailbox`).** Las entregas pendientes se registran en SQLite junto con la operación económica. Las retiradas de objetos usan diarios durables, tokens de operación y recibos idempotentes. Tras un cierre abrupto, al volver a entrar el jugador el sistema reconcilia las operaciones no confirmadas y confirmadas: reembolsa una retirada no comprometida una sola vez y no duplica una retirada ya comprometida. Esta ruta se valida en CI mediante terminación forzada del proceso y reinicio real del servidor.
 
 **Menús.** Todos los menús tienen paginación, búsqueda (cuando aplica), botón de volver y cerrar, y confirmación en acciones destructivas. Los valores se editan escribiendo en el chat (se puede cancelar).
 
@@ -95,7 +98,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 - GUI bilateral: cada jugador ofrece objetos y dinero.
 - Flujo: **ofertas → aceptan ambos → bloqueo de ofertas → confirmación final**. Cualquier cambio reinicia las aceptaciones.
 - Retardo anti-error antes de confirmar, distancia máxima opcional, cancelación, cancelación automática por inactividad o desconexión, e historial (`/trade history`).
-- Antes de ejecutar se vuelven a verificar las ofertas y los fondos; el movimiento de dinero y la creación de las entregas pendientes sí se confirman en una transacción SQLite. La retirada de objetos del inventario de Minecraft es una operación separada.
+- Antes de ejecutar se vuelven a verificar las ofertas y los fondos. La retirada de objetos se protege con el diario durable de operaciones y el movimiento de dinero/creación de entregas se confirma en SQLite; la recuperación tras cierre abrupto se reconcilia mediante recibos idempotentes.
 
 ### Tiendas de jugadores (`/pshop`)
 - Cada jugador crea sus tiendas (coste y límite configurables y por permiso `economycore.pshop.limit.N`).
@@ -138,7 +141,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 
 | Comando | Alias | Descripción |
 |---|---|---|
-| `/eco` | economy, ecocore | Centro administrativo. Subcomandos: `give`, `take`, `set`, `reload`, `backup`, `open` |
+| `/eco` | economy, ecocore | Centro administrativo. Incluye `give`, `take`, `set`, `reload`, `backup`, `restore`, `open` y los editores de módulos. Restore solo desde consola y sin jugadores conectados. |
 | `/balance [jugador]` | bal, money | Ver saldos |
 | `/pay <jugador> <cantidad> [moneda]` | | Pagar a otro jugador |
 | `/baltop [moneda]` | balancetop | Ranking de riqueza |
@@ -193,6 +196,11 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 | `economycore.company.admin` | Administrar empresas |
 | `economycore.treasury.admin` | Administrar la tesorería |
 | `economycore.analytics.admin` | Ver y gestionar analítica |
+| `economycore.showcase.admin` | Administrar vitrinas |
+| `economycore.vault.use` / `economycore.vault.admin` | Usar bóveda / administrar bóvedas |
+| `economycore.vault.page.N` | Desbloquear páginas extra |
+| `economycore.sinks.bypass` | Exención del sumidero de yunque |
+| `economycore.tax.exempt` | Exención fiscal |
 
 Cada mercado puede además exigir un permiso propio, definido al crearlo.
 
@@ -202,7 +210,7 @@ Cada mercado puede además exigir un permiso propio, definido al crearlo.
 
 Todo está comentado en `config.yml`. Secciones principales:
 
-- `modules`: activa o desactiva cada módulo (`economy`, `shop`, `markets`, `auction`, `bazaar`, `traders`, `trade`, `playershops`, `bank`, `stocks`, `company`, `treasury`, `analytics`).
+- `modules`: activa o desactiva los 16 módulos: `economy`, `shop`, `markets`, `auction`, `bazaar`, `traders`, `trade`, `playershops`, `bank`, `stocks`, `company`, `treasury`, `analytics`, `sinks`, `vault` y `showcase`.
 - `database.backup`: backups automáticos (`enabled`, `interval-hours`, `keep`, `on-shutdown`).
 - `economy`: moneda por defecto, lista de monedas iniciales, transferencia mínima y comisión.
 - `auction-house`, `bazaar`, `trade`, `playershops`, `bank`, `stocks`: límites, comisiones, tiempos e intereses.
@@ -220,7 +228,7 @@ Los textos están en `messages.yml` (español) y se pueden editar. `/eco reload`
 
 - `vault.enabled`: activa o desactiva el puente.
 - `vault.currency`: moneda expuesta a Vault (vacío = la moneda por defecto).
-- `vault.force-priority` (por defecto `false`; actívalo solo si quieres imponerte): desregistra a cualquier otro proveedor de economía en Vault, como Essentials, para que Source-Economy sea siempre el activo.
+- `vault.force-priority` (por defecto `false`): si se activa, desregistra a los demás proveedores de economía de Vault. Por defecto convive con otras economías y avisa de proveedores competidores.
 - Los **bancos de Vault** están soportados: `createBank`, `deleteBank`, `bankBalance`, `bankHas`, `bankDeposit`, `bankWithdraw`, `isBankOwner` e `isBankMember` trabajan sobre las cuentas compartidas de `/bank`, así que plugins de clanes o ciudades usan tu banco.
 
 Esto solo afecta a lo que pasa por Vault. Si otro plugin trae comandos con el mismo nombre (`/pay`, `/balance`), desactívalos en ese plugin.
@@ -274,10 +282,10 @@ Source-Economy no crea NPCs. Se enlaza con los de otros plugins de dos formas:
 ## Datos, backups y seguridad
 
 - **Base de datos:** SQLite en `plugins/Source-Economy/data/economy.db`, con WAL, índices y migraciones versionadas.
-- **Backups:** se hacen automáticamente al arrancar, cada `interval-hours`, y antes de cada migración. Se guardan en `data/backups` y se rotan según `keep`. También con `/eco backup`.
+- **Backups:** se hacen automáticamente al arrancar, cada `interval-hours`, al apagar limpiamente y antes de migraciones/restauraciones. Se guardan en `data/backups` y se rotan según `keep`. También con `/eco backup`; `/eco restore <archivo>` se ejecuta desde consola y requiere que no haya jugadores conectados.
 - **Asíncrono:** todas las operaciones de base de datos corren fuera del hilo principal, con un único escritor que serializa las transacciones; el servidor no se bloquea.
-- **Concurrencia y consistencia:** transacciones SQLite, reservas de dinero en escrow, reverificación de ofertas y registro de entregas pendientes. Los cambios en inventarios de Bukkit no son atómicos con SQLite; los cierres abruptos durante una transferencia de objetos requieren revisión y pruebas de recuperación.
-- **Sin NMS:** solo API pública de Bukkit/Paper, con una pequeña capa de compatibilidad entre versiones.
+- **Concurrencia y consistencia:** transacciones SQLite serializadas, reservas de dinero en escrow, reverificación de ofertas, diarios de operaciones de inventario y recibos idempotentes. CI ejecuta 1.000 transferencias concurrentes y termina el proceso de forma forzada antes y después del commit para comprobar que no haya pérdida ni duplicación de objetos.
+- **Sin NMS:** API pública Bukkit/Spigot; las funciones Adventure exclusivas de Paper se aíslan detrás de detección de capacidades y reflexión.
 
 ---
 
@@ -312,18 +320,25 @@ El nombre visible es Source-Economy, pero se conservan el paquete Java, los perm
 
 ## Preproducción
 
-Antes de instalar en un servidor con jugadores, sigue la [Guía de preproducción](docs/PRE-PRODUCTION.md). Incluye instalación controlada, configuración de pruebas, matriz funcional por módulo, pruebas de recuperación y criterios explícitos de aprobación. La CI valida compilación, pruebas unitarias, contenido del JAR y arranque de Paper; no sustituye las pruebas funcionales con jugadores ni certifica integraciones externas.
+La CI incluye compilación contra Paper y Spigot, arranque real en Paper/Purpur/Spigot 1.21.11, integración con Vault/PlaceholderAPI/LuckPerms, 1.000 transferencias concurrentes y pruebas de crash/restart de operaciones de inventario. Consulta la [Guía de preproducción](docs/PRE-PRODUCTION.md) y la [matriz de compatibilidad](docs/ECOSYSTEM-COMPATIBILITY.md). La CI no simula cada interacción de cada menú ni certifica plugins externos distintos de los indicados.
 
 ## Compilar y publicar
 
 ```bash
-mvn -B package
+mvn -B clean verify
 ```
 
 El JAR queda en `target/Source-Economy-<versión>.jar`.
 
-El workflow de GitHub Actions (`.github/workflows/build.yml`) ejecuta pruebas unitarias, compila con Java 21, comprueba que el JAR incluya SQLite y los recursos necesarios, y realiza una prueba de arranque en un servidor Paper 1.21.11 temporal. En pushes y pull requests sube el JAR como artefacto de CI; **no crea Releases automáticamente**. La publicación oficial ocurre únicamente al subir una etiqueta `v*` (por ejemplo, `v1.0.0`) y solo después de que compile, pasen las pruebas y el smoke test.
+El workflow de GitHub Actions ejecuta pruebas unitarias con perfiles Paper y Spigot, compara dos builds byte a byte para verificar reproducibilidad, arranca Paper/Purpur/Spigot 1.21.11, prueba Vault/PlaceholderAPI/LuckPerms y ejecuta staging de concurrencia y crash recovery. En pull requests sube el JAR validado como artefacto. La publicación oficial ocurre únicamente con una etiqueta que coincida con la revisión Maven (por ejemplo, revisión 1.0.0 y tag v1.0.0).
 
-### Notas de la auditoría
-- El JAR incluye `sqlite-jdbc` (Maven Shade con `ServicesResourceTransformer`); compila contra Paper 1.21.11 con Java 21.
-- Vault: por defecto convive con otras economías (`force-priority: false`, prioridad normal) y solo confirma depósitos/retiros tras el commit en la base de datos.
+## Documentación completa
+
+- [Instalación](docs/INSTALLATION.md)
+- [Actualización, migración y restauración](docs/UPGRADING.md)
+- [Referencia de configuración](docs/CONFIGURATION.md)
+- [Permisos completos](docs/PERMISSIONS.md)
+- [API Bukkit](docs/API.md)
+- [Compatibilidad e integraciones](docs/ECOSYSTEM-COMPATIBILITY.md)
+- [Changelog](CHANGELOG.md)
+- [Procedimiento de release](RELEASE.md)
