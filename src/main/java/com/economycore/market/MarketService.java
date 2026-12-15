@@ -248,7 +248,6 @@ public final class MarketService {
                     returned += operation.amount();
                 }
                 Mailbox.commitItemOperation(tx, operation);
-                sold += operation.amount() - (returned > 0 ? 0 : 0);
             }
             sold = lines.stream().mapToInt(line -> line.operation().amount()).sum() - returned;
             return new SellAllResult(net, sold, returned, cur);
