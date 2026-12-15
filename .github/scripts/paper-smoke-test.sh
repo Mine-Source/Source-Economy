@@ -35,6 +35,18 @@ case "$SERVER_TYPE" in
     SERVER_URL="https://api.purpurmc.org/v2/purpur/1.21.11/latest/download"
     curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors "$SERVER_URL" -o "$TMP_DIR/$SERVER_JAR"
     ;;
+  spigot)
+    curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors \
+      "https://hub.spigotmc.org/jenkins/job/BuildTools/lastSuccessfulBuild/artifact/target/BuildTools.jar" \
+      -o "$TMP_DIR/BuildTools.jar"
+    (cd "$TMP_DIR" && java -jar BuildTools.jar --rev 1.21.11 --compile SPIGOT)
+    SPIGOT_JAR="$(find "$TMP_DIR" -maxdepth 1 -type f -name 'spigot-1.21.11.jar' -print -quit)"
+    if [[ -z "$SPIGOT_JAR" ]]; then
+      echo "BuildTools did not produce a Spigot 1.21.11 server jar."
+      exit 1
+    fi
+    cp "$SPIGOT_JAR" "$TMP_DIR/$SERVER_JAR"
+    ;;
   *)
     echo "Unsupported server type: $SERVER_TYPE"
     exit 2
@@ -89,7 +101,7 @@ for _ in $(seq 1 120); do
       exit 1
     fi
     grep -E "SQLite JDBC|Source-Economy enabled" server.log
-    echo "Source-Economy successfully enabled all 16 modules on Paper 1.21.11."
+    echo "Source-Economy successfully enabled all 16 modules on $SERVER_TYPE 1.21.11."
 
     if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
       for _ in $(seq 1 60); do
@@ -142,7 +154,7 @@ for _ in $(seq 1 120); do
       cat server.log
       exit 1
     fi
-    echo "Source-Economy backup and restore completed successfully on Paper 1.21.11."
+    echo "Source-Economy backup and restore completed successfully on $SERVER_TYPE 1.21.11."
 
     kill -TERM "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
