@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PLUGIN_JAR="$(realpath "${1:?Usage: paper-smoke-test.sh path/to/Source-Economy.jar}")"
+PLUGIN_JAR="$(realpath "${1:?Usage: paper-smoke-test.sh path/to/Source-Economy.jar [paper|purpur]}")"
+SERVER_TYPE="${2:-paper}"
+SERVER_JAR="server.jar"
 TMP_DIR="$(mktemp -d)"
 SERVER_PID=""
 
@@ -16,18 +18,30 @@ cleanup() {
 trap cleanup EXIT
 
 USER_AGENT="Source-Economy-CI/1.0 (https://github.com/Mine-Source/Source-Economy)"
-API_URL="https://fill.papermc.io/v3/projects/paper/versions/1.21.11/builds?channel=STABLE"
-BUILDS="$(curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors -H "User-Agent: $USER_AGENT" "$API_URL")"
-PAPER_URL="$(jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url) // empty' <<< "$BUILDS")"
-PAPER_SHA="$(jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".checksums.sha256) // empty' <<< "$BUILDS")"
-
-if [[ -z "$PAPER_URL" || -z "$PAPER_SHA" ]]; then
-  echo "No stable Paper 1.21.11 build or checksum was returned by PaperMC."
-  exit 1
-fi
-
-curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors -H "User-Agent: $USER_AGENT" "$PAPER_URL" -o "$TMP_DIR/paper.jar"
-echo "$PAPER_SHA  $TMP_DIR/paper.jar" | sha256sum --check --status
+case "$SERVER_TYPE" in
+  paper)
+    API_URL="https://fill.papermc.io/v3/projects/paper/versions/1.21.11/builds?channel=STABLE"
+    BUILDS="$(curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors -H "User-Agent: $USER_AGENT" "$API_URL")"
+    SERVER_URL="$(jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".url) // empty' <<< "$BUILDS")"
+    SERVER_SHA="$(jq -r 'first(.[] | select(.channel == "STABLE") | .downloads."server:default".checksums.sha256) // empty' <<< "$BUILDS")"
+    if [[ -z "$SERVER_URL" || -z "$SERVER_SHA" ]]; then
+      echo "No stable Paper 1.21.11 build or checksum was returned by PaperMC."
+      exit 1
+    fi
+    curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors -H "User-Agent: $USER_AGENT" "$SERVER_URL" -o "$TMP_DIR/$SERVER_JAR"
+    echo "$SERVER_SHA  $TMP_DIR/$SERVER_JAR" | sha256sum --check --status
+    ;;
+  purpur)
+    SERVER_URL="https://api.purpurmc.org/v2/purpur/1.21.11/latest/download"
+    curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors "$SERVER_URL" -o "$TMP_DIR/$SERVER_JAR"
+    ;;
+  *)
+    echo "Unsupported server type: $SERVER_TYPE"
+    exit 2
+    ;;
+esac
+test -s "$TMP_DIR/$SERVER_JAR"
+jar tf "$TMP_DIR/$SERVER_JAR" >/dev/null
 
 mkdir -p "$TMP_DIR/plugins"
 cp "$PLUGIN_JAR" "$TMP_DIR/plugins/Source-Economy.jar"
@@ -38,7 +52,7 @@ if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
   LP_URL="$(curl -fsSL "https://metadata.luckperms.net/data/downloads" | python3 -c 'import json,sys; print(json.load(sys.stdin)["downloads"]["bukkit"])')"
   curl -fsSL "$LP_URL" -o "$TMP_DIR/plugins/LuckPerms.jar"
   mkdir -p "$TMP_DIR/probe-classes"
-  javac --release 21 -cp "$TMP_DIR/paper.jar:$PLUGIN_JAR:$TMP_DIR/plugins/Vault.jar:$TMP_DIR/plugins/PlaceholderAPI.jar" \
+  javac --release 21 -cp "$TMP_DIR/$SERVER_JAR:$PLUGIN_JAR:$TMP_DIR/plugins/Vault.jar:$TMP_DIR/plugins/PlaceholderAPI.jar" \
     -d "$TMP_DIR/probe-classes" "$GITHUB_WORKSPACE/.github/compat/CompatProbe.java"
   cp "$GITHUB_WORKSPACE/.github/compat/plugin.yml" "$TMP_DIR/probe-classes/plugin.yml"
   jar --create --file "$TMP_DIR/plugins/CompatProbe.jar" -C "$TMP_DIR/probe-classes" .
@@ -59,7 +73,7 @@ PROPERTIES
 cd "$TMP_DIR"
 mkfifo server.stdin
 exec 3<> server.stdin
-timeout --signal=TERM --kill-after=15s 270s java -Xms512M -Xmx1G -jar paper.jar --nogui < server.stdin > server.log 2>&1 &
+timeout --signal=TERM --kill-after=15s 270s java -Xms512M -Xmx1G -jar "$SERVER_JAR" --nogui < server.stdin > server.log 2>&1 &
 SERVER_PID=$!
 
 for _ in $(seq 1 120); do
@@ -70,7 +84,7 @@ for _ in $(seq 1 120); do
       exit 1
     fi
     if ! grep -q "Source-Economy enabled (16 modules, MC 1.21.11)" server.log; then
-      echo "Source-Economy did not enable all 16 default modules on Paper 1.21.11."
+      echo "Source-Economy did not enable all 16 default modules on $SERVER_TYPE 1.21.11."
       cat server.log
       exit 1
     fi
@@ -116,7 +130,7 @@ for _ in $(seq 1 120); do
         break
       fi
       if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-        echo "Paper stopped during database restore staging."
+        echo "Server stopped during database restore staging."
         cat server.log
         exit 1
       fi
@@ -137,13 +151,13 @@ for _ in $(seq 1 120); do
   fi
 
   if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-    echo "Paper stopped before Source-Economy finished enabling."
+    echo "Server stopped before Source-Economy finished enabling."
     cat server.log
     exit 1
   fi
   sleep 2
 done
 
-echo "Timed out waiting for Source-Economy to enable on Paper 1.21.11."
+echo "Timed out waiting for Source-Economy to enable on $SERVER_TYPE 1.21.11."
 cat server.log
 exit 1
