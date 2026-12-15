@@ -411,7 +411,7 @@ public final class Mailbox implements Listener {
         pl.db().tx(tx -> MailboxStore.addRefund(tx, owner, data, amount, source, operationId))
                 .whenComplete((refunded, error) -> {
                     if (error == null) {
-                        deleteJournal(pl, journal);
+                        if (journal != null && journal.getName().endsWith(".refund")) deleteJournal(pl, journal);
                         Tasks.sync(() -> cleanupItemOperation(pl, owner, operationId, completion));
                         return;
                     }
