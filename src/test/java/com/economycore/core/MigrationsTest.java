@@ -50,6 +50,37 @@ final class MigrationsTest {
     }
 
     @Test
+    void upgradesVersionFiveMailboxDataWithoutLosingRows() throws Exception {
+        Class.forName("org.sqlite.JDBC");
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:");
+             Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)");
+            statement.execute("INSERT INTO meta(key,value) VALUES('schema_version','5')");
+            statement.execute("CREATE TABLE pending_items(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, item_data TEXT NOT NULL, amount INTEGER NOT NULL, source TEXT NOT NULL, ts INTEGER NOT NULL)");
+            statement.execute("INSERT INTO pending_items(owner,item_data,amount,source,ts) VALUES('owner','payload',3,'test',123)");
+            Migrations.run(null, connection);
+            try (ResultSet result = statement.executeQuery("SELECT owner,item_data,amount,source,ts,delivery_key,claim_token FROM pending_items")) {
+                assertTrue(result.next());
+                assertEquals("owner", result.getString(1));
+                assertEquals("payload", result.getString(2));
+                assertEquals(3, result.getInt(3));
+                assertEquals("test", result.getString(4));
+                assertEquals(123L, result.getLong(5));
+                assertNull(result.getString(6));
+                assertNull(result.getString(7));
+            }
+            try (ResultSet result = statement.executeQuery("SELECT value FROM meta WHERE key='schema_version'")) {
+                assertTrue(result.next());
+                assertEquals(String.valueOf(Migrations.currentVersion()), result.getString(1));
+            }
+            try (ResultSet result = statement.executeQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='item_operations'")) {
+                assertTrue(result.next());
+                assertEquals(1, result.getInt(1));
+            }
+        }
+    }
+
+    @Test
     void freshDatabaseReceivesDurableMailboxSchema() throws Exception {
         Class.forName("org.sqlite.JDBC");
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
