@@ -422,7 +422,7 @@ public final class Mailbox implements Listener {
                     }
 
                     if (delivered <= 0) {
-                        releaseClaim(p, row, token, rows, index, given);
+                        releaseClaim(p, row, token, given);
                         return;
                     }
                     if (delivered > take) {
@@ -435,7 +435,7 @@ public final class Mailbox implements Listener {
                 }));
     }
 
-    private static void releaseClaim(Player p, Row row, String token, List<Row> rows, int index, int given) {
+    private static void releaseClaim(Player p, Row row, String token, int given) {
         UUID owner = p.getUniqueId();
         EconomyCore.get().db().tx(tx -> MailboxStore.release(tx, row.id(), owner, token))
                 .whenComplete((released, error) -> Tasks.sync(() -> {
@@ -522,7 +522,7 @@ public final class Mailbox implements Listener {
         ItemMeta meta = tagged.getItemMeta();
         if (meta == null) throw new IllegalStateException("Mailbox item has no metadata container");
         meta.getPersistentDataContainer().set(deliveryKey(), PersistentDataType.STRING, token);
-        tagged.setItemMeta(meta);
+        if (!tagged.setItemMeta(meta)) throw new IllegalStateException("Could not tag mailbox delivery item");
         return tagged;
     }
 
