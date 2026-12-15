@@ -110,7 +110,7 @@ jobs:
           set -euo pipefail
           JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$JAR"
-          sha256sum "$JAR" > "$JAR.sha256"
+          (cd target && sha256sum "$(basename "$JAR")" > "$(basename "$JAR").sha256")
           cat "$JAR.sha256"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
