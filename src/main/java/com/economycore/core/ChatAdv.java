@@ -168,7 +168,8 @@ final class ChatAdv {
         if (noPrefix) tpl = tpl.substring("<noprefix>".length());
         Component body = parse(tpl, args);
         Component full = noPrefix || prefix == null || prefix.isEmpty() ? body : parse(prefix, new Object[0]).append(body);
-        try { to.getClass().getMethod("sendMessage", Component.class).invoke(to, full); }\n        catch (ReflectiveOperationException error) { throw new IllegalStateException("Adventure messaging is unavailable", error); }
+        try { to.getClass().getMethod("sendMessage", Component.class).invoke(to, full); }
+        catch (ReflectiveOperationException error) { throw new IllegalStateException("Adventure messaging is unavailable", error); }
     }
 
     /** Same template pipeline but returning a legacy string (for item names and lore). Clicks and hovers are dropped. */
