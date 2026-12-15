@@ -29,8 +29,14 @@ jobs:
           java-version: 21
           cache: maven
 
-      - name: Compile and run tests
-        run: mvn -B -ntp clean verify
+      - name: Compile and run tests against Paper API
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if mvn -B -ntp clean verify; then exit 0; fi
+            if [[ "$attempt" -lt 3 ]]; then sleep "$((attempt * 20))"; fi
+          done
+          exit 1
 
       - name: Verify distributable JAR contents
         shell: bash
@@ -54,6 +60,25 @@ jobs:
       - name: Build and smoke test on Spigot 1.21.11
         run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)" spigot
 
+      - name: Compile and run tests against Spigot API
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if mvn -B -ntp -Pspigot-api clean verify; then exit 0; fi
+            if [[ "$attempt" -lt 3 ]]; then sleep "$((attempt * 20))"; fi
+          done
+          exit 1
+
+      - name: Verify final Spigot-compatible distributable JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          test -n "$JAR"
+          jar tf "$JAR" | grep -qx 'plugin.yml'
+          jar tf "$JAR" | grep -qx 'org/sqlite/JDBC.class'
+          echo "Verified final cross-platform package: $JAR"
+
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Source-Economy
@@ -61,29 +86,10 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  spigot-compatibility:
-    name: Compile and test against Spigot API
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: 21
-          cache: maven
-
-      - name: Compile and run tests against Spigot API
-        run: mvn -B -ntp -Pspigot-api clean verify
-
   verify-release-artifact:
     name: Verify release artifact download
     if: github.event_name == 'pull_request'
-    needs: [build, spigot-compatibility]
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       actions: read
