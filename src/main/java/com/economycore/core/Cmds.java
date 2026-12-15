@@ -27,6 +27,8 @@ public final class Cmds {
             return true;
         });
         c.setTabCompleter((CommandSender s, Command cmd, String alias, String[] args) -> {
+            if (permission != null && !s.hasPermission(permission)) return Collections.emptyList();
+            if (playerOnly && !(s instanceof Player)) return Collections.emptyList();
             List<String> r = tab == null ? null : tab.apply(s, args);
             return r == null ? Collections.emptyList() : r;
         });
