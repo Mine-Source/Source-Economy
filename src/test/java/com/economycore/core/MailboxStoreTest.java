@@ -54,9 +54,9 @@ final class MailboxStoreTest {
             long id = Sql.one(tx, "SELECT id FROM pending_items WHERE delivery_key=?", rs -> rs.getLong(1), "operation-2");
 
             assertTrue(MailboxStore.claim(tx, id, owner, "claim-2", 7, 4));
-            assertEquals(10, Sql.one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id));
+            assertEquals(10, Sql.<Integer>one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id).intValue());
             assertTrue(MailboxStore.acknowledge(tx, id, owner, "claim-2", 4));
-            assertEquals(6, Sql.one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id));
+            assertEquals(6, Sql.<Integer>one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id).intValue());
             assertNull(Sql.one(tx, "SELECT claim_token FROM pending_items WHERE id=?", rs -> rs.getString(1), id));
             connection.commit();
         }
@@ -73,7 +73,7 @@ final class MailboxStoreTest {
             assertTrue(MailboxStore.claim(tx, id, owner, "claim-3", 5, 2));
 
             assertTrue(MailboxStore.release(tx, id, owner, "claim-3"));
-            assertEquals(8, Sql.one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id));
+            assertEquals(8, Sql.<Integer>one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id).intValue());
             assertNull(Sql.one(tx, "SELECT claim_token FROM pending_items WHERE id=?", rs -> rs.getString(1), id));
             connection.commit();
         }
