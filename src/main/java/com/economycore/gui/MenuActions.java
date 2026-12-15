@@ -29,7 +29,7 @@ final class MenuActions {
             try {
                 switch (tag) {
                     case "player" -> { if (!arg.isEmpty()) p.performCommand(arg.startsWith("/") ? arg.substring(1) : arg); }
-                    case "console" -> { if (!arg.isEmpty()) Bukkit.dispatchCommand(Bukkit.getConsoleSender(), arg.startsWith("/") ? arg.substring(1) : arg); }
+                    case "console" -> { if (!p.hasPermission("economycore.admin")) { Msg.send(p, "no-permission"); break; } if (!arg.isEmpty()) Bukkit.dispatchCommand(Bukkit.getConsoleSender(), arg.startsWith("/") ? arg.substring(1) : arg); }
                     case "message" -> {
                         if (Chat.isRich(arg) && Chat.send(p, "", arg, new Object[0])) break;
                         p.sendMessage(Msg.color(arg));
@@ -46,12 +46,13 @@ final class MenuActions {
                     case "open" -> {
                         Module m = pl.module(arg.toLowerCase());
                         if (m == null) { Msg.send(p, "module-disabled"); break; }
+                        if (!p.hasPermission(m.permission())) { Msg.send(p, "no-permission"); break; }
                         m.open(p, menu::open);
                     }
                     case "menu" -> { if (!CustomMenu.open(pl, p, arg, menu::open)) Msg.send(p, "menu-not-found", arg); }
                     default -> MenuCfg.warnOnce("tag:" + tag, "acción desconocida '[" + tag + "]' (válidas: player, console, message, open, menu, back, close, refresh, sound)");
                 }
-            } catch (Throwable t) {
+            } catch (Exception | LinkageError t) {
                 MenuCfg.warnOnce("act:" + raw, "la acción '" + raw + "' falló: " + t);
             }
         }
