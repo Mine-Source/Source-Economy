@@ -192,8 +192,12 @@ public final class Mailbox implements Listener {
             journal = writeItemOperationJournal(EconomyCore.get(), operation, true);
         } catch (Exception error) {
             stripItemOperationToken(p, operationId);
-            savePlayerData(p, "item operation journal stage update");
-            LOCKED.remove(owner);
+            if (savePlayerData(p, "item operation journal stage rollback")) {
+                deleteJournal(EconomyCore.get(), journal);
+                LOCKED.remove(owner);
+            } else {
+                Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
+            }
             EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
                     "Could not persist item-operation baseline stage; inventory was not debited. owner=" + owner, error);
             throw new EcoException("database-error");
