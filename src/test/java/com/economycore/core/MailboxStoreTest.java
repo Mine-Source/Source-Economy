@@ -13,7 +13,7 @@ final class MailboxStoreTest {
         Class.forName("org.sqlite.JDBC");
         Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:");
         try (Statement statement = connection.createStatement()) {
-            statement.execute("CREATE TABLE pending_items(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, item_data TEXT, amount INTEGER, source TEXT, ts INTEGER, delivery_key TEXT, claim_token TEXT, claim_amount INTEGER NOT NULL DEFAULT 0, claimed_at INTEGER NOT NULL DEFAULT 0)");
+            statement.execute("CREATE TABLE pending_items(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, item_data TEXT, amount INTEGER, source TEXT, ts INTEGER, delivery_key TEXT, claim_token TEXT, claim_amount INTEGER NOT NULL DEFAULT 0, claim_baseline INTEGER NOT NULL DEFAULT 0, claimed_at INTEGER NOT NULL DEFAULT 0)");
             statement.execute("CREATE UNIQUE INDEX idx_pending_delivery_key ON pending_items(delivery_key) WHERE delivery_key IS NOT NULL");
             statement.execute("CREATE UNIQUE INDEX idx_pending_claim_token ON pending_items(claim_token) WHERE claim_token IS NOT NULL");
             statement.execute("CREATE TABLE mailbox_receipts(operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, amount INTEGER NOT NULL, source TEXT NOT NULL, created INTEGER NOT NULL)");
@@ -32,7 +32,7 @@ final class MailboxStoreTest {
             assertEquals(1, Sql.count(tx, "SELECT COUNT(*) FROM mailbox_receipts"));
             MailboxStore.add(tx, owner, "item-payload", 10, "test-refund", "operation-1");
             assertEquals(1, Sql.count(tx, "SELECT COUNT(*) FROM pending_items"));
-            assertTrue(MailboxStore.claim(tx, id, owner, "claim-1", 10));
+            assertTrue(MailboxStore.claim(tx, id, owner, "claim-1", 10, 0));
             assertTrue(MailboxStore.acknowledge(tx, id, owner, "claim-1", 10));
             assertEquals(0, Sql.count(tx, "SELECT COUNT(*) FROM pending_items"));
 
@@ -53,7 +53,7 @@ final class MailboxStoreTest {
             MailboxStore.add(tx, owner, "item-payload", 10, "test", "operation-2");
             long id = Sql.one(tx, "SELECT id FROM pending_items WHERE delivery_key=?", rs -> rs.getLong(1), "operation-2");
 
-            assertTrue(MailboxStore.claim(tx, id, owner, "claim-2", 7));
+            assertTrue(MailboxStore.claim(tx, id, owner, "claim-2", 7, 4));
             assertEquals(10, Sql.one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id));
             assertTrue(MailboxStore.acknowledge(tx, id, owner, "claim-2", 4));
             assertEquals(6, Sql.one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id));
@@ -70,7 +70,7 @@ final class MailboxStoreTest {
             Tx tx = new Tx(connection);
             MailboxStore.add(tx, owner, "item-payload", 8, "test", "operation-3");
             long id = Sql.one(tx, "SELECT id FROM pending_items WHERE delivery_key=?", rs -> rs.getLong(1), "operation-3");
-            assertTrue(MailboxStore.claim(tx, id, owner, "claim-3", 5));
+            assertTrue(MailboxStore.claim(tx, id, owner, "claim-3", 5, 2));
 
             assertTrue(MailboxStore.release(tx, id, owner, "claim-3"));
             assertEquals(8, Sql.one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id));
@@ -87,7 +87,7 @@ final class MailboxStoreTest {
             Tx tx = new Tx(connection);
             MailboxStore.add(tx, owner, "item-payload", 8, "test", "operation-4");
             long id = Sql.one(tx, "SELECT id FROM pending_items WHERE delivery_key=?", rs -> rs.getLong(1), "operation-4");
-            assertTrue(MailboxStore.claim(tx, id, owner, "claim-4", 3));
+            assertTrue(MailboxStore.claim(tx, id, owner, "claim-4", 3, 0));
             assertFalse(MailboxStore.acknowledge(tx, id, owner, "claim-4", 4));
             assertEquals(8, Sql.one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id));
             assertEquals("claim-4", Sql.one(tx, "SELECT claim_token FROM pending_items WHERE id=?", rs -> rs.getString(1), id));
