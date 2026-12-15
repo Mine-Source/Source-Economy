@@ -154,6 +154,27 @@ for _ in $(seq 1 120); do
       cat server.log
       exit 1
     fi
+
+    if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
+      for _ in $(seq 1 60); do
+        if grep -q 'COMPAT_PROBE: FAIL' server.log; then
+          echo "Compatibility probe failed after database restore."
+          cat server.log
+          exit 1
+        fi
+        PASS_COUNT="$(grep -c 'COMPAT_PROBE: PASS' server.log || true)"
+        [[ "$PASS_COUNT" -ge 2 ]] && break
+        sleep 1
+      done
+      PASS_COUNT="$(grep -c 'COMPAT_PROBE: PASS' server.log || true)"
+      if [[ "$PASS_COUNT" -lt 2 ]]; then
+        echo "Compatibility integrations did not recover after plugin restore."
+        cat server.log
+        exit 1
+      fi
+      echo "Vault, PlaceholderAPI, LuckPerms, and Source-Economy API recovered after restore."
+    fi
+
     echo "Source-Economy backup and restore completed successfully on $SERVER_TYPE 1.21.11."
 
     kill -TERM "$SERVER_PID" 2>/dev/null || true
