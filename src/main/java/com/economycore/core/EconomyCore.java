@@ -198,6 +198,7 @@ public final class EconomyCore extends JavaPlugin {
             }
             db.shutdown();
         }
+        Mailbox.resetActiveOperations();
         if (instance == this) instance = null;
     }
 
