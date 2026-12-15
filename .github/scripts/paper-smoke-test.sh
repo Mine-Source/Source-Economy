@@ -31,6 +31,21 @@ echo "$PAPER_SHA  $TMP_DIR/paper.jar" | sha256sum --check --status
 
 mkdir -p "$TMP_DIR/plugins"
 cp "$PLUGIN_JAR" "$TMP_DIR/plugins/Source-Economy.jar"
+
+if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
+  curl -fsSL "https://github.com/MilkBowl/Vault/releases/download/1.7.3/Vault.jar" -o "$TMP_DIR/plugins/Vault.jar"
+  curl -fsSL "https://github.com/PlaceholderAPI/PlaceholderAPI/releases/download/2.12.3/PlaceholderAPI-2.12.3.jar" -o "$TMP_DIR/plugins/PlaceholderAPI.jar"
+  LP_URL="$(curl -fsSL "https://metadata.luckperms.net/data/downloads" | python3 -c 'import json,sys; print(json.load(sys.stdin)["downloads"]["bukkit"])')"
+  curl -fsSL "$LP_URL" -o "$TMP_DIR/plugins/LuckPerms.jar"
+  mkdir -p "$TMP_DIR/probe-classes"
+  javac --release 21 -cp "$TMP_DIR/paper.jar:$PLUGIN_JAR:$TMP_DIR/plugins/Vault.jar:$TMP_DIR/plugins/PlaceholderAPI.jar" \
+    -d "$TMP_DIR/probe-classes" "$GITHUB_WORKSPACE/.github/compat/CompatProbe.java"
+  cp "$GITHUB_WORKSPACE/.github/compat/plugin.yml" "$TMP_DIR/probe-classes/plugin.yml"
+  jar --create --file "$TMP_DIR/plugins/CompatProbe.jar" -C "$TMP_DIR/probe-classes" .
+  jar tf "$TMP_DIR/plugins/Vault.jar" | grep -q 'plugin.yml'
+  jar tf "$TMP_DIR/plugins/PlaceholderAPI.jar" | grep -q 'plugin.yml'
+  jar tf "$TMP_DIR/plugins/LuckPerms.jar" | grep -q 'plugin.yml'
+fi
 printf 'eula=true\n' > "$TMP_DIR/eula.txt"
 cat > "$TMP_DIR/server.properties" <<'PROPERTIES'
 online-mode=false
@@ -61,6 +76,24 @@ for _ in $(seq 1 120); do
     fi
     grep -E "SQLite JDBC|Source-Economy enabled" server.log
     echo "Source-Economy successfully enabled all 16 modules on Paper 1.21.11."
+
+    if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
+      for _ in $(seq 1 60); do
+        if grep -q 'COMPAT_PROBE: FAIL' server.log; then
+          echo "Compatibility integration probe failed."
+          cat server.log
+          exit 1
+        fi
+        grep -q 'COMPAT_PROBE: PASS' server.log && break
+        sleep 1
+      done
+      if ! grep -q 'COMPAT_PROBE: PASS' server.log; then
+        echo "Compatibility integration probe did not complete."
+        cat server.log
+        exit 1
+      fi
+      echo "Vault, PlaceholderAPI, LuckPerms, and Source-Economy API integration passed."
+    fi
 
     # Exercise the actual backup/restore path on an empty offline-mode staging server.
     printf 'eco backup\n' >&3
