@@ -123,6 +123,13 @@ final class MailboxStore {
         return delivered;
     }
 
+    /** Returns -1 for an impossible marker count; otherwise the exact amount removed before a crash. */
+    static int recoveredItemRemoval(ItemOperation operation, int markerAmount) {
+        if (operation == null || markerAmount < 0) return -1;
+        int removed = operation.baseline() - markerAmount;
+        return removed < 0 || removed > operation.amount() ? -1 : removed;
+    }
+
     static boolean claim(Tx tx, long rowId, UUID owner, String token, int amount, int baseline) throws SQLException {
         if (amount <= 0 || baseline < 0 || token == null || token.isBlank()) return false;
         return Sql.exec(tx, "UPDATE pending_items SET claim_token=?,claim_amount=?,claim_baseline=?,claimed_at=? "
