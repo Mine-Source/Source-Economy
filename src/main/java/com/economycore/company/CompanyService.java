@@ -328,8 +328,8 @@ public final class CompanyService {
                 return CompletableFuture.failedFuture(error);
             }
         } else operation = null;
-        ItemStack normalized = operation == null ? tmpl : Inv.decode(operation.itemData());
-        String data = operation == null ? null : operation.itemData();
+        String data = operation != null ? operation.itemData() : (tmpl == null ? null : Inv.encode(tmpl));
+        ItemStack normalized = tmpl == null ? null : (operation == null ? tmpl : Inv.decode(data));
         String mat = normalized == null ? null : normalized.getType().name();
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             Company c = load(tx, id);
@@ -360,6 +360,7 @@ public final class CompanyService {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
             if (pr == null) throw new EcoException("product-gone");
             need(tx, pr.company(), u, "PRODUCTS", admin);
+            if (!"PRODUCT".equals(pr.kind()) || !operation.itemData().equals(pr.itemData())) throw new EcoException("invalid-amount");
             Sql.exec(tx, "UPDATE company_products SET stock=stock+? WHERE id=?", qty, productId);
             Mailbox.commitItemOperation(tx, operation);
             return null;
