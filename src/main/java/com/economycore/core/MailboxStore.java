@@ -1,0 +1,92 @@
+package com.economycore.core;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/** Transactional persistence primitives for idempotent mailbox operations and recoverable delivery claims. */
+final class MailboxStore {
+    private MailboxStore() {}
+
+    record Claim(long id, String token, int claimAmount, int amount) {}
+    private record Receipt(String owner, String payloadHash, int amount, String source) {}
+
+    static void add(Tx tx, UUID owner, String itemData, int amount, String source, String operationId) throws SQLException {
+        if (amount <= 0) return;
+        if (owner == null || itemData == null || itemData.isBlank()
+                || itemData.length() > (1_048_576L * 4L / 3L) + 8L
+                || source == null || source.length() > 128
+                || operationId == null || operationId.isBlank() || operationId.length() > 128) {
+            throw new EcoException("invalid-amount");
+        }
+
+        String hash = sha256(itemData);
+        Receipt prior = Sql.one(tx,
+                "SELECT owner,payload_hash,amount,source FROM mailbox_receipts WHERE operation_id=?",
+                rs -> new Receipt(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getString(4)), operationId);
+        if (prior != null) {
+            if (!prior.owner().equals(owner.toString()) || !prior.payloadHash().equals(hash)
+                    || prior.amount() != amount || !prior.source().equals(source)) {
+                throw new EcoException("mailbox-operation-conflict");
+            }
+            return;
+        }
+
+        Sql.exec(tx, "INSERT INTO mailbox_receipts(operation_id,owner,payload_hash,amount,source,created) VALUES(?,?,?,?,?,?)",
+                operationId, owner, hash, amount, source, System.currentTimeMillis());
+        Sql.exec(tx, "INSERT INTO pending_items(owner,item_data,amount,source,ts,delivery_key,claim_token,claim_amount,claimed_at) "
+                        + "VALUES(?,?,?,?,?,?,NULL,0,0)",
+                owner, itemData, amount, source, System.currentTimeMillis(), operationId);
+    }
+
+    static List<Claim> claims(Tx tx, UUID owner) throws SQLException {
+        return Sql.list(tx, "SELECT id,claim_token,claim_amount,amount FROM pending_items "
+                        + "WHERE owner=? AND claim_token IS NOT NULL ORDER BY id",
+                rs -> new Claim(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getInt(4)), owner);
+    }
+
+    static List<Mailbox.Row> claimable(Tx tx, UUID owner, int limit) throws SQLException {
+        return Sql.list(tx, "SELECT id,item_data,amount,source,ts FROM pending_items "
+                        + "WHERE owner=? AND claim_token IS NULL AND amount>0 ORDER BY id LIMIT ?",
+                rs -> new Mailbox.Row(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getLong(5)), owner, limit);
+    }
+
+    static boolean claim(Tx tx, long rowId, UUID owner, String token, int amount) throws SQLException {
+        if (amount <= 0 || token == null || token.isBlank()) return false;
+        return Sql.exec(tx, "UPDATE pending_items SET claim_token=?,claim_amount=?,claimed_at=? "
+                        + "WHERE id=? AND owner=? AND claim_token IS NULL AND amount>=?",
+                token, amount, System.currentTimeMillis(), rowId, owner, amount) == 1;
+    }
+
+    /** Acknowledge only the amount actually persisted in the player's playerdata file. */
+    static boolean acknowledge(Tx tx, long rowId, UUID owner, String token, int delivered) throws SQLException {
+        if (delivered <= 0) return release(tx, rowId, owner, token);
+        int n = Sql.exec(tx, "UPDATE pending_items SET amount=amount-?,claim_token=NULL,claim_amount=0,claimed_at=0 "
+                        + "WHERE id=? AND owner=? AND claim_token=? AND claim_amount>=? AND amount>=?",
+                delivered, rowId, owner, token, delivered, delivered);
+        if (n == 0) return false;
+        Sql.exec(tx, "DELETE FROM pending_items WHERE id=? AND amount<=0", rowId);
+        return true;
+    }
+
+    static boolean release(Tx tx, long rowId, UUID owner, String token) throws SQLException {
+        return Sql.exec(tx, "UPDATE pending_items SET claim_token=NULL,claim_amount=0,claimed_at=0 "
+                        + "WHERE id=? AND owner=? AND claim_token=?",
+                rowId, owner, token) == 1;
+    }
+
+    private static String sha256(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder out = new StringBuilder(digest.length * 2);
+            for (byte b : digest) out.append(String.format("%02x", b));
+            return out.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+}
