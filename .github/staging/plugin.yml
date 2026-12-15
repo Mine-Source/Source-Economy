@@ -1,0 +1,13 @@
+name: SourceEconomyStageProbe
+version: 1.0.0
+main: com.economycore.staging.StageProbe
+api-version: '1.21'
+depend: [Source-Economy]
+commands:
+  stage:
+    description: CI-only durable mailbox crash probe
+    usage: /stage <crash|commit-crash>
+    permission: stageprobe.crash
+permissions:
+  stageprobe.crash:
+    default: op
