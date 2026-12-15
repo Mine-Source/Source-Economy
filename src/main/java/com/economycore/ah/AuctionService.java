@@ -172,21 +172,27 @@ public final class AuctionService {
     public CompletableFuture<BidResult> bid(Player p, long auctionId, BigDecimal amount) {
         UUID id = p.getUniqueId();
         String name = p.getName();
+        if (amount == null || amount.signum() <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         BigDecimal incrementPct = Money.dec(pl.getConfig().getString("auction-house.min-bid-increment-percent", "5"), BigDecimal.valueOf(5));
         long window = pl.getConfig().getLong("auction-house.anti-snipe.window-seconds", 120) * 1000L;
         long extend = pl.getConfig().getLong("auction-house.anti-snipe.extend-seconds", 120) * 1000L;
         int maxExt = pl.getConfig().getInt("auction-house.anti-snipe.max-extensions", 10);
         BigDecimal commission = Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO);
+        if (incrementPct.signum() < 0 || incrementPct.compareTo(BigDecimal.valueOf(100)) > 0
+                || commission.signum() < 0 || commission.compareTo(BigDecimal.valueOf(100)) > 0) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-number"));
+        }
         return pl.db().tx(tx -> {
             Auction a = Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, auctionId);
             long now = System.currentTimeMillis();
             if (a == null || !a.state().equals("ACTIVE") || a.ends() <= now) throw new EcoException("ah-gone");
             if (a.isBin()) throw new EcoException("ah-not-auction");
             if (a.seller().equals(id.toString())) throw new EcoException("ah-own");
-            if (a.buyNow() != null && amount.compareTo(a.buyNow()) >= 0) return doBuy(tx, a, id, name, a.buyNow(), now, commission);
-            BigDecimal min = minBid(a, incrementPct);
-            if (Money.scale(a.currency(), amount).compareTo(min) < 0) throw new EcoException("ah-bid-low", Money.plain(a.currency(), min));
             BigDecimal amt = Money.scale(a.currency(), amount);
+            if (amt.signum() <= 0) throw new EcoException("invalid-amount");
+            if (a.buyNow() != null && amt.compareTo(a.buyNow()) >= 0) return doBuy(tx, a, id, name, a.buyNow(), now, commission);
+            BigDecimal min = minBid(a, incrementPct);
+            if (amt.compareTo(min) < 0) throw new EcoException("ah-bid-low", Money.plain(a.currency(), min));
             if (a.bidder() != null) {
                 Ledger.transfer(tx, ESCROW, Acct.player(a.bidder()), a.currency(), a.currentBid(), "AH_REFUND", "outbid #" + a.id());
                 Notify.to(tx, UUID.fromString(a.bidder()), "ah-outbid", a.itemName(), Money.fmt(a.currency(), amt));
@@ -226,6 +232,9 @@ public final class AuctionService {
         UUID id = p.getUniqueId();
         String name = p.getName();
         BigDecimal commission = Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO);
+        if (commission.signum() < 0 || commission.compareTo(BigDecimal.valueOf(100)) > 0) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-number"));
+        }
         return pl.db().tx(tx -> {
             Auction a = Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, auctionId);
             long now = System.currentTimeMillis();
