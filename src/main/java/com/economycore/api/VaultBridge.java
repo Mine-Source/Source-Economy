@@ -35,6 +35,7 @@ public final class VaultBridge implements InvocationHandler {
     private Class<Object> svc;
     private Object proxy;
     private final Map<String, String> banks = new ConcurrentHashMap<>();   // lower(name) -> id
+    private final java.util.Set<String> warnedProviders = ConcurrentHashMap.newKeySet();
 
     private VaultBridge(EconomyCore pl) { this.pl = pl; }
 
@@ -55,14 +56,13 @@ public final class VaultBridge implements InvocationHandler {
             // Coexistence by default: Normal priority. Highest only when the admin explicitly opts into force-priority.
             Bukkit.getServicesManager().register(svc, b.proxy, pl, force ? ServicePriority.Highest : ServicePriority.Normal);
             if (!force) {
-                java.util.List<String> otherProviders = Bukkit.getServicesManager().getRegistrations(svc).stream()
-                        .filter(registration -> registration.getPlugin() != pl)
-                        .map(registration -> registration.getPlugin().getName() + " (" + registration.getPriority() + ")")
-                        .distinct().toList();
-                if (!otherProviders.isEmpty()) {
-                    pl.getLogger().warning("Vault economy providers also registered: " + String.join(", ", otherProviders)
-                            + ". Source-Economy uses NORMAL priority; set vault.force-priority=true only if it should replace them.");
-                }
+                Bukkit.getPluginManager().registerEvents(new org.bukkit.event.Listener() {
+                    @org.bukkit.event.EventHandler
+                    public void onEnable(org.bukkit.event.server.PluginEnableEvent event) {
+                        if (event.getPlugin() != pl) Tasks.later(1L, b::warnOtherProviders);
+                    }
+                }, pl);
+                b.warnOtherProviders();
             }
             if (force) {
                 Bukkit.getPluginManager().registerEvents(new org.bukkit.event.Listener() {
@@ -80,6 +80,17 @@ public final class VaultBridge implements InvocationHandler {
             pl.getLogger().info("Vault detectado: Source-Economy registrado como proveedor de economía (prioridad " + (force ? "máxima, force-priority=true" : "normal") + ").");
         } catch (Throwable t) {
             pl.getLogger().log(Level.WARNING, "No se pudo registrar el puente de Vault", t);
+        }
+    }
+
+    private void warnOtherProviders() {
+        for (var registration : Bukkit.getServicesManager().getRegistrations(svc)) {
+            if (registration.getPlugin() == pl) continue;
+            String identity = registration.getPlugin().getName() + ":" + registration.getPriority();
+            if (warnedProviders.add(identity)) {
+                pl.getLogger().warning("Another Vault economy provider is registered: " + registration.getPlugin().getName()
+                        + " (" + registration.getPriority() + "). Source-Economy uses NORMAL priority; set vault.force-priority=true only if it should replace it.");
+            }
         }
     }
 
