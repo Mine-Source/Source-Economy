@@ -57,7 +57,7 @@ public final class Tx {
         for (Runnable r : after) {
             Tasks.sync(() -> {
                 try { r.run(); }
-                catch (Throwable t) { EconomyCore.get().getLogger().log(java.util.logging.Level.WARNING, "After-commit hook failed", t); }
+                catch (Exception | LinkageError t) { EconomyCore.get().getLogger().log(java.util.logging.Level.WARNING, "After-commit hook failed", t); }
             });
         }
     }
