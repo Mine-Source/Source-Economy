@@ -178,7 +178,8 @@ final class ChatAdv {
     }
 
     static void setText(TextDisplay td, String legacyOrMini) {
-        try { td.getClass().getMethod("text", Component.class).invoke(td, parse(legacyOrMini, new Object[0])); }\n        catch (ReflectiveOperationException error) { throw new IllegalStateException("Adventure TextDisplay is unavailable", error); }
+        try { td.getClass().getMethod("text", Component.class).invoke(td, parse(legacyOrMini, new Object[0])); }
+        catch (ReflectiveOperationException error) { throw new IllegalStateException("Adventure TextDisplay is unavailable", error); }
         td.setBillboard(Display.Billboard.CENTER);
     }
 
