@@ -64,7 +64,8 @@ if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
   LP_URL="$(curl -fsSL "https://metadata.luckperms.net/data/downloads" | python3 -c 'import json,sys; print(json.load(sys.stdin)["downloads"]["bukkit"])')"
   curl -fsSL "$LP_URL" -o "$TMP_DIR/plugins/LuckPerms.jar"
   mkdir -p "$TMP_DIR/probe-classes"
-  javac --release 21 -cp "$TMP_DIR/$SERVER_JAR:$PLUGIN_JAR:$TMP_DIR/plugins/Vault.jar:$TMP_DIR/plugins/PlaceholderAPI.jar" \
+  MAVEN_CP="$(find "$HOME/.m2/repository" -type f -name '*.jar' ! -path '*/org/spigotmc/spigot-api/*' -print | paste -sd: -)"
+  javac --release 21 -cp "$MAVEN_CP:$PLUGIN_JAR:$TMP_DIR/plugins/Vault.jar:$TMP_DIR/plugins/PlaceholderAPI.jar" \
     -d "$TMP_DIR/probe-classes" "$GITHUB_WORKSPACE/.github/compat/CompatProbe.java"
   cp "$GITHUB_WORKSPACE/.github/compat/plugin.yml" "$TMP_DIR/probe-classes/plugin.yml"
   jar --create --file "$TMP_DIR/plugins/CompatProbe.jar" -C "$TMP_DIR/probe-classes" .
