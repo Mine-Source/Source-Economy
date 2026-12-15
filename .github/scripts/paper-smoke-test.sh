@@ -66,7 +66,7 @@ for _ in $(seq 1 120); do
     printf 'eco backup\n' >&3
     BACKUP=""
     for _ in $(seq 1 30); do
-      BACKUP="$(grep -Eo 'economy-manual-[0-9]{8}-[0-9]{6}-[0-9]{3}-[a-f0-9]{8}\\.db' server.log | tail -n 1 || true)"
+      BACKUP="$(grep -Eo 'economy-manual-[0-9]{8}-[0-9]{6}-[0-9]{3}-[a-f0-9]{8}\.db' server.log | tail -n 1 || true)"
       [[ -n "$BACKUP" ]] && break
       sleep 1
     done
