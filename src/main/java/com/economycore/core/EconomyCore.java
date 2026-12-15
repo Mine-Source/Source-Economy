@@ -187,7 +187,7 @@ public final class EconomyCore extends JavaPlugin {
         tasks.clear();
         moduleTasks.clear();
         for (Module m : new ArrayList<>(modules.values())) {
-            try { m.disable(); } catch (Throwable t) { getLogger().warning("Module " + m.id() + " disable: " + t); }
+            try { m.disable(); } catch (Exception | LinkageError t) { getLogger().warning("Module " + m.id() + " disable: " + t); }
         }
         getServer().getServicesManager().unregisterAll(this);
         if (db != null) {
