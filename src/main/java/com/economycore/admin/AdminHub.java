@@ -124,7 +124,7 @@ public final class AdminHub {
 
         Msg.send(sender, "restore-started", backup.getName());
         com.economycore.core.Db previousDb = pl.db();
-        previousDb.backup("pre-restore").whenComplete((safety, backupError) -> Tasks.sync(() -> {
+        previousDb.backupPreservingHistory("pre-restore").whenComplete((safety, backupError) -> Tasks.sync(() -> {
             if (backupError != null || safety == null) {
                 Msg.send(sender, "backup-failed");
                 return;
