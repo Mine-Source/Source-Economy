@@ -60,6 +60,7 @@ public final class Mailbox implements Listener {
 
     public record Row(long id, String itemData, int amount, String source, long ts) {}
     private record Journal(String operationId, UUID owner, String itemData, int amount, String source) {}
+    private record ItemJournal(ItemOperation operation, boolean baselineSaved) {}
 
     private static NamespacedKey deliveryKey() {
         return new NamespacedKey(EconomyCore.get(), "mailbox-delivery");
@@ -168,7 +169,7 @@ public final class Mailbox implements Listener {
         File journal;
         try {
             // Journal follows the in-memory tag but precedes the first durable save/removal.
-            journal = writeItemOperationJournal(EconomyCore.get(), operation);
+            journal = writeItemOperationJournal(EconomyCore.get(), operation, false);
         } catch (Exception error) {
             stripItemOperationToken(p, operationId);
             savePlayerData(p, "item operation journal rollback");
@@ -185,6 +186,16 @@ public final class Mailbox implements Listener {
             } else {
                 Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
             }
+            throw new EcoException("database-error");
+        }
+        try {
+            journal = writeItemOperationJournal(EconomyCore.get(), operation, true);
+        } catch (Exception error) {
+            stripItemOperationToken(p, operationId);
+            savePlayerData(p, "item operation journal stage update");
+            LOCKED.remove(owner);
+            EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
+                    "Could not persist item-operation baseline stage; inventory was not debited. owner=" + owner, error);
             throw new EcoException("database-error");
         }
 
@@ -302,7 +313,7 @@ public final class Mailbox implements Listener {
         return new File(journalDirectory(pl), operationId + ".itemop");
     }
 
-    private static File writeItemOperationJournal(EconomyCore pl, ItemOperation operation) throws IOException {
+    private static File writeItemOperationJournal(EconomyCore pl, ItemOperation operation, boolean baselineSaved) throws IOException {
         File dir = journalDirectory(pl);
         Files.createDirectories(dir.toPath());
         File target = itemOperationFile(pl, operation.operationId());
@@ -317,6 +328,7 @@ public final class Mailbox implements Listener {
             out.writeUTF(operation.source());
             out.writeInt(operation.amount());
             out.writeInt(operation.baseline());
+            out.writeBoolean(baselineSaved);
             out.writeInt(bytes.length);
             out.write(bytes);
             out.flush();
@@ -330,7 +342,7 @@ public final class Mailbox implements Listener {
         return target;
     }
 
-    private static ItemOperation readItemOperationJournal(File file) throws IOException {
+    private static ItemJournal readItemOperationJournal(File file) throws IOException {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
             int version = in.readInt();
             if (version != 1) throw new IOException("Unsupported item operation journal version " + version);
@@ -339,6 +351,7 @@ public final class Mailbox implements Listener {
             String source = in.readUTF();
             int amount = in.readInt();
             int baseline = in.readInt();
+            boolean baselineSaved = in.readBoolean();
             int size = in.readInt();
             if (amount <= 0 || baseline < amount || size <= 0 || size > MAX_JOURNAL_BYTES) {
                 throw new IOException("Invalid item operation journal values");
@@ -346,7 +359,7 @@ public final class Mailbox implements Listener {
             byte[] bytes = new byte[size];
             in.readFully(bytes);
             if (in.read() != -1) throw new IOException("Trailing bytes in item operation journal");
-            return new ItemOperation(operationId, owner, new String(bytes, StandardCharsets.UTF_8), amount, baseline, source);
+            return new ItemJournal(new ItemOperation(operationId, owner, new String(bytes, StandardCharsets.UTF_8), amount, baseline, source), baselineSaved);
         }
     }
 
