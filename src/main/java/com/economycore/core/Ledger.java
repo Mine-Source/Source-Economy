@@ -100,7 +100,8 @@ public final class Ledger {
         BigDecimal net = fees.net();
         add(tx, payer, cur, gross.negate());
         if (net.signum() > 0) add(tx, payee, cur, net);
-        if (fees.signum() > 0) add(tx, Acct.TREASURY, cur, fees);
+        BigDecimal totalFees = commission.add(tax);
+        if (totalFees.signum() > 0) add(tx, Acct.TREASURY, cur, totalFees);
         record(tx, type, payer, payee, cur, gross, commission, tax, note);
         return new Settlement(gross, commission, tax, net);
     }
