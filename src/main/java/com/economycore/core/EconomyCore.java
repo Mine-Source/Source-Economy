@@ -105,6 +105,8 @@ public final class EconomyCore extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new GuiListener(), this);
         getServer().getPluginManager().registerEvents(new Prompt(), this);
         getServer().getPluginManager().registerEvents(joinListener, this);
+        getServer().getPluginManager().registerEvents(new Mailbox(), this);
+        Mailbox.recoverJournal(this);
 
         hub = new AdminHub(this);
 
