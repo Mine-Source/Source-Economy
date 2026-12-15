@@ -30,9 +30,18 @@ public final class AdminHub {
     public void registerCommand() {
         Cmds.register(pl, "eco", "economycore.use", false, this::command, (s, a) -> {
             if (a.length == 1) {
-                List<String> o = new ArrayList<>(Arrays.asList("give", "take", "set", "currency", "menu", "menus", "reload", "backup", "open"));
+                List<String> o = new ArrayList<>();
+                if (s.hasPermission("economycore.admin")) o.addAll(Arrays.asList("give", "take", "set", "currency", "menus", "reload", "backup"));
+                if (s instanceof Player) o.addAll(List.of("menu", "open"));
                 return Cmds.filter(o, a[0]);
             }
+            if (a.length == 2 && a[0].equalsIgnoreCase("open") && s instanceof Player) {
+                return Cmds.filter(pl.modules().values().stream().filter(m -> s.hasPermission(m.permission())).map(Module::id).toList(), a[1]);
+            }
+            if (a.length == 2 && a[0].equalsIgnoreCase("menu") && s instanceof Player) {
+                return Cmds.filter(new ArrayList<>(com.economycore.gui.MenuCfg.customIds()), a[1]);
+            }
+            if (!s.hasPermission("economycore.admin")) return List.of();
             boolean bal = a[0].equals("give") || a[0].equals("take") || a[0].equals("set");
             if (a.length == 2 && bal) return Cmds.players(a[1]);
             if (bal && (a.length == 3 || a.length == 4)) {
@@ -47,7 +56,6 @@ public final class AdminHub {
             }
             if (a[0].equals("menus") && a.length == 2) return Cmds.filter(Arrays.asList("list", "reload"), a[1]);
             if (a[0].equals("menu") && a.length == 2) return Cmds.filter(new ArrayList<>(com.economycore.gui.MenuCfg.customIds()), a[1]);
-            if (a.length == 2 && a[0].equals("open")) return Cmds.filter(pl.modules().values().stream().filter(m -> s.hasPermission(m.permission())).map(Module::id).toList(), a[1]);
             return null;
         });
     }
