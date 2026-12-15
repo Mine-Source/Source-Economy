@@ -108,16 +108,20 @@ public final class Mailbox implements Listener {
             return;
         }
 
-        String operationId = UUID.randomUUID().toString();
+        refundEncoded(owner, data, amount, source == null ? "refund" : source, UUID.randomUUID().toString());
+    }
+
+    private static void refundEncoded(UUID owner, String data, int amount, String source, String operationId) {
+        EconomyCore pl = EconomyCore.get();
         File journal = null;
         try {
-            journal = writeJournal(pl, new Journal(operationId, owner, data, amount, source == null ? "refund" : source));
+            journal = writeJournal(pl, new Journal(operationId, owner, data, amount, source));
         } catch (Exception error) {
             pl.getLogger().log(java.util.logging.Level.SEVERE,
                     "Could not write durable mailbox refund journal; SQLite persistence will still be attempted. owner="
                             + owner + " amount=" + amount + " source=" + source, error);
         }
-        persistRefund(pl, owner, data, amount, source == null ? "refund" : source, operationId, journal, 0);
+        persistRefund(pl, owner, data, amount, source, operationId, journal, 0, null);
     }
 
     /** Replays durable refund files after the database has completed its migrations. */
@@ -129,7 +133,7 @@ public final class Mailbox implements Listener {
             try {
                 Journal journal = readJournal(file);
                 persistRefund(pl, journal.owner(), journal.itemData(), journal.amount(), journal.source(),
-                        journal.operationId(), file, 0);
+                        journal.operationId(), file, 0, null);
             } catch (Exception error) {
                 pl.getLogger().log(java.util.logging.Level.SEVERE,
                         "Mailbox refund journal is corrupt and was retained for manual recovery: " + file.getName(), error);
@@ -138,34 +142,33 @@ public final class Mailbox implements Listener {
     }
 
     private static void persistRefund(EconomyCore pl, UUID owner, String data, int amount, String source,
-                                      String operationId, File journal, int attempt) {
+                                      String operationId, File journal, int attempt, Runnable completion) {
         if (!pl.isEnabled()) {
             pl.getLogger().severe("Mailbox refund remains in durable recovery storage because the plugin is stopping. owner="
                     + owner + " amount=" + amount + " source=" + source + " operation=" + operationId);
             return;
         }
-        pl.db().tx(tx -> {
-            add(tx, owner, data, amount, source, operationId);
-            return null;
-        }).whenComplete((r, error) -> {
-            if (error == null) {
-                deleteJournal(pl, journal);
-                return;
-            }
-            if (attempt >= 8) {
-                pl.getLogger().log(java.util.logging.Level.SEVERE,
-                        "Mailbox refund remains in durable recovery storage after database retries. owner=" + owner
-                                + " amount=" + amount + " source=" + source + " operation=" + operationId
-                                + " journal=" + (journal == null ? "UNAVAILABLE" : journal.getAbsolutePath()), error);
-                if (journal != null && pl.isEnabled()) {
-                    Tasks.later(1_200L, () -> persistRefund(pl, owner, data, amount, source, operationId, journal, 0));
-                }
-                return;
-            }
-            long delay = Math.min(5_000L, 250L << attempt);
-            CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS)
-                    .execute(() -> persistRefund(pl, owner, data, amount, source, operationId, journal, attempt + 1));
-        });
+        pl.db().tx(tx -> MailboxStore.addRefund(tx, owner, data, amount, source, operationId))
+                .whenComplete((refunded, error) -> {
+                    if (error == null) {
+                        deleteJournal(pl, journal);
+                        Tasks.sync(() -> cleanupItemOperation(pl, owner, operationId, completion));
+                        return;
+                    }
+                    if (attempt >= 8) {
+                        pl.getLogger().log(java.util.logging.Level.SEVERE,
+                                "Mailbox refund remains in durable recovery storage after database retries. owner=" + owner
+                                        + " amount=" + amount + " source=" + source + " operation=" + operationId
+                                        + " journal=" + (journal == null ? "UNAVAILABLE" : journal.getAbsolutePath()), error);
+                        if (journal != null && pl.isEnabled()) {
+                            Tasks.later(1_200L, () -> persistRefund(pl, owner, data, amount, source, operationId, journal, 0, completion));
+                        }
+                        return;
+                    }
+                    long delay = Math.min(5_000L, 250L << attempt);
+                    CompletableFuture.delayedExecutor(delay, TimeUnit.MILLISECONDS)
+                            .execute(() -> persistRefund(pl, owner, data, amount, source, operationId, journal, attempt + 1, completion));
+                });
     }
 
     private static File journalDirectory(EconomyCore pl) {
