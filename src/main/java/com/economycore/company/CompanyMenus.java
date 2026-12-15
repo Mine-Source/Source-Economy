@@ -309,11 +309,9 @@ public final class CompanyMenus {
                     Integer n = parseInt(s);
                     ItemStack proto = Inv.decodeOr(pr.itemData(), pr.material());
                     if (n == null) { Msg.send(p, "invalid-number"); self.run(); return; }
-                    if (!Inv.take(p, proto, n)) { Msg.send(p, "not-enough-items"); self.run(); return; }
-                    svc.addStock(p, pr.id(), n, adm).whenComplete((r, t) -> Tasks.sync(() -> {
+                    svc.addStock(p, pr.id(), proto, n, adm).whenComplete((r, t) -> Tasks.sync(() -> {
                         if (t != null) {
                             Msg.error(p, t);
-                            Mailbox.refund(p.getUniqueId(), proto, n, "company-return");
                         } else Msg.send(p, "saved");
                         self.run();
                     }));
@@ -332,7 +330,6 @@ public final class CompanyMenus {
                             int st;
                             try { st = Integer.parseInt(a.get("stock").trim()); } catch (NumberFormatException e) { st = -1; }
                             if (pr == null || st < 0) { Msg.send(p, "invalid-number"); self.run(); return; }
-                            if (st > 0 && !Inv.take(p, tmpl, st)) { Msg.send(p, "not-enough-items"); self.run(); return; }
                             act(p, svc.addProduct(p, id, "PRODUCT", Inv.name(tmpl), tmpl, st, pr, null, adm), "saved", self);
                         });
                     }));
