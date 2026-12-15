@@ -78,6 +78,8 @@ jobs:
 
       - name: Smoke test on Spigot 1.21.11
         run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)" spigot
+      - name: Concurrent ledger and mailbox crash-recovery staging
+        run: bash .github/scripts/staging-crash-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
