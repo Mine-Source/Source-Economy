@@ -134,12 +134,6 @@ public final class AuctionService {
         final BigDecimal listingPrice = Money.scale(cur, price);
         final BigDecimal buyNowPrice = buyNow == null ? null : Money.scale(cur, buyNow);
         final String itemType = item.getType().name();
-        String data;
-        try {
-            data = Inv.encode(item);
-        } catch (RuntimeException | LinkageError error) {
-            return CompletableFuture.failedFuture(error);
-        }
         String itemName = Inv.name(item);
         String cat = categoryOf(item.getType());
         BigDecimal feePct = Money.dec(pl.getConfig().getString("auction-house.listing-fee-percent", "1"), BigDecimal.ZERO);
