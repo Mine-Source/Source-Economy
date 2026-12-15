@@ -4,6 +4,7 @@ import com.economycore.core.Acct;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Ledger;
 import com.economycore.core.Money;
+import com.economycore.core.Players;
 import com.economycore.core.Sql;
 import com.economycore.core.Tasks;
 import java.util.concurrent.TimeUnit;
@@ -93,15 +94,35 @@ public final class VaultBridge implements InvocationHandler {
         return c != null && pl.currencies().exists(c) ? c.toLowerCase() : pl.currencies().defId();
     }
 
-    /** Resolves a player without ever hitting Mojang's servers (getOfflinePlayer(String) can block the main thread). */
+    /**
+     * Resolves names without triggering a Mojang lookup on the server thread.
+     * Known offline players are resolved from Source-Economy's own UUID directory.
+     */
     @SuppressWarnings("deprecation")
-    private static OfflinePlayer player(Object o) {
+    private OfflinePlayer player(Object o) {
         if (o instanceof OfflinePlayer op) return op;
-        if (o instanceof String s && !s.isBlank()) {
-            OfflinePlayer online = Bukkit.getPlayerExact(s);
-            return online != null ? online : Bukkit.getOfflinePlayerIfCached(s);
+        if (!(o instanceof String name) || name.isBlank()) return null;
+        OfflinePlayer online = Bukkit.getPlayerExact(name);
+        if (online != null) return online;
+        OfflinePlayer cached = Bukkit.getOfflinePlayerIfCached(name);
+        if (cached != null) return cached;
+        try {
+            UUID uuid;
+            try {
+                uuid = UUID.fromString(name);
+            } catch (IllegalArgumentException notUuid) {
+                Players.Ref ref = pl.db().tx(tx -> Players.find(tx, name)).get(main() ? 750 : 5000, TimeUnit.MILLISECONDS);
+                if (ref == null) return null;
+                uuid = ref.uuid();
+            }
+            return Bukkit.getOfflinePlayer(uuid);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception unavailable) {
+            pl.getLogger().fine("Vault player lookup is unavailable for '" + name + "': " + Db.unwrap(unavailable));
+            return null;
         }
-        return null;
     }
 
     private static double amountOf(Object[] a) {
@@ -145,31 +166,48 @@ public final class VaultBridge implements InvocationHandler {
     }
 
     /**
-     * Runs a transaction and waits (bounded) for its real outcome, so a success is only reported once it is committed.
-     * If the DB queue is too busy and the transaction has not started yet it is cancelled (never applied late);
-     * if it already started it is short, so its real result is awaited.
+     * Returns only a committed result. A queued operation is cancelled on timeout; once the
+     * SQLite writer has started, wait for its actual commit/rollback so Vault never receives
+     * FAILURE for a transaction that may later debit or credit the account.
      */
     @SuppressWarnings("unchecked")
     private <T> Out<T> confirmed(com.economycore.core.SqlFn<T> fn) {
-        java.util.concurrent.atomic.AtomicInteger st = new java.util.concurrent.atomic.AtomicInteger(0); // 0 queued, 1 running, 2 abandoned
-        java.util.concurrent.CompletableFuture<T> f = pl.db().tx(tx -> {
-            if (!st.compareAndSet(0, 1)) throw new com.economycore.core.EcoException("vault-timeout");
+        java.util.concurrent.atomic.AtomicInteger state = new java.util.concurrent.atomic.AtomicInteger(0); // 0 queued, 1 running, 2 abandoned
+        java.util.concurrent.CompletableFuture<T> future = pl.db().tx(tx -> {
+            if (!state.compareAndSet(0, 1)) throw new com.economycore.core.EcoException("vault-timeout");
             return fn.apply(tx);
         });
         try {
-            return new Out<>(f.get(main() ? 1500 : 5000, TimeUnit.MILLISECONDS), null);
-        } catch (java.util.concurrent.TimeoutException e) {
-            if (st.compareAndSet(0, 2)) return new Out<>(null, "Base de datos ocupada, operación cancelada");
-            try {
-                return new Out<>(f.get(10, TimeUnit.SECONDS), null);
-            } catch (java.util.concurrent.TimeoutException e2) {
-                pl.getLogger().severe("Vault: una operación sigue sin confirmarse tras 10 s; revisa el ledger.");
-                return new Out<>(null, "Estado de la operación desconocido");
-            } catch (Throwable t2) {
-                return (Out<T>) failure(t2);
+            return new Out<>(future.get(main() ? 1500 : 5000, TimeUnit.MILLISECONDS), null);
+        } catch (java.util.concurrent.TimeoutException timeout) {
+            if (state.compareAndSet(0, 2)) return new Out<>(null, "Base de datos ocupada, operación cancelada");
+            return awaitOutcome(future);
+        } catch (InterruptedException interrupted) {
+            if (state.compareAndSet(0, 2)) {
+                Thread.currentThread().interrupt();
+                return new Out<>(null, "Operación interrumpida antes de comenzar");
             }
-        } catch (Throwable t) {
-            return (Out<T>) failure(t);
+            return awaitOutcome(future);
+        } catch (Throwable error) {
+            return (Out<T>) failure(error);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> Out<T> awaitOutcome(java.util.concurrent.CompletableFuture<T> future) {
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    return new Out<>(future.get(), null);
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                } catch (Throwable error) {
+                    return (Out<T>) failure(error);
+                }
+            }
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 
