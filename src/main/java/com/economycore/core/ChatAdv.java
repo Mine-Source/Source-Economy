@@ -168,7 +168,8 @@ final class ChatAdv {
         if (noPrefix) tpl = tpl.substring("<noprefix>".length());
         Component body = parse(tpl, args);
         Component full = noPrefix || prefix == null || prefix.isEmpty() ? body : parse(prefix, new Object[0]).append(body);
-        to.sendMessage(full);
+        try { to.getClass().getMethod("sendMessage", Component.class).invoke(to, full); }
+        catch (ReflectiveOperationException error) { throw new IllegalStateException("Adventure messaging is unavailable", error); }
     }
 
     /** Same template pipeline but returning a legacy string (for item names and lore). Clicks and hovers are dropped. */
@@ -177,7 +178,8 @@ final class ChatAdv {
     }
 
     static void setText(TextDisplay td, String legacyOrMini) {
-        td.text(parse(legacyOrMini, new Object[0]));
+        try { td.getClass().getMethod("text", Component.class).invoke(td, parse(legacyOrMini, new Object[0])); }
+        catch (ReflectiveOperationException error) { throw new IllegalStateException("Adventure TextDisplay is unavailable", error); }
         td.setBillboard(Display.Billboard.CENTER);
     }
 

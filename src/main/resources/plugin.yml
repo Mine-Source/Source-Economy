@@ -2,7 +2,7 @@ name: Source-Economy
 version: '${project.version}'
 main: com.economycore.core.EconomyCore
 api-version: '1.21'
-softdepend: [Vault, PlaceholderAPI]
+softdepend: [LuckPerms, Vault, PlaceholderAPI]
 authors: [Source-Economy]
 description: Advanced economy suite - shops, auctions, bazaar, markets, traders, trading, banks, stock exchange, companies, treasury and analytics.
 folia-supported: false
@@ -10,7 +10,7 @@ folia-supported: false
 commands:
   eco:
     description: Economy center (hub and administration)
-    usage: /eco [give|take|set|reload|backup] ...
+    usage: /eco [give|take|set|reload|backup|restore] ...
     aliases: [economy, ecocore]
   balance:
     description: Show balances

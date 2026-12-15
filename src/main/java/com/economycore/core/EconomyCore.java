@@ -168,6 +168,7 @@ public final class EconomyCore extends JavaPlugin {
             }
         }
         hub.registerCommand();
+        Cmds.logConflicts(this);
 
         getServer().getServicesManager().register(EconomyAPI.class, new EconomyApiImpl(this), this, ServicePriority.Normal);
         com.economycore.api.VaultBridge.tryRegister(this);

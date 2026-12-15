@@ -1,0 +1,5 @@
+name: SourceEconomyCompatProbe
+version: 1.0.0
+main: com.economycore.compat.CompatProbe
+api-version: '1.21'
+softdepend: [Source-Economy, Vault, PlaceholderAPI, LuckPerms]

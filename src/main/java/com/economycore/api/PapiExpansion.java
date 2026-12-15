@@ -27,7 +27,7 @@ public final class PapiExpansion extends PlaceholderExpansion {
     @Override public @NotNull String getIdentifier() { return "economycore"; }
     @Override public @NotNull String getAuthor() { return "Source-Economy"; }
     @Override public @NotNull String getVersion() { return pl.getDescription().getVersion(); }
-    @Override public boolean persist() { return true; }
+    @Override public boolean persist() { return false; }
     @Override public boolean canRegister() { return true; }
 
     private String fmt(String cur, BigDecimal v, String mode) {
@@ -89,7 +89,7 @@ public final class PapiExpansion extends PlaceholderExpansion {
                 if (p.length < 3) return null;
                 PlaceholderData.Stock s = data.stocks.get(p[1].toUpperCase());
                 if (s == null) return "-";
-                String c = def;
+                String c = s.currency();
                 return switch (p[2]) {
                     case "price" -> fmt(c, s.price(), p.length > 3 ? p[3] : "");
                     case "prev" -> fmt(c, s.prev() == null ? s.price() : s.prev(), p.length > 3 ? p[3] : "");

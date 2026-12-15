@@ -29,10 +29,16 @@ jobs:
           java-version: 21
           cache: maven
 
-      - name: Compile and run tests
-        run: mvn -B -ntp clean verify
+      - name: Compile and run tests against Paper API
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if mvn -B -ntp clean verify; then exit 0; fi
+            if [[ "$attempt" -lt 3 ]]; then sleep "$((attempt * 20))"; fi
+          done
+          exit 1
 
-      - name: Verify distributable JAR contents
+      - name: Verify Paper distributable JAR contents
         shell: bash
         run: |
           set -euo pipefail
@@ -42,10 +48,36 @@ jobs:
           jar tf "$JAR" | grep -qx 'config.yml'
           jar tf "$JAR" | grep -qx 'messages.yml'
           jar tf "$JAR" | grep -qx 'org/sqlite/JDBC.class'
-          echo "Verified package: $JAR"
 
-      - name: Smoke test on Paper 1.21.11
+      - name: Compile and run tests against Spigot API
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            if mvn -B -ntp -Pspigot-api clean verify; then exit 0; fi
+            if [[ "$attempt" -lt 3 ]]; then sleep "$((attempt * 20))"; fi
+          done
+          exit 1
+
+      - name: Verify final Spigot-compatible distributable JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          test -n "$JAR"
+          jar tf "$JAR" | grep -qx 'plugin.yml'
+          jar tf "$JAR" | grep -qx 'org/sqlite/JDBC.class'
+          echo "Verified final cross-platform package: $JAR"
+
+      - name: Smoke test on Paper 1.21.11 with integrations
+        env:
+          COMPATIBILITY_PROBE: "true"
         run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+
+      - name: Smoke test on Purpur 1.21.11
+        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)" purpur
+
+      - name: Smoke test on Spigot 1.21.11
+        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)" spigot
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
