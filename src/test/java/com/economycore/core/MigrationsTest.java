@@ -18,7 +18,7 @@ final class MigrationsTest {
             try (Statement statement = connection.createStatement();
                  ResultSet result = statement.executeQuery("SELECT value FROM meta WHERE key='schema_version'")) {
                 assertTrue(result.next());
-                assertEquals("5", result.getString(1));
+                assertEquals("6", result.getString(1));
             }
 
             try (Statement statement = connection.createStatement();
@@ -34,6 +34,11 @@ final class MigrationsTest {
 
             try (Statement statement = connection.createStatement();
                  ResultSet result = statement.executeQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='mailbox_receipts'")) {
+                assertTrue(result.next());
+                assertEquals(1, result.getInt(1));
+            }
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='item_operations'")) {
                 assertTrue(result.next());
                 assertEquals(1, result.getInt(1));
             }
