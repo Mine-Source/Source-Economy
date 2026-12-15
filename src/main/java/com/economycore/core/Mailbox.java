@@ -32,6 +32,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
@@ -1063,6 +1064,14 @@ public final class Mailbox implements Listener {
     public void onPickup(EntityPickupItemEvent event) {
         Entity entity = event.getEntity();
         if (entity instanceof Player p && locked(p)) event.setCancelled(true);
+    }
+
+    /** Preserve inventory custody if a player dies while a durable item operation is unresolved. */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onDeath(PlayerDeathEvent event) {
+        if (!locked(event.getEntity())) return;
+        event.setKeepInventory(true);
+        event.getDrops().clear();
     }
 
     @EventHandler
