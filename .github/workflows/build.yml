@@ -58,6 +58,20 @@ jobs:
           done
           exit 1
 
+      - name: Verify reproducible Spigot-compatible JAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          FIRST_JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          test -n "$FIRST_JAR"
+          cp "$FIRST_JAR" "$RUNNER_TEMP/Source-Economy-first.jar"
+          mvn -B -ntp -Pspigot-api clean package -DskipTests
+          SECOND_JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          test -n "$SECOND_JAR"
+          cmp --silent "$RUNNER_TEMP/Source-Economy-first.jar" "$SECOND_JAR"
+          sha256sum "$SECOND_JAR"
+          echo "Reproducible JAR verification passed."
+
       - name: Verify final Spigot-compatible distributable JAR
         shell: bash
         run: |
@@ -81,10 +95,30 @@ jobs:
       - name: Concurrent ledger and mailbox crash-recovery staging
         run: bash .github/scripts/staging-crash-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
 
+      - name: Validate semantic release tag
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(grep -o '<revision>[^<]*</revision>' pom.xml | head -n 1 | sed 's/<[^>]*>//g')"
+          test -n "$VERSION"
+          test "$GITHUB_REF_NAME" = "v$VERSION"
+
+      - name: Generate release SHA-256 checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          test -n "$JAR"
+          (cd target && sha256sum "$(basename "$JAR")" > "$(basename "$JAR").sha256")
+          cat "$JAR.sha256"
+
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: Source-Economy
-          path: target/Source-Economy-*.jar
+          path: |
+            target/Source-Economy-*.jar
+            target/Source-Economy-*.jar.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -108,7 +142,10 @@ jobs:
           JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
           test -n "$JAR"
           test -s "$JAR"
-          echo "Verified downloaded release artifact: $JAR"
+          CHECKSUM="$JAR.sha256"
+          test -s "$CHECKSUM"
+          (cd dist && sha256sum -c "$(basename "$CHECKSUM")")
+          echo "Verified downloaded release artifact and SHA-256: $JAR"
 
   release:
     name: Publish tagged release
@@ -127,5 +164,7 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: Source-Economy ${{ github.ref_name }}
-          files: dist/Source-Economy-*.jar
+          files: |
+            dist/Source-Economy-*.jar
+            dist/Source-Economy-*.jar.sha256
           generate_release_notes: true

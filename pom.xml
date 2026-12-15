@@ -9,12 +9,13 @@
   <version>${revision}</version>
   <packaging>jar</packaging>
   <name>Source-Economy</name>
-  <description>Advanced economy suite for Paper/Spigot 1.21+</description>
+  <description>Advanced economy suite for Paper, Spigot and Purpur 1.21.11</description>
 
   <properties>
     <revision>1.0.0</revision>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.build.outputTimestamp>2026-12-15T00:00:00Z</project.build.outputTimestamp>
   </properties>
 
   <repositories>
@@ -157,6 +158,9 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-jar-plugin</artifactId>
         <version>3.5.1</version>
+        <configuration>
+          <outputTimestamp>${project.build.outputTimestamp}</outputTimestamp>
+        </configuration>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -170,6 +174,7 @@
             </goals>
             <configuration>
               <createDependencyReducedPom>false</createDependencyReducedPom>
+              <outputTimestamp>${project.build.outputTimestamp}</outputTimestamp>
               <artifactSet>
                 <includes>
                   <include>org.xerial:sqlite-jdbc</include>
