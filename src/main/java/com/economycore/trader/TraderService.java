@@ -5,6 +5,7 @@ import com.economycore.core.Audit;
 import com.economycore.core.EcoException;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Inv;
+import com.economycore.core.ItemOperation;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
@@ -162,23 +163,27 @@ public final class TraderService {
                 }
                 ItemStack t1 = has(o.costItem(), o.costItemAmt()) ? Inv.decode(o.costItem()) : null;
                 ItemStack t2 = has(o.costItem2(), o.costItem2Amt()) ? Inv.decode(o.costItem2()) : null;
-                if (t1 != null && t2 != null && t1.isSimilar(t2)) {
-                    if (Inv.count(p, t1) < o.costItemAmt() + o.costItem2Amt()) { gate.completeExceptionally(new EcoException("not-enough-items")); return; }
-                } else {
-                    if (t1 != null && Inv.count(p, t1) < o.costItemAmt()) { gate.completeExceptionally(new EcoException("not-enough-items")); return; }
-                    if (t2 != null && Inv.count(p, t2) < o.costItem2Amt()) { gate.completeExceptionally(new EcoException("not-enough-items")); return; }
-                }
-                boolean took1 = t1 != null && Inv.take(p, t1, o.costItemAmt());
-                if (t1 != null && !took1) { gate.completeExceptionally(new EcoException("not-enough-items")); return; }
-                if (t2 != null && !Inv.take(p, t2, o.costItem2Amt())) {
-                    if (took1) Inv.give(p, t1, o.costItemAmt());
-                    gate.completeExceptionally(new EcoException("not-enough-items"));
+                if (has(o.costItem(), o.costItemAmt()) && t1 == null
+                        || has(o.costItem2(), o.costItem2Amt()) && t2 == null) {
+                    gate.completeExceptionally(new EcoException("invalid-amount"));
                     return;
                 }
-                run(id, name, o).whenComplete((r, t) -> {
+                List<ItemOperation> operations = new ArrayList<>();
+                try {
+                    if (t1 != null && t2 != null && t1.isSimilar(t2)) {
+                        operations.add(Mailbox.prepareRemoval(p, t1, o.costItemAmt() + o.costItem2Amt(), "trader-cost"));
+                    } else {
+                        if (t1 != null) operations.add(Mailbox.prepareRemoval(p, t1, o.costItemAmt(), "trader-cost"));
+                        if (t2 != null) operations.add(Mailbox.prepareRemoval(p, t2, o.costItem2Amt(), "trader-cost"));
+                    }
+                } catch (RuntimeException | LinkageError reservationError) {
+                    for (ItemOperation operation : operations) Mailbox.refundItemOperation(operation);
+                    gate.completeExceptionally(reservationError);
+                    return;
+                }
+                run(id, name, o, operations).whenComplete((r, t) -> {
                     if (t != null) {
-                        if (t1 != null) Mailbox.refund(id, t1, o.costItemAmt(), "trader-refund");
-                        if (t2 != null) Mailbox.refund(id, t2, o.costItem2Amt(), "trader-refund");
+                        for (ItemOperation operation : operations) Mailbox.refundItemOperation(operation);
                         gate.completeExceptionally(Db_unwrap(t));
                     } else gate.complete(null);
                 });
@@ -189,7 +194,7 @@ public final class TraderService {
 
     private static Throwable Db_unwrap(Throwable t) { return com.economycore.core.Db.unwrap(t); }
 
-    private CompletableFuture<Void> run(UUID id, String playerName, Offer pre) {
+    private CompletableFuture<Void> run(UUID id, String playerName, Offer pre, List<ItemOperation> operations) {
         return pl.db().tx(tx -> {
             Offer o = Sql.one(tx, "SELECT * FROM trader_offers WHERE id=?", TraderService::offer, pre.id());
             if (o == null || !o.enabled()) throw new EcoException("trade-gone");
@@ -217,6 +222,7 @@ public final class TraderService {
                     }
                 });
             }
+            for (ItemOperation operation : operations) Mailbox.commitItemOperation(tx, operation);
             Audit.log(tx, playerName, "trader.trade", o.trader(), "offer " + o.id());
             return null;
         });
