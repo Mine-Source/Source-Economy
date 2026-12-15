@@ -51,6 +51,7 @@ import org.bukkit.persistence.PersistentDataType;
 public final class Mailbox implements Listener {
     private static final Set<UUID> BUSY = ConcurrentHashMap.newKeySet();
     private static final Set<UUID> LOCKED = ConcurrentHashMap.newKeySet();
+    private static final Set<UUID> QUARANTINED = ConcurrentHashMap.newKeySet();
     private static final int MAX_ROWS_PER_PASS = 200;
     private static final int MAX_JOURNAL_BYTES = 8 * 1024 * 1024;
 
@@ -234,6 +235,10 @@ public final class Mailbox implements Listener {
         if (p == null || !p.isOnline()) return;
         UUID id = p.getUniqueId();
         if (!BUSY.add(id)) return;
+        if (QUARANTINED.contains(id)) {
+            loadPending(p, 0, 0);
+            return;
+        }
         Map<String, Integer> tokens = countTokens(p);
         LOCKED.add(id);
         reconcile(p, tokens, 0);
@@ -288,12 +293,14 @@ public final class Mailbox implements Listener {
                 stripTokens(p, safeToStrip);
             }
             if (!unresolved.isEmpty()) {
+                QUARANTINED.add(owner);
                 LOCKED.remove(owner);
                 pl.getLogger().severe("Mailbox claim quarantined for manual reconciliation; no items were reissued and the player's inventory was unlocked. owner="
                         + owner + " unresolvedClaims=" + unresolved);
                 loadPending(p, 0, 0);
                 return;
             }
+            QUARANTINED.remove(owner);
             LOCKED.remove(owner);
             loadPending(p, 0, 0);
         }));
@@ -578,6 +585,14 @@ public final class Mailbox implements Listener {
         LOCKED.remove(owner);
         if (given > 0 && p.isOnline()) Msg.send(p, "mailbox-delivered", given);
         if (more && p.isOnline()) Tasks.later(1L, () -> deliver(p));
+    }
+
+    /** Clears a quarantined recovery state after an administrator has reconciled the claim. */
+    public static void retryRecovery(UUID owner) {
+        if (owner == null) return;
+        QUARANTINED.remove(owner);
+        Player p = Bukkit.getPlayer(owner);
+        if (p != null) deliver(p);
     }
 
     private static boolean locked(Player p) {
