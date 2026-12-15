@@ -56,6 +56,25 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  spigot-compatibility:
+    name: Compile and test against Spigot API
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Compile and run tests against Spigot API
+        run: mvn -B -ntp -Pspigot-api clean verify
+
   verify-release-artifact:
     name: Verify release artifact download
     if: github.event_name == 'pull_request'
