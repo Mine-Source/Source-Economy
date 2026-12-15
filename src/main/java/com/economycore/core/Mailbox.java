@@ -164,15 +164,10 @@ public final class Mailbox implements Listener {
             throw new EcoException("invalid-amount");
         }
 
-        if (!savePlayerData(p, "item operation baseline")) {
-            stripItemOperationToken(p, operationId);
-            LOCKED.remove(owner);
-            throw new EcoException("database-error");
-        }
-
         ItemOperation operation = new ItemOperation(operationId, owner, data, amount, baseline, source);
         File journal;
         try {
+            // Journal follows the in-memory tag but precedes the first durable save/removal.
             journal = writeItemOperationJournal(EconomyCore.get(), operation);
         } catch (Exception error) {
             stripItemOperationToken(p, operationId);
@@ -182,22 +177,34 @@ public final class Mailbox implements Listener {
                     "Could not write item-operation journal; inventory was not debited. owner=" + owner, error);
             throw new EcoException("database-error");
         }
+        if (!savePlayerData(p, "item operation baseline")) {
+            stripItemOperationToken(p, operationId);
+            if (savePlayerData(p, "item operation baseline rollback")) {
+                deleteJournal(EconomyCore.get(), journal);
+                LOCKED.remove(owner);
+            } else {
+                Tasks.later(20L, () -> recoverItemOperations(p, () -> {}, 0));
+            }
+            throw new EcoException("database-error");
+        }
 
         int removed = removeItemOperationAmount(p, operationId, amount);
         if (removed == amount && savePlayerData(p, "item operation removal")) return operation;
 
+        boolean restored = true;
         if (removed > 0) {
             try {
                 ItemStack restore = withItemOperationToken(Inv.decode(data), operationId);
                 Inv.give(p, restore, removed);
             } catch (RuntimeException | LinkageError restoreError) {
+                restored = false;
                 EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
                         "Could not restore an interrupted item reservation; durable journal retained. owner=" + owner
                                 + " operation=" + operationId, restoreError);
             }
         }
         stripItemOperationToken(p, operationId);
-        if (savePlayerData(p, "item operation rollback")) {
+        if (restored && savePlayerData(p, "item operation rollback")) {
             deleteJournal(EconomyCore.get(), journal);
             LOCKED.remove(owner);
         } else {
