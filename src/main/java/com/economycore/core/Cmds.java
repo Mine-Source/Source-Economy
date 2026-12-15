@@ -11,6 +11,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.Plugin;
 
 /** Lambda-based command registration. */
 public final class Cmds {
@@ -36,6 +37,44 @@ public final class Cmds {
 
     public static void register(EconomyCore pl, String name, String permission, boolean playerOnly, BiConsumer<CommandSender, String[]> fn) {
         register(pl, name, permission, playerOnly, fn, null);
+    }
+
+    /**
+     * Reports command roots and aliases shared with other installed plugins.
+     * Bukkit keeps namespaced fallbacks, so collisions are warnings rather than silent overrides.
+     */
+    public static void logConflicts(EconomyCore pl) {
+        java.util.Set<String> own = new java.util.TreeSet<>();
+        for (var entry : pl.getDescription().getCommands().entrySet()) {
+            own.add(entry.getKey().toLowerCase(java.util.Locale.ROOT));
+            Object aliases = entry.getValue().get("aliases");
+            if (aliases instanceof Iterable<?> values) {
+                for (Object alias : values) if (alias != null) own.add(alias.toString().toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        for (Plugin other : pl.getServer().getPluginManager().getPlugins()) {
+            if (other == pl || !other.isEnabled()) continue;
+            var commands = other.getDescription().getCommands();
+            if (commands == null || commands.isEmpty()) continue;
+            java.util.Set<String> collisions = new java.util.TreeSet<>();
+            for (var entry : commands.entrySet()) {
+                String name = entry.getKey().toLowerCase(java.util.Locale.ROOT);
+                if (own.contains(name)) collisions.add(name);
+                Object aliases = entry.getValue().get("aliases");
+                if (aliases instanceof Iterable<?> values) {
+                    for (Object alias : values) {
+                        if (alias == null) continue;
+                        String value = alias.toString().toLowerCase(java.util.Locale.ROOT);
+                        if (own.contains(value)) collisions.add(value);
+                    }
+                }
+            }
+            if (!collisions.isEmpty()) {
+                pl.getLogger().warning("Command aliases shared with " + other.getName() + ": "
+                        + collisions.stream().map(name -> "/" + name).collect(java.util.stream.Collectors.joining(", "))
+                        + ". Use /" + pl.getName().toLowerCase(java.util.Locale.ROOT) + ":<command> when a conflict occurs.");
+            }
+        }
     }
 
     public static void disabled(EconomyCore pl, String name) {
