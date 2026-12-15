@@ -150,7 +150,6 @@ public final class PShopMenus {
             BigDecimal price = Money.parse(a.get("price"));
             Integer qty = pint(a.get("qty"));
             if (price == null || price.signum() <= 0 || qty == null) { Msg.send(p, "invalid-number"); back.run(); return; }
-            if (!Inv.take(p, tmpl, qty)) { Msg.send(p, "not-enough-items"); back.run(); return; }
             svc.addStock(p, shopId, tmpl, qty, price).whenComplete((r, t) -> Tasks.sync(() -> { if (t != null) Msg.error(p, t); else Msg.send(p, "saved"); back.run(); }));
         });
     }
@@ -175,7 +174,6 @@ public final class PShopMenus {
                         Integer q = pint(t);
                         ItemStack tmpl = Inv.decodeOr(i.itemData(), i.material());
                         if (q == null) { Msg.send(p, "invalid-number"); reload.run(); return; }
-                        if (!Inv.take(p, tmpl, q)) { Msg.send(p, "not-enough-items"); reload.run(); return; }
                         svc.addStock(p, s.id(), tmpl, q, i.price()).whenComplete((r, x) -> Tasks.sync(() -> { if (x != null) Msg.error(p, x); reload.run(); }));
                     }, reload));
             e.action(Material.DROPPER, "&6Retirar stock", List.of("&7Va a tu buzón"), c -> Prompt.ask(p, "Cantidad a retirar", t -> {
