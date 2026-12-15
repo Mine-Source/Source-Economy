@@ -670,7 +670,7 @@ public final class Mailbox implements Listener {
             }
             if (!unresolved.isEmpty()) {
                 QUARANTINED.add(owner);
-                LOCKED.remove(owner);
+                unlockIfNoActiveOperations(owner);
                 pl.getLogger().severe("Mailbox claim quarantined for manual reconciliation; no items were reissued and the player's inventory was unlocked. owner="
                         + owner + " unresolvedClaims=" + unresolved);
                 loadPending(p, 0, 0);
@@ -754,7 +754,7 @@ public final class Mailbox implements Listener {
         } catch (RuntimeException | LinkageError tagError) {
             stripTokens(p, Set.of(token));
             savePlayerData(p, "mailbox tag preparation rollback");
-            LOCKED.remove(owner);
+            unlockIfNoActiveOperations(owner);
             EconomyCore.get().getLogger().log(java.util.logging.Level.SEVERE,
                     "Could not prepare mailbox inventory receipt; pending row retained. owner=" + owner + " row=" + row.id(), tagError);
             finish(p, given, false);
@@ -762,7 +762,7 @@ public final class Mailbox implements Listener {
         }
         if (baseline > 0 && !savePlayerData(p, "mailbox claim baseline")) {
             stripTokens(p, Set.of(token));
-            LOCKED.remove(owner);
+            unlockIfNoActiveOperations(owner);
             finish(p, given, false);
             return;
         }
