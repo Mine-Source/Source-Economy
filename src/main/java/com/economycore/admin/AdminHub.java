@@ -47,7 +47,7 @@ public final class AdminHub {
             }
             if (a[0].equals("menus") && a.length == 2) return Cmds.filter(Arrays.asList("list", "reload"), a[1]);
             if (a[0].equals("menu") && a.length == 2) return Cmds.filter(new ArrayList<>(com.economycore.gui.MenuCfg.customIds()), a[1]);
-            if (a.length == 2 && a[0].equals("open")) return Cmds.filter(new ArrayList<>(pl.modules().keySet()), a[1]);
+            if (a.length == 2 && a[0].equals("open")) return Cmds.filter(pl.modules().values().stream().filter(m -> s.hasPermission(m.permission())).map(Module::id).toList(), a[1]);
             return null;
         });
     }
@@ -66,6 +66,7 @@ public final class AdminHub {
         if (sub.equals("open") && a.length > 1 && s instanceof Player p) {
             Module m = pl.module(a[1].toLowerCase());
             if (m == null) { Msg.send(s, "module-disabled"); return; }
+            if (!p.hasPermission(m.permission())) { Msg.send(p, "no-permission"); return; }
             m.open(p, () -> open(p));
             return;
         }
