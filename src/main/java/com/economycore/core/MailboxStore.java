@@ -12,7 +12,7 @@ import java.util.UUID;
 final class MailboxStore {
     private MailboxStore() {}
 
-    record Claim(long id, String token, int claimAmount, int amount) {}
+    record Claim(long id, String token, int claimAmount, int baseline, int amount) {}
     private record Receipt(String owner, String payloadHash, int amount, String source) {}
 
     static void add(Tx tx, UUID owner, String itemData, int amount, String source, String operationId) throws SQLException {
@@ -44,9 +44,9 @@ final class MailboxStore {
     }
 
     static List<Claim> claims(Tx tx, UUID owner) throws SQLException {
-        return Sql.list(tx, "SELECT id,claim_token,claim_amount,amount FROM pending_items "
+        return Sql.list(tx, "SELECT id,claim_token,claim_amount,claim_baseline,amount FROM pending_items "
                         + "WHERE owner=? AND claim_token IS NOT NULL ORDER BY id",
-                rs -> new Claim(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getInt(4)), owner);
+                rs -> new Claim(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getInt(4), rs.getInt(5)), owner);
     }
 
     static List<Mailbox.Row> claimable(Tx tx, UUID owner, int limit) throws SQLException {
@@ -55,17 +55,17 @@ final class MailboxStore {
                 rs -> new Mailbox.Row(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getLong(5)), owner, limit);
     }
 
-    static boolean claim(Tx tx, long rowId, UUID owner, String token, int amount) throws SQLException {
-        if (amount <= 0 || token == null || token.isBlank()) return false;
-        return Sql.exec(tx, "UPDATE pending_items SET claim_token=?,claim_amount=?,claimed_at=? "
+    static boolean claim(Tx tx, long rowId, UUID owner, String token, int amount, int baseline) throws SQLException {
+        if (amount <= 0 || baseline < 0 || token == null || token.isBlank()) return false;
+        return Sql.exec(tx, "UPDATE pending_items SET claim_token=?,claim_amount=?,claim_baseline=?,claimed_at=? "
                         + "WHERE id=? AND owner=? AND claim_token IS NULL AND amount>=?",
-                token, amount, System.currentTimeMillis(), rowId, owner, amount) == 1;
+                token, amount, baseline, System.currentTimeMillis(), rowId, owner, amount) == 1;
     }
 
     /** Acknowledge only the amount actually persisted in the player's playerdata file. */
     static boolean acknowledge(Tx tx, long rowId, UUID owner, String token, int delivered) throws SQLException {
         if (delivered <= 0) return release(tx, rowId, owner, token);
-        int n = Sql.exec(tx, "UPDATE pending_items SET amount=amount-?,claim_token=NULL,claim_amount=0,claimed_at=0 "
+        int n = Sql.exec(tx, "UPDATE pending_items SET amount=amount-?,claim_token=NULL,claim_amount=0,claim_baseline=0,claimed_at=0 "
                         + "WHERE id=? AND owner=? AND claim_token=? AND claim_amount>=? AND amount>=?",
                 delivered, rowId, owner, token, delivered, delivered);
         if (n == 0) return false;
@@ -74,7 +74,7 @@ final class MailboxStore {
     }
 
     static boolean release(Tx tx, long rowId, UUID owner, String token) throws SQLException {
-        return Sql.exec(tx, "UPDATE pending_items SET claim_token=NULL,claim_amount=0,claimed_at=0 "
+        return Sql.exec(tx, "UPDATE pending_items SET claim_token=NULL,claim_amount=0,claim_baseline=0,claimed_at=0 "
                         + "WHERE id=? AND owner=? AND claim_token=?",
                 rowId, owner, token) == 1;
     }
