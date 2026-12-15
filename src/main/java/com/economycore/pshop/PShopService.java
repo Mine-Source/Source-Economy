@@ -5,6 +5,7 @@ import com.economycore.core.Audit;
 import com.economycore.core.EcoException;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Inv;
+import com.economycore.core.ItemOperation;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
@@ -116,25 +117,33 @@ public final class PShopService {
         });
     }
 
-    /** Items must already be removed from the player's inventory; returned through the mailbox on failure. */
+    /** Reserves the owner's items with a durable journal before adding stock to the shop. */
     public CompletableFuture<Void> addStock(Player p, long shopId, ItemStack tmpl, int qty, BigDecimal price) {
         UUID id = p.getUniqueId();
         if (qty <= 0 || qty > 100_000 || price == null || price.signum() <= 0) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
-        String data = Inv.encode(tmpl);
+        final ItemOperation operation;
+        try {
+            operation = Mailbox.prepareRemoval(p, tmpl, qty, "pshop-stock");
+        } catch (RuntimeException | LinkageError error) {
+            return CompletableFuture.failedFuture(error);
+        }
+        ItemStack normalized = Inv.decode(operation.itemData());
         CompletableFuture<Void> f = pl.db().tx(tx -> {
             Shop s = load(tx, shopId);
             if (!canManage(tx, s, id)) throw new EcoException("no-permission");
-            Long existing = Sql.one(tx, "SELECT id FROM pshop_items WHERE shop_id=? AND item_data=? AND price=?", rs -> rs.getLong(1), shopId, data, Money.scale(s.currency(), price));
+            Long existing = Sql.one(tx, "SELECT id FROM pshop_items WHERE shop_id=? AND item_data=? AND price=?", rs -> rs.getLong(1), shopId, operation.itemData(), Money.scale(s.currency(), price));
             if (existing != null) Sql.exec(tx, "UPDATE pshop_items SET stock=stock+? WHERE id=?", qty, existing);
             else {
                 if (Sql.count(tx, "SELECT COUNT(*) FROM pshop_items WHERE shop_id=?", shopId) >= pl.getConfig().getInt("playershops.max-items", 45)) throw new EcoException("pshop-full");
-                Sql.exec(tx, "INSERT INTO pshop_items(shop_id,item_data,material,item_name,price,stock) VALUES(?,?,?,?,?,?)", shopId, data, tmpl.getType().name(), Inv.name(tmpl), Money.scale(s.currency(), price), qty);
+                Sql.exec(tx, "INSERT INTO pshop_items(shop_id,item_data,material,item_name,price,stock) VALUES(?,?,?,?,?,?)",
+                        shopId, operation.itemData(), normalized.getType().name(), Inv.name(normalized), Money.scale(s.currency(), price), qty);
             }
+            Mailbox.commitItemOperation(tx, operation);
             return null;
         });
-        f.whenComplete((r, t) -> { if (t != null) Mailbox.refund(id, tmpl, qty, "pshop-return"); });
+        f.whenComplete((r, t) -> { if (t != null) Mailbox.refundItemOperation(operation); });
         return f;
     }
 
