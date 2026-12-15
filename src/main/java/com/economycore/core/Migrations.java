@@ -114,6 +114,15 @@ final class Migrations {
             "CREATE TABLE IF NOT EXISTS showcases(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, world TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL, yaw REAL DEFAULT 0, "
                     + "source TEXT NOT NULL DEFAULT 'AUCTION', market TEXT, product_ids TEXT, category TEXT, auction_type TEXT DEFAULT 'ALL', rotate_sec INTEGER DEFAULT 60, label INTEGER DEFAULT 1, enabled INTEGER DEFAULT 1, created INTEGER, creator TEXT)",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_showcase_pos ON showcases(world, x, y, z)"
+        },
+        {
+            "ALTER TABLE pending_items ADD COLUMN delivery_key TEXT",
+            "ALTER TABLE pending_items ADD COLUMN claim_token TEXT",
+            "ALTER TABLE pending_items ADD COLUMN claim_amount INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE pending_items ADD COLUMN claimed_at INTEGER NOT NULL DEFAULT 0",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_delivery_key ON pending_items(delivery_key) WHERE delivery_key IS NOT NULL",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_claim_token ON pending_items(claim_token) WHERE claim_token IS NOT NULL",
+            "CREATE TABLE IF NOT EXISTS mailbox_receipts(operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, amount INTEGER NOT NULL, source TEXT NOT NULL, created INTEGER NOT NULL)"
         }
     };
 
