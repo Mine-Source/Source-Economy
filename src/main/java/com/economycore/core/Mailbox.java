@@ -281,10 +281,9 @@ public final class Mailbox implements Listener {
             Set<String> safeToStrip = new HashSet<>(tokens.keySet());
             safeToStrip.removeAll(unresolved);
             if (!safeToStrip.isEmpty()) {
+                // SQLite has already reconciled these markers. If the playerdata file still contains one
+                // after a crash, the next join will strip it again without reissuing the item.
                 stripTokens(p, safeToStrip);
-                // If this save fails, SQLite has already acknowledged the durable marker. A stale marker
-                // is harmless and will be stripped on the next join.
-                savePlayerData(p, "reconciled mailbox markers");
             }
             if (!unresolved.isEmpty()) {
                 LOCKED.add(owner);
@@ -374,9 +373,8 @@ public final class Mailbox implements Listener {
             finish(p, given, false);
             return;
         }
-        if (!savePlayerData(p, "mailbox claim baseline")) {
+        if (baseline > 0 && !savePlayerData(p, "mailbox claim baseline")) {
             stripTokens(p, Set.of(token));
-            savePlayerData(p, "mailbox claim baseline rollback");
             LOCKED.remove(owner);
             finish(p, given, false);
             return;
@@ -440,7 +438,6 @@ public final class Mailbox implements Listener {
                         return;
                     }
                     stripTokens(p, Set.of(token));
-                    savePlayerData(p, "mailbox empty-claim cleanup");
                     LOCKED.remove(owner);
                     finish(p, given, false);
                     Msg.send(p, "mailbox-full");
@@ -480,14 +477,13 @@ public final class Mailbox implements Listener {
                     }
 
                     stripTokens(p, Set.of(token));
-                    savePlayerData(p, "mailbox delivery receipt cleanup");
                     LOCKED.remove(owner);
                     int total = given + delivered;
                     if (delivered < row.amount()) {
                         finish(p, total, false);
                         Msg.send(p, "mailbox-full");
                     } else {
-                        step(p, rows, index + 1, total);
+                        Tasks.later(1L, () -> step(p, rows, index + 1, total));
                     }
                 }));
     }
