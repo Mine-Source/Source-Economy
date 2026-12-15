@@ -124,6 +124,10 @@ final class Migrations {
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_delivery_key ON pending_items(delivery_key) WHERE delivery_key IS NOT NULL",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_claim_token ON pending_items(claim_token) WHERE claim_token IS NOT NULL",
             "CREATE TABLE IF NOT EXISTS mailbox_receipts(operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, amount INTEGER NOT NULL, source TEXT NOT NULL, created INTEGER NOT NULL)"
+        },
+        {
+            "CREATE TABLE IF NOT EXISTS item_operations(operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, amount INTEGER NOT NULL, baseline INTEGER NOT NULL, source TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL)",
+            "CREATE INDEX IF NOT EXISTS idx_item_operations_owner_state ON item_operations(owner,state)"
         }
     };
 
