@@ -20,7 +20,7 @@ public final class Cmds {
     public static void register(EconomyCore pl, String name, String permission, boolean playerOnly,
                                 BiConsumer<CommandSender, String[]> fn, BiFunction<CommandSender, String[], List<String>> tab) {
         PluginCommand c = pl.getCommand(name);
-        if (c == null) return;
+        if (c == null) { pl.getLogger().severe("Command '" + name + "' is missing from plugin.yml; feature command was not registered."); return; }
         c.setExecutor((CommandSender s, Command cmd, String label, String[] args) -> {
             if (permission != null && !s.hasPermission(permission)) { Msg.send(s, "no-permission"); return true; }
             if (playerOnly && !(s instanceof Player)) { Msg.send(s, "players-only"); return true; }
@@ -53,7 +53,7 @@ public final class Cmds {
             }
         }
         for (Plugin other : pl.getServer().getPluginManager().getPlugins()) {
-            if (other == pl || !other.isEnabled()) continue;
+            if (other == pl) continue;
             var commands = other.getDescription().getCommands();
             if (commands == null || commands.isEmpty()) continue;
             java.util.Set<String> collisions = new java.util.TreeSet<>();
