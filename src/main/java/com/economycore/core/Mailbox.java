@@ -252,19 +252,12 @@ public final class Mailbox implements Listener {
             for (MailboxStore.Claim claim : MailboxStore.claims(tx, owner)) {
                 int present = tokens.getOrDefault(claim.token(), 0);
                 boolean ok;
-                if (present < claim.baseline()) {
+                int delivered = MailboxStore.recoveredDelivery(claim, present);
+                if (delivered < 0) {
                     unresolved.add(claim.token());
-                    pl.getLogger().severe("Mailbox claim baseline is incomplete; refusing to release or duplicate items. owner="
+                    pl.getLogger().severe("Mailbox claim marker cannot be reconciled safely; refusing to release or duplicate items. owner="
                             + owner + " row=" + claim.id() + " token=" + claim.token() + " markerAmount=" + present
-                            + " baseline=" + claim.baseline());
-                    continue;
-                }
-                int delivered = present - claim.baseline();
-                if (delivered > Math.min(claim.claimAmount(), claim.amount())) {
-                    unresolved.add(claim.token());
-                    pl.getLogger().severe("Mailbox claim marker exceeds its durable claim amount; refusing to delete or reissue items. owner="
-                            + owner + " row=" + claim.id() + " token=" + claim.token() + " delivered=" + delivered
-                            + " claimAmount=" + claim.claimAmount());
+                            + " baseline=" + claim.baseline() + " claimAmount=" + claim.claimAmount());
                     continue;
                 }
                 ok = delivered > 0
