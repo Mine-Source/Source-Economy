@@ -54,7 +54,9 @@ bot.once("spawn", () => {
       if (count > expected) return fail("unexpected diamond count before crash: " + count);
       if (count === expected && !commandSent) {
         commandSent = true;
-        bot.chat(mode === "crash" ? "/stage crash" : "/stage commit-crash");
+        setTimeout(() => {
+          if (!finished) bot.chat(mode === "crash" ? "/stage crash" : "/stage commit-crash");
+        }, 1500);
       }
       return;
     }
