@@ -133,7 +133,12 @@ public final class AuctionService {
         final BigDecimal listingPrice = Money.scale(cur, price);
         final BigDecimal buyNowPrice = buyNow == null ? null : Money.scale(cur, buyNow);
         final String itemType = item.getType().name();
-        String data = Inv.encode(item);
+        String data;
+        try {
+            data = Inv.encode(item);
+        } catch (RuntimeException | LinkageError error) {
+            return CompletableFuture.failedFuture(error);
+        }
         String itemName = Inv.name(item);
         String cat = categoryOf(item.getType());
         BigDecimal feePct = Money.dec(pl.getConfig().getString("auction-house.listing-fee-percent", "1"), BigDecimal.ZERO);
@@ -143,9 +148,14 @@ public final class AuctionService {
                 || feePct.signum() < 0 || feePct.compareTo(BigDecimal.valueOf(100)) > 0) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        if (listingPrice.compareTo(minP) < 0 || (maxP != null && listingPrice.compareTo(maxP) > 0)) {
+            return CompletableFuture.failedFuture(new EcoException("ah-price-range", Money.plain(cur, minP)));
+        }
+        if (buyNowPrice != null && (buyNowPrice.compareTo(listingPrice) <= 0 || (maxP != null && buyNowPrice.compareTo(maxP) > 0))) {
+            return CompletableFuture.failedFuture(new EcoException("ah-buynow-low"));
+        }
+        if (!Inv.take(p, item, amount)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         CompletableFuture<Long> f = pl.db().tx(tx -> {
-            if (listingPrice.compareTo(minP) < 0 || (maxP != null && listingPrice.compareTo(maxP) > 0)) throw new EcoException("ah-price-range", Money.plain(cur, minP));
-            if (buyNowPrice != null && buyNowPrice.compareTo(listingPrice) <= 0) throw new EcoException("ah-buynow-low");
             if (Sql.count(tx, "SELECT COUNT(*) FROM auctions WHERE seller=? AND state='ACTIVE'", id.toString()) >= max) throw new EcoException("ah-limit", max);
             BigDecimal fee = Money.scale(cur, Money.pct(listingPrice, feePct));
             if (fee.signum() > 0) Ledger.transfer(tx, Acct.player(id), Acct.TREASURY, cur, fee, "AH_LISTING_FEE", "listing");
