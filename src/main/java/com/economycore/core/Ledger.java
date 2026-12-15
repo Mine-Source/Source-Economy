@@ -28,6 +28,7 @@ public final class Ledger {
     /** Adds delta (may be negative). Non-system accounts can never go below zero. */
     public static BigDecimal add(Tx tx, Acct a, String cur, BigDecimal delta) throws SQLException {
         if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
+        if (a == null || delta == null) throw new EcoException("invalid-amount");
         BigDecimal now = bal(tx, a, cur).add(Money.scale(cur, delta));
         if (now.signum() < 0 && !a.isSystem()) throw new EcoException("insufficient-funds");
         if (now.precision() - now.scale() > 24) throw new EcoException("invalid-amount"); // overflow guard
@@ -39,6 +40,7 @@ public final class Ledger {
 
     public static void set(Tx tx, Acct a, String cur, BigDecimal value) throws SQLException {
         if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
+        if (a == null || value == null) throw new EcoException("invalid-amount");
         BigDecimal v = Money.scale(cur, value);
         if (v.signum() < 0 || v.precision() - v.scale() > 24) throw new EcoException("invalid-amount");
         Sql.exec(tx, "INSERT INTO balances(owner_type,owner_id,currency,amount) VALUES(?,?,?,?) ON CONFLICT(owner_type,owner_id,currency) DO UPDATE SET amount=excluded.amount",
@@ -58,6 +60,8 @@ public final class Ledger {
     private static String shortId(Acct a) { return a.id().length() > 8 ? a.id().substring(0, 8) : a.id(); }
 
     public static void transfer(Tx tx, Acct from, Acct to, String cur, BigDecimal amt, String type, String note) throws SQLException {
+        if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
+        if (from == null || to == null || from.equals(to) || amt == null) throw new EcoException("invalid-amount");
         amt = Money.scale(cur, amt);
         if (amt.signum() <= 0) throw new EcoException("invalid-amount");
         add(tx, from, cur, amt.negate());
@@ -71,9 +75,13 @@ public final class Ledger {
      */
     public static Settlement settle(Tx tx, Acct payer, Acct payee, String cur, BigDecimal gross, BigDecimal commissionPct,
                                     String taxKind, UUID taxSubject, String type, String note) throws SQLException {
+        if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
+        if (payer == null || payee == null || payer.equals(payee) || gross == null) throw new EcoException("invalid-amount");
         gross = Money.scale(cur, gross);
         if (gross.signum() <= 0) throw new EcoException("invalid-amount");
-        BigDecimal commission = commissionPct == null || commissionPct.signum() <= 0 ? BigDecimal.ZERO : Money.scale(cur, Money.pct(gross, commissionPct));
+        BigDecimal rate = commissionPct == null ? BigDecimal.ZERO : commissionPct;
+        if (rate.signum() < 0 || rate.compareTo(BigDecimal.valueOf(100)) > 0) throw new EcoException("invalid-number");
+        BigDecimal commission = rate.signum() == 0 ? BigDecimal.ZERO : Money.scale(cur, Money.pct(gross, rate));
         BigDecimal tax = BigDecimal.ZERO;
         if (taxKind != null && taxSubject != null) tax = Money.scale(cur, Taxes.compute(tx, taxKind, cur, gross, taxSubject));
         BigDecimal fees = commission.add(tax);
