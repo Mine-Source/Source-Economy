@@ -14,6 +14,16 @@ public final class Ledger {
     public static final Map<String, BigDecimal> CACHE = new ConcurrentHashMap<>();
 
     public record Settlement(BigDecimal gross, BigDecimal commission, BigDecimal tax, BigDecimal net) {}
+    public record Fees(BigDecimal fee, BigDecimal tax, BigDecimal net) {}
+
+    /** Tax is prioritized; discretionary fees are capped to the remaining gross amount. */
+    public static Fees capFees(BigDecimal gross, BigDecimal fee, BigDecimal tax) {
+        if (gross == null || fee == null || tax == null || gross.signum() <= 0
+                || fee.signum() < 0 || tax.signum() < 0) throw new EcoException("invalid-number");
+        BigDecimal cappedTax = tax.min(gross);
+        BigDecimal cappedFee = fee.min(gross.subtract(cappedTax));
+        return new Fees(cappedFee, cappedTax, gross.subtract(cappedFee).subtract(cappedTax));
+    }
 
     public static BigDecimal cached(UUID u, String cur) {
         BigDecimal b = CACHE.get(Acct.player(u).key(cur));
@@ -84,17 +94,10 @@ public final class Ledger {
         BigDecimal commission = rate.signum() == 0 ? BigDecimal.ZERO : Money.scale(cur, Money.pct(gross, rate));
         BigDecimal tax = BigDecimal.ZERO;
         if (taxKind != null && taxSubject != null) tax = Money.scale(cur, Taxes.compute(tx, taxKind, cur, gross, taxSubject));
-        BigDecimal fees = commission.add(tax);
-        if (fees.compareTo(gross) > 0) {
-            if (commission.compareTo(gross) >= 0) {
-                commission = gross;
-                tax = BigDecimal.ZERO;
-            } else {
-                tax = gross.subtract(commission);
-            }
-            fees = gross;
-        }
-        BigDecimal net = gross.subtract(fees);
+        Fees fees = capFees(gross, commission, tax);
+        commission = fees.fee();
+        tax = fees.tax();
+        BigDecimal net = fees.net();
         add(tx, payer, cur, gross.negate());
         if (net.signum() > 0) add(tx, payee, cur, net);
         if (fees.signum() > 0) add(tx, Acct.TREASURY, cur, fees);
