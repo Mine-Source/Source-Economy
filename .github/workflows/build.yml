@@ -82,6 +82,9 @@ jobs:
           jar tf "$JAR" | grep -qx 'org/sqlite/JDBC.class'
           echo "Verified final cross-platform package: $JAR"
 
+      - name: Verify ecosystem and shaded-JAR boundaries
+        run: bash .github/scripts/verify-jar-boundaries.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+
       - name: Smoke test on Paper 1.21.11 with integrations
         env:
           COMPATIBILITY_PROBE: "true"
@@ -91,7 +94,16 @@ jobs:
         run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)" purpur
 
       - name: Smoke test on Spigot 1.21.11
+        env:
+          SPIGOT_SERVER_ARTIFACT: "true"
         run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)" spigot
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: Spigot-Server
+          path: .ci-artifacts/*
+          if-no-files-found: error
+          retention-days: 7
       - name: Concurrent ledger and mailbox crash-recovery staging
         run: bash .github/scripts/staging-crash-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
 
@@ -122,10 +134,67 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  platform-matrix:
+    name: ${{ matrix.server }} on ${{ matrix.runner }}
+    needs: build
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        server: [paper, purpur, spigot]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Source-Economy
+          path: dist
+
+      - name: Verify plugin artifact checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
+          test -n "$JAR"
+          (cd dist && sha256sum -c "$(basename "$JAR").sha256")
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.server == 'spigot'
+        with:
+          name: Spigot-Server
+          path: dist/spigot
+
+      - name: Verify Spigot server artifact checksum
+        if: matrix.server == 'spigot'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist/spigot && sha256sum -c spigot-1.21.11.jar.sha256)
+
+      - name: Smoke test server and SQLite on matrix architecture
+        env:
+          SPIGOT_SERVER_JAR: ${{ matrix.server == 'spigot' && format('{0}/dist/spigot/spigot-1.21.11.jar', github.workspace) || '' }}
+        run: |
+          JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
+          bash .github/scripts/paper-smoke-test.sh "$JAR" "${{ matrix.server }}"
+
   verify-release-artifact:
     name: Verify release artifact download
     if: github.event_name == 'pull_request'
-    needs: build
+    needs: [build, platform-matrix]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -150,7 +219,7 @@ jobs:
   release:
     name: Publish tagged release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: build
+    needs: [build, platform-matrix]
     runs-on: ubuntu-latest
     permissions:
       contents: write
