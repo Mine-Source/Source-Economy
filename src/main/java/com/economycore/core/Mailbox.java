@@ -77,6 +77,7 @@ public final class Mailbox implements Listener {
 
     public static void resetActiveOperations() {
         ACTIVE_ITEM_OPERATIONS.clear();
+        QUARANTINED.clear();
         LOCKED.clear();
         BUSY.clear();
     }
