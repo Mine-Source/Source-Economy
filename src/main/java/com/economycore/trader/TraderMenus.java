@@ -115,7 +115,7 @@ public final class TraderMenus {
             int max = o.maxUses() > 0 ? o.maxUses() : 1_000_000;
             boolean exhausted = o.globalStock() == 0 || (o.maxUses() > 0 && used >= o.maxUses());
             MerchantRecipe r = new MerchantRecipe(res, exhausted ? max : Math.min(used, max), max, false);
-            r.setIgnoreDiscounts(true);
+            try { r.getClass().getMethod("setIgnoreDiscounts", boolean.class).invoke(r, true); } catch (ReflectiveOperationException ignored) {}
             r.addIngredient(c1);
             if (c2 != null) r.addIngredient(c2);
             recipes.add(r);
