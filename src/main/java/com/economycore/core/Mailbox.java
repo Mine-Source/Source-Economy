@@ -289,9 +289,9 @@ public final class Mailbox implements Listener {
             }
             if (!unresolved.isEmpty()) {
                 LOCKED.remove(owner);
-                BUSY.remove(owner);
                 pl.getLogger().severe("Mailbox claim quarantined for manual reconciliation; no items were reissued and the player's inventory was unlocked. owner="
                         + owner + " unresolvedClaims=" + unresolved);
+                loadPending(p, 0, 0);
                 return;
             }
             LOCKED.remove(owner);
