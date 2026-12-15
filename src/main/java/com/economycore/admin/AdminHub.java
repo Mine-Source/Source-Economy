@@ -91,6 +91,7 @@ public final class AdminHub {
             case "backup" -> pl.db().backup("economy-manual").whenComplete((f, t) -> Tasks.sync(() -> {
                 if (t != null) Msg.send(s, "backup-failed"); else Msg.send(s, "backup-done", f.getName());
             }));
+            case "restore" -> restore(s, a);
             case "give", "take", "set" -> balanceOp(s, sub, a);
             case "currency", "moneda" -> currencyCmd(s, a);
             case "menus" -> menusCmd(s, a);
