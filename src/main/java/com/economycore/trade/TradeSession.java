@@ -3,6 +3,7 @@ package com.economycore.trade;
 import com.economycore.core.Acct;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Inv;
+import com.economycore.core.ItemOperation;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
@@ -169,20 +170,29 @@ public final class TradeSession {
             b.closeInventory();
             return;
         }
+        List<ItemOperation> operationsA = new ArrayList<>(), operationsB = new ArrayList<>();
         List<ItemStack> ia = new ArrayList<>(), ib = new ArrayList<>();
-        boolean ok = true;
-        for (ItemStack s : itemsA) { if (!Inv.take(a, s, s.getAmount())) { ok = false; break; } ia.add(s.clone()); }
-        if (ok) for (ItemStack s : itemsB) { if (!Inv.take(b, s, s.getAmount())) { ok = false; break; } ib.add(s.clone()); }
-        if (!ok) {
-            // Someone no longer has what they offered: give back whatever was already taken and abort (no duplication).
-            for (ItemStack s : ia) Inv.give(a, s, s.getAmount());
-            for (ItemStack s : ib) Inv.give(b, s, s.getAmount());
-            Msg.send(a, "not-enough-items");
-            Msg.send(b, "not-enough-items");
+        try {
+            for (ItemStack stack : consolidate(itemsA)) {
+                ItemOperation operation = Mailbox.prepareRemoval(a, stack, stack.getAmount(), "trade-offer");
+                operationsA.add(operation);
+                ia.add(itemFrom(operation));
+            }
+            for (ItemStack stack : consolidate(itemsB)) {
+                ItemOperation operation = Mailbox.prepareRemoval(b, stack, stack.getAmount(), "trade-offer");
+                operationsB.add(operation);
+                ib.add(itemFrom(operation));
+            }
+        } catch (RuntimeException | LinkageError error) {
+            for (ItemOperation operation : operationsA) Mailbox.refundItemOperation(operation);
+            for (ItemOperation operation : operationsB) Mailbox.refundItemOperation(operation);
+            Msg.error(a, error);
+            Msg.error(b, error);
             a.closeInventory();
             b.closeInventory();
             return;
         }
+
         BigDecimal mA = moneyA, mB = moneyB;
         String cA = curA, cB = curB;
         String nameA = a.getName(), nameB = b.getName();
@@ -193,15 +203,21 @@ public final class TradeSession {
         pl.db().tx(tx -> {
             if (mA.signum() > 0) Ledger.transfer(tx, Acct.player(idA), Acct.player(idB), cA, mA, "TRADE", nameA + " -> " + nameB);
             if (mB.signum() > 0) Ledger.transfer(tx, Acct.player(idB), Acct.player(idA), cB, mB, "TRADE", nameB + " -> " + nameA);
-            for (ItemStack s : ia) Mailbox.add(tx, idB, s, s.getAmount(), "trade:" + nameA);
-            for (ItemStack s : ib) Mailbox.add(tx, idA, s, s.getAmount(), "trade:" + nameB);
+            for (ItemOperation operation : operationsA) {
+                Mailbox.add(tx, idB, operation.itemData(), operation.amount(), "trade:" + nameA);
+                Mailbox.commitItemOperation(tx, operation);
+            }
+            for (ItemOperation operation : operationsB) {
+                Mailbox.add(tx, idA, operation.itemData(), operation.amount(), "trade:" + nameB);
+                Mailbox.commitItemOperation(tx, operation);
+            }
             Sql.exec(tx, "INSERT INTO trade_log(ts,a,a_name,b,b_name,a_items,b_items,a_money,b_money,currency,status) VALUES(?,?,?,?,?,?,?,?,?,?,'COMPLETED')",
                     System.currentTimeMillis(), idA, nameA, idB, nameB, summary(ia), summary(ib), mA, mB, cA + "/" + cB);
             return null;
         }).whenComplete((r, t) -> Tasks.sync(() -> {
             if (t != null) {
-                for (ItemStack s : ia) Mailbox.refund(idA, s, s.getAmount(), "trade-refund");
-                for (ItemStack s : ib) Mailbox.refund(idB, s, s.getAmount(), "trade-refund");
+                for (ItemOperation operation : operationsA) Mailbox.refundItemOperation(operation);
+                for (ItemOperation operation : operationsB) Mailbox.refundItemOperation(operation);
                 Msg.error(a, t);
                 Msg.error(b, t);
             } else {
@@ -209,6 +225,26 @@ public final class TradeSession {
                 Msg.send(b, "trade-complete", nameA);
             }
         }));
+    }
+
+    private static List<ItemStack> consolidate(List<ItemStack> source) {
+        List<ItemStack> result = new ArrayList<>();
+        for (ItemStack stack : source) {
+            ItemStack existing = null;
+            for (ItemStack candidate : result) {
+                if (candidate.isSimilar(stack)) { existing = candidate; break; }
+            }
+            if (existing == null) result.add(stack.clone());
+            else existing.setAmount(Math.addExact(existing.getAmount(), stack.getAmount()));
+        }
+        return result;
+    }
+
+    private static ItemStack itemFrom(ItemOperation operation) {
+        ItemStack item = Inv.decode(operation.itemData());
+        if (item == null) throw new IllegalStateException("Trade item could not be decoded after reservation");
+        item.setAmount(operation.amount());
+        return item;
     }
 
     /** One participant's view of the trade. */

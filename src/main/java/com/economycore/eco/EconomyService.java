@@ -44,11 +44,17 @@ public final class EconomyService {
             Players.Ref to = Players.require(tx, toName);
             if (to.uuid().equals(fromId)) throw new EcoException("pay-self");
             BigDecimal feePct = Money.dec(pl.getConfig().getString("economy.transfer-fee-percent", "0"), BigDecimal.ZERO);
+            if (feePct.signum() < 0 || feePct.compareTo(BigDecimal.valueOf(100)) > 0) throw new EcoException("invalid-number");
             BigDecimal fee = feePct.signum() > 0 ? Money.scale(cur.id(), Money.pct(amt, feePct)) : BigDecimal.ZERO;
             BigDecimal tax = Money.scale(cur.id(), Taxes.compute(tx, "TRANSFER", cur.id(), amt, taxSubject));
-            Ledger.add(tx, Acct.player(fromId), cur.id(), amt.add(fee).add(tax).negate());
+            // The sender pays the transfer plus fees, but combined fees can never exceed the transfer amount.
+            Ledger.Fees fees = Ledger.capFees(amt, fee, tax);
+            fee = fees.fee();
+            tax = fees.tax();
+            BigDecimal totalFees = fee.add(tax);
+            Ledger.add(tx, Acct.player(fromId), cur.id(), amt.add(totalFees).negate());
             Ledger.add(tx, Acct.player(to.uuid()), cur.id(), amt);
-            if (fee.add(tax).signum() > 0) Ledger.add(tx, Acct.TREASURY, cur.id(), fee.add(tax));
+            if (totalFees.signum() > 0) Ledger.add(tx, Acct.TREASURY, cur.id(), totalFees);
             Ledger.record(tx, "PAY", Acct.player(fromId), Acct.player(to.uuid()), cur.id(), amt, fee, tax, "");
             tx.afterCommit(() -> {
                 Player tp = Bukkit.getPlayer(to.uuid());

@@ -5,6 +5,7 @@ import com.economycore.core.Audit;
 import com.economycore.core.EcoException;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Inv;
+import com.economycore.core.ItemOperation;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
@@ -184,11 +185,21 @@ public final class MarketService {
     public CompletableFuture<SellResult> sell(Player p, Product prod, int qty) {
         UUID id = p.getUniqueId();
         ItemStack tmpl = Inv.decodeOr(prod.itemData(), prod.material());
-        if (qty <= 0 || !Inv.take(p, tmpl, qty)) return CompletableFuture.failedFuture(new EcoException("not-enough-items"));
+        if (qty <= 0) return CompletableFuture.failedFuture(new EcoException("not-enough-items"));
+        final ItemOperation operation;
+        try {
+            operation = Mailbox.prepareRemoval(p, tmpl, qty, "market-sell");
+        } catch (RuntimeException | LinkageError error) {
+            return CompletableFuture.failedFuture(error);
+        }
         boolean bypass = p.hasPermission("economycore.market.admin");
         UUID taxSub = Taxes.subject(p);
-        CompletableFuture<SellResult> f = pl.db().tx(tx -> sellTx(tx, id, taxSub, bypass, prod, qty));
-        f.whenComplete((r, t) -> { if (t != null) refund(id, tmpl, qty); });
+        CompletableFuture<SellResult> f = pl.db().tx(tx -> {
+            SellResult result = sellTx(tx, id, taxSub, bypass, prod, qty);
+            Mailbox.commitItemOperation(tx, operation);
+            return result;
+        });
+        f.whenComplete((r, t) -> { if (t != null) Mailbox.refundItemOperation(operation); });
         return f;
     }
 
@@ -196,42 +207,55 @@ public final class MarketService {
         Mailbox.refund(id, tmpl, qty, "refund");
     }
 
-    /** Sells plain items of the shop in bulk. Items are removed first (main thread); unsold lines are returned via mailbox atomically. */
+    private record SellOperationLine(Product product, ItemOperation operation) {}
+
+    /** Sells plain items in bulk; each inventory debit has a durable operation receipt. */
     public CompletableFuture<SellAllResult> sellAll(Player p, List<Product> prods) {
         UUID id = p.getUniqueId();
         boolean bypass = p.hasPermission("economycore.market.admin");
         UUID taxSub = Taxes.subject(p);
-        List<Product> taken = new ArrayList<>();
-        List<Integer> qtys = new ArrayList<>();
-        for (Product pr : prods) {
-            if (pr.sell() == null || pr.itemData() != null) continue;
-            Material mat = Material.matchMaterial(pr.material());
-            if (mat == null) continue;
-            ItemStack t = new ItemStack(mat);
-            int c = Inv.count(p, t);
-            if (c > 0 && Inv.take(p, t, c)) { taken.add(pr); qtys.add(c); }
+        List<SellOperationLine> lines = new ArrayList<>();
+        java.util.Set<String> seenMaterials = new java.util.HashSet<>();
+        try {
+            for (Product product : prods) {
+                if (product.sell() == null || product.itemData() != null || !seenMaterials.add(product.material())) continue;
+                Material material = Material.matchMaterial(product.material());
+                if (material == null || material.isAir()) continue;
+                ItemStack template = new ItemStack(material);
+                int count = Inv.count(p, template);
+                if (count <= 0) continue;
+                ItemOperation operation = Mailbox.prepareRemoval(p, template, count, "market-sellall");
+                lines.add(new SellOperationLine(product, operation));
+            }
+        } catch (RuntimeException | LinkageError error) {
+            for (SellOperationLine line : lines) Mailbox.refundItemOperation(line.operation());
+            return CompletableFuture.failedFuture(error);
         }
-        if (taken.isEmpty()) return CompletableFuture.failedFuture(new EcoException("nothing-to-sell"));
+        if (lines.isEmpty()) return CompletableFuture.failedFuture(new EcoException("nothing-to-sell"));
         return pl.db().tx(tx -> {
             BigDecimal net = BigDecimal.ZERO;
             int sold = 0, returned = 0;
             String cur = pl.currencies().defId();
-            for (int i = 0; i < taken.size(); i++) {
-                Product pr = taken.get(i);
-                int q = qtys.get(i);
+            for (SellOperationLine line : lines) {
+                Product product = line.product();
+                ItemOperation operation = line.operation();
+                Tx.Mark mark = tx.savepoint("sell_line");
                 try {
-                    SellResult r = sellTx(tx, id, taxSub, bypass, pr, q);
-                    net = net.add(r.net());
-                    cur = r.currency();
-                    sold += q;
-                } catch (EcoException e) {
-                    Mailbox.add(tx, id, new ItemStack(Material.matchMaterial(pr.material()) == null ? Material.STONE : Material.matchMaterial(pr.material())), q, "sellall-return");
-                    returned += q;
+                    SellResult result = sellTx(tx, id, taxSub, bypass, product, operation.amount());
+                    tx.release(mark);
+                    net = net.add(result.net());
+                    cur = result.currency();
+                } catch (EcoException rejected) {
+                    tx.rollbackTo(mark);
+                    Mailbox.add(tx, id, operation.itemData(), operation.amount(), "sellall-return");
+                    returned += operation.amount();
                 }
+                Mailbox.commitItemOperation(tx, operation);
             }
+            sold = lines.stream().mapToInt(line -> line.operation().amount()).sum() - returned;
             return new SellAllResult(net, sold, returned, cur);
         }).whenComplete((r, t) -> {
-            if (t != null) for (int i = 0; i < taken.size(); i++) refund(id, new ItemStack(Material.matchMaterial(taken.get(i).material())), qtys.get(i));
+            if (t != null) for (SellOperationLine line : lines) Mailbox.refundItemOperation(line.operation());
         });
     }
 

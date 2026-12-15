@@ -75,8 +75,8 @@ public final class OrderBook {
         BigDecimal money = BigDecimal.ZERO;
         BigDecimal comm = commission.get();
         long now = System.currentTimeMillis();
-        List<Order> book = Sql.list(tx, "SELECT * FROM " + table + " WHERE product=? AND state='OPEN' AND side=? AND owner<>? ORDER BY pnum "
-                        + (buy ? "ASC" : "DESC") + ", id ASC LIMIT 501",
+        List<Order> book = Sql.list(tx, "SELECT * FROM " + table + " WHERE product=? AND state='OPEN' AND side=? AND owner<>? ORDER BY "
+                        + exactPriceOrder("price", buy) + ", id ASC LIMIT 501",
                 OrderBook::map, product, buy ? "SELL" : "BUY", owner.toString());
         int processed = 0;
         boolean priceBlocked = false;
@@ -141,8 +141,27 @@ public final class OrderBook {
     }
 
     public List<Level> levels(Tx tx, String product, String side, int n) throws SQLException {
-        return Sql.list(tx, "SELECT price, SUM(amount-filled) AS q FROM " + table + " WHERE product=? AND state='OPEN' AND side=? GROUP BY price ORDER BY pnum " + (side.equals("SELL") ? "ASC" : "DESC") + " LIMIT ?",
+        return Sql.list(tx, "SELECT price, SUM(amount-filled) AS q FROM " + table + " WHERE product=? AND state='OPEN' AND side=? GROUP BY price ORDER BY "
+                        + exactPriceOrder("price", side.equals("SELL")) + " LIMIT ?",
                 rs -> new Level(Sql.decOr0(rs, "price"), rs.getInt("q")), product, side, n);
+    }
+
+    /**
+     * Exact ordering for canonical positive decimal strings. Money.scale stores every price for a product
+     * with the same fixed currency scale, so comparing integer-part length, integer digits, then fraction
+     * digits is exact even beyond IEEE-754 precision.
+     */
+    static String exactPriceOrder(String column, boolean ascending) {
+        if (column == null || !column.matches("[a-zA-Z_][a-zA-Z0-9_]*")) {
+            throw new IllegalArgumentException("Unsafe price column");
+        }
+        String direction = ascending ? "ASC" : "DESC";
+        String integer = "CASE WHEN instr(" + column + ",'.')>0 THEN substr(" + column
+                + ",1,instr(" + column + ",'.')-1) ELSE " + column + " END";
+        String fraction = "CASE WHEN instr(" + column + ",'.')>0 THEN substr(" + column
+                + ",instr(" + column + ",'.')+1) ELSE '' END";
+        return "length(" + integer + ") " + direction + ", " + integer + " " + direction
+                + ", " + fraction + " " + direction;
     }
 
     public List<Order> orders(Tx tx, UUID owner) throws SQLException {

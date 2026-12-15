@@ -1,0 +1,167 @@
+package com.economycore.core;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.SQLException;
+import java.util.List;
+import java.util.UUID;
+
+/** Transactional persistence primitives for idempotent mailbox operations and recoverable delivery claims. */
+final class MailboxStore {
+    private MailboxStore() {}
+
+    record Claim(long id, String token, int claimAmount, int baseline, int amount) {}
+    private record Receipt(String owner, String payloadHash, int amount, String source) {}
+    record ItemState(String owner, String payloadHash, int amount, int baseline, String source, String state) {}
+
+    static void add(Tx tx, UUID owner, String itemData, int amount, String source, String operationId) throws SQLException {
+        if (amount <= 0) return;
+        if (owner == null || itemData == null || itemData.isBlank()
+                || itemData.length() > 8_388_608
+                || source == null || source.length() > 128
+                || operationId == null || operationId.isBlank() || operationId.length() > 128) {
+            throw new EcoException("invalid-amount");
+        }
+
+        String hash = sha256(itemData);
+        Receipt prior = Sql.one(tx,
+                "SELECT owner,payload_hash,amount,source FROM mailbox_receipts WHERE operation_id=?",
+                rs -> new Receipt(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getString(4)), operationId);
+        if (prior != null) {
+            if (!prior.owner().equals(owner.toString()) || !prior.payloadHash().equals(hash)
+                    || prior.amount() != amount || !prior.source().equals(source)) {
+                throw new EcoException("mailbox-operation-conflict");
+            }
+            return;
+        }
+
+        Sql.exec(tx, "INSERT INTO mailbox_receipts(operation_id,owner,payload_hash,amount,source,created) VALUES(?,?,?,?,?,?)",
+                operationId, owner, hash, amount, source, System.currentTimeMillis());
+        Sql.exec(tx, "INSERT INTO pending_items(owner,item_data,amount,source,ts,delivery_key,claim_token,claim_amount,claimed_at) "
+                        + "VALUES(?,?,?,?,?,?,NULL,0,0)",
+                owner, itemData, amount, source, System.currentTimeMillis(), operationId);
+    }
+
+    static boolean matches(ItemState state, ItemOperation operation) {
+        if (state == null || operation == null || !state.owner().equals(operation.owner().toString())
+                || !state.payloadHash().equals(sha256(operation.itemData())) || !state.source().equals(operation.source())) return false;
+        if ("COMMITTED".equals(state.state())) {
+            return state.amount() == operation.amount() && state.baseline() == operation.baseline();
+        }
+        return "REFUNDED".equals(state.state()) && state.amount() > 0 && state.amount() <= operation.amount();
+    }
+
+    static ItemState itemOperation(Tx tx, String operationId) throws SQLException {
+        return Sql.one(tx, "SELECT owner,payload_hash,amount,baseline,source,state FROM item_operations WHERE operation_id=?",
+                rs -> new ItemState(rs.getString(1), rs.getString(2), rs.getInt(3), rs.getInt(4), rs.getString(5), rs.getString(6)),
+                operationId);
+    }
+
+    static void commitItemOperation(Tx tx, ItemOperation operation) throws SQLException {
+        String hash = sha256(operation.itemData());
+        ItemState prior = itemOperation(tx, operation.operationId());
+        if (prior != null) {
+            verifyItemState(prior, operation.owner(), hash, operation.amount(), operation.baseline(), operation.source());
+            if ("COMMITTED".equals(prior.state())) return;
+            if ("REFUNDED".equals(prior.state())) throw new EcoException("mailbox-operation-conflict");
+        }
+        Sql.exec(tx, "INSERT INTO item_operations(operation_id,owner,payload_hash,amount,baseline,source,state,created) "
+                        + "VALUES(?,?,?,?,?,?,'COMMITTED',?) ON CONFLICT(operation_id) DO UPDATE SET state='COMMITTED'",
+                operation.operationId(), operation.owner(), hash, operation.amount(), operation.baseline(),
+                operation.source(), System.currentTimeMillis());
+    }
+
+    /** Returns false when the matching item operation already committed, so no refund is due. */
+    static boolean addRefund(Tx tx, UUID owner, String itemData, int amount, String source, String operationId) throws SQLException {
+        String hash = sha256(itemData);
+        ItemState prior = itemOperation(tx, operationId);
+        if (prior != null) {
+            verifyItemState(prior, owner, hash, amount, prior.baseline(), source);
+            if ("COMMITTED".equals(prior.state())) return false;
+            if ("REFUNDED".equals(prior.state())) {
+                add(tx, owner, itemData, amount, source, operationId);
+                return true;
+            }
+        }
+
+        add(tx, owner, itemData, amount, source, operationId);
+        if (prior == null) {
+            Sql.exec(tx, "INSERT INTO item_operations(operation_id,owner,payload_hash,amount,baseline,source,state,created) "
+                            + "VALUES(?,?,?,?,0,?,'REFUNDED',?)",
+                    operationId, owner, hash, amount, source, System.currentTimeMillis());
+        } else {
+            Sql.exec(tx, "UPDATE item_operations SET amount=?,payload_hash=?,state='REFUNDED' WHERE operation_id=?",
+                    amount, hash, operationId);
+        }
+        return true;
+    }
+
+    private static void verifyItemState(ItemState state, UUID owner, String hash, int amount, int baseline, String source) {
+        if (!state.owner().equals(owner.toString()) || !state.payloadHash().equals(hash)
+                || state.amount() != amount || state.baseline() != baseline || !state.source().equals(source)) {
+            throw new EcoException("mailbox-operation-conflict");
+        }
+    }
+
+    static List<Claim> claims(Tx tx, UUID owner) throws SQLException {
+        return Sql.list(tx, "SELECT id,claim_token,claim_amount,claim_baseline,amount FROM pending_items "
+                        + "WHERE owner=? AND claim_token IS NOT NULL ORDER BY id",
+                rs -> new Claim(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getInt(4), rs.getInt(5)), owner);
+    }
+
+    static List<Mailbox.Row> claimable(Tx tx, UUID owner, int limit) throws SQLException {
+        return Sql.list(tx, "SELECT id,item_data,amount,source,ts FROM pending_items "
+                        + "WHERE owner=? AND claim_token IS NULL AND amount>0 ORDER BY id LIMIT ?",
+                rs -> new Mailbox.Row(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getLong(5)), owner, limit);
+    }
+
+    /** Returns -1 when the persisted marker cannot be reconciled safely. */
+    static int recoveredDelivery(Claim claim, int markerAmount) {
+        int delivered = markerAmount - claim.baseline();
+        if (delivered < 0 || delivered > Math.min(claim.claimAmount(), claim.amount())) return -1;
+        return delivered;
+    }
+
+    /** Returns -1 for an impossible marker count; otherwise the exact amount removed before a crash. */
+    static int recoveredItemRemoval(ItemOperation operation, int markerAmount) {
+        if (operation == null || markerAmount < 0) return -1;
+        int removed = operation.baseline() - markerAmount;
+        return removed < 0 || removed > operation.amount() ? -1 : removed;
+    }
+
+    static boolean claim(Tx tx, long rowId, UUID owner, String token, int amount, int baseline) throws SQLException {
+        if (amount <= 0 || baseline < 0 || token == null || token.isBlank()) return false;
+        return Sql.exec(tx, "UPDATE pending_items SET claim_token=?,claim_amount=?,claim_baseline=?,claimed_at=? "
+                        + "WHERE id=? AND owner=? AND claim_token IS NULL AND amount>=?",
+                token, amount, baseline, System.currentTimeMillis(), rowId, owner, amount) == 1;
+    }
+
+    /** Acknowledge only the amount actually persisted in the player's playerdata file. */
+    static boolean acknowledge(Tx tx, long rowId, UUID owner, String token, int delivered) throws SQLException {
+        if (delivered <= 0) return release(tx, rowId, owner, token);
+        int n = Sql.exec(tx, "UPDATE pending_items SET amount=amount-?,claim_token=NULL,claim_amount=0,claim_baseline=0,claimed_at=0 "
+                        + "WHERE id=? AND owner=? AND claim_token=? AND claim_amount>=? AND amount>=?",
+                delivered, rowId, owner, token, delivered, delivered);
+        if (n == 0) return false;
+        Sql.exec(tx, "DELETE FROM pending_items WHERE id=? AND amount<=0", rowId);
+        return true;
+    }
+
+    static boolean release(Tx tx, long rowId, UUID owner, String token) throws SQLException {
+        return Sql.exec(tx, "UPDATE pending_items SET claim_token=NULL,claim_amount=0,claim_baseline=0,claimed_at=0 "
+                        + "WHERE id=? AND owner=? AND claim_token=?",
+                rowId, owner, token) == 1;
+    }
+
+    private static String sha256(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            StringBuilder out = new StringBuilder(digest.length * 2);
+            for (byte b : digest) out.append(String.format("%02x", b));
+            return out.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is unavailable", e);
+        }
+    }
+}
