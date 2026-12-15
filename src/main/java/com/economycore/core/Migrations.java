@@ -119,6 +119,7 @@ final class Migrations {
             "ALTER TABLE pending_items ADD COLUMN delivery_key TEXT",
             "ALTER TABLE pending_items ADD COLUMN claim_token TEXT",
             "ALTER TABLE pending_items ADD COLUMN claim_amount INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE pending_items ADD COLUMN claim_baseline INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE pending_items ADD COLUMN claimed_at INTEGER NOT NULL DEFAULT 0",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_delivery_key ON pending_items(delivery_key) WHERE delivery_key IS NOT NULL",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_claim_token ON pending_items(claim_token) WHERE claim_token IS NOT NULL",
