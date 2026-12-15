@@ -322,7 +322,7 @@ mvn -B package
 
 El JAR queda en `target/Source-Economy-<versión>.jar`.
 
-El workflow de GitHub Actions (`.github/workflows/build.yml`) ejecuta pruebas unitarias, compila con Java 21, comprueba que el JAR incluya SQLite y los recursos necesarios, y realiza una prueba de arranque en un servidor Paper 1.21.11 temporal. En cada push a `main`/`master` sube el JAR como artefacto y publica un Release (`build-N`, o la etiqueta si subes un tag `v*`).
+El workflow de GitHub Actions (`.github/workflows/build.yml`) ejecuta pruebas unitarias, compila con Java 21, comprueba que el JAR incluya SQLite y los recursos necesarios, y realiza una prueba de arranque en un servidor Paper 1.21.11 temporal. En pushes y pull requests sube el JAR como artefacto de CI; **no crea Releases automáticamente**. La publicación oficial ocurre únicamente al subir una etiqueta `v*` (por ejemplo, `v1.0.0`) y solo después de que compile, pasen las pruebas y el smoke test.
 
 ### Notas de la auditoría
 - El JAR incluye `sqlite-jdbc` (Maven Shade con `ServicesResourceTransformer`); compila contra Paper 1.21.11 con Java 21.
