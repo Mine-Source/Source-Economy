@@ -172,7 +172,7 @@ public final class TraderService {
                 List<ItemOperation> operations = new ArrayList<>();
                 try {
                     if (t1 != null && t2 != null && t1.isSimilar(t2)) {
-                        operations.add(Mailbox.prepareRemoval(p, t1, o.costItemAmt() + o.costItem2Amt(), "trader-cost"));
+                        operations.add(Mailbox.prepareRemoval(p, t1, Math.addExact(o.costItemAmt(), o.costItem2Amt()), "trader-cost"));
                     } else {
                         if (t1 != null) operations.add(Mailbox.prepareRemoval(p, t1, o.costItemAmt(), "trader-cost"));
                         if (t2 != null) operations.add(Mailbox.prepareRemoval(p, t2, o.costItem2Amt(), "trader-cost"));
