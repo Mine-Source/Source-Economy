@@ -139,6 +139,17 @@ final class MailboxStoreTest {
     }
 
     @Test
+    void itemOperationRecoveryRefundsOnlyTheUnrestoredRemoval() {
+        UUID owner = UUID.randomUUID();
+        ItemOperation operation = new ItemOperation("recover-1", owner, "item-payload", 5, 12, "trade");
+        assertEquals(0, MailboxStore.recoveredItemRemoval(operation, 12));
+        assertEquals(2, MailboxStore.recoveredItemRemoval(operation, 10));
+        assertEquals(5, MailboxStore.recoveredItemRemoval(operation, 7));
+        assertEquals(-1, MailboxStore.recoveredItemRemoval(operation, 6));
+        assertEquals(-1, MailboxStore.recoveredItemRemoval(operation, 13));
+    }
+
+    @Test
     void rolledBackOperationLeavesNeitherReceiptNorPendingItems() throws Exception {
         UUID owner = UUID.randomUUID();
         try (Connection connection = database()) {
