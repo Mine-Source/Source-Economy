@@ -142,6 +142,10 @@ public final class Mailbox implements Listener {
                     "Could not write durable mailbox refund journal; SQLite persistence will still be attempted. owner="
                             + owner + " amount=" + amount + " source=" + source, error);
         }
+        if (journal == null) {
+            File itemJournal = itemOperationFile(pl, operationId);
+            if (itemJournal.isFile()) journal = itemJournal;
+        }
         persistRefund(pl, owner, data, amount, source, operationId, journal, 0, null);
     }
 
