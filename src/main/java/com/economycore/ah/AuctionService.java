@@ -154,16 +154,24 @@ public final class AuctionService {
         if (buyNowPrice != null && (buyNowPrice.compareTo(listingPrice) <= 0 || (maxP != null && buyNowPrice.compareTo(maxP) > 0))) {
             return CompletableFuture.failedFuture(new EcoException("ah-buynow-low"));
         }
-        if (!Inv.take(p, item, amount)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        final ItemOperation operation;
+        try {
+            operation = Mailbox.prepareRemoval(p, item, amount, "ah-listing");
+        } catch (RuntimeException | LinkageError error) {
+            return CompletableFuture.failedFuture(error);
+        }
+        final String data = operation.itemData();
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             if (Sql.count(tx, "SELECT COUNT(*) FROM auctions WHERE seller=? AND state='ACTIVE'", id.toString()) >= max) throw new EcoException("ah-limit", max);
             BigDecimal fee = Money.scale(cur, Money.pct(listingPrice, feePct));
             if (fee.signum() > 0) Ledger.transfer(tx, Acct.player(id), Acct.TREASURY, cur, fee, "AH_LISTING_FEE", "listing");
             long now = System.currentTimeMillis();
-            return Sql.insert(tx, "INSERT INTO auctions(seller,seller_name,item_data,material,item_name,amount,category,currency,type,start_price,buy_now,created,ends,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE')",
+            long auctionId = Sql.insert(tx, "INSERT INTO auctions(seller,seller_name,item_data,material,item_name,amount,category,currency,type,start_price,buy_now,created,ends,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE')",
                     id, name, data, itemType, itemName, amount, cat, cur, type, listingPrice, buyNowPrice, now, now + hours * 3_600_000L);
+            Mailbox.commitItemOperation(tx, operation);
+            return auctionId;
         });
-        f.whenComplete((r, t) -> { if (t != null) Mailbox.refund(id, item, amount, "ah-return"); });
+        f.whenComplete((r, t) -> { if (t != null) Mailbox.refundItemOperation(operation); });
         return f;
     }
 
