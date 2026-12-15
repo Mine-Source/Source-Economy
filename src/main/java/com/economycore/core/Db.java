@@ -100,16 +100,33 @@ public final class Db {
             r = fn.apply(tx);
             c.commit();
         } catch (Throwable t) {
-            try { c.rollback(); } catch (Throwable e) { plugin.getLogger().log(Level.SEVERE, "Rollback failed", e); }
+            try {
+                c.rollback();
+            } catch (Throwable rollbackFailure) {
+                plugin.getLogger().log(Level.SEVERE, "Rollback failed", rollbackFailure);
+                rethrowError(rollbackFailure);
+            }
             if (!(t instanceof EcoException)) plugin.getLogger().log(Level.SEVERE, "Database error", t);
             try { c.setAutoCommit(true); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e); }
             f.completeExceptionally(t);
+            rethrowError(t);
             return;
         }
         try { c.setAutoCommit(true); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e); }
         // The commit already happened: a failure in the post-commit hooks must never be reported as a failed transaction.
-        try { tx.finish(); } catch (Throwable t) { plugin.getLogger().log(Level.SEVERE, "Post-commit hook failed", t); }
+        try {
+            tx.finish();
+        } catch (Throwable t) {
+            plugin.getLogger().log(Level.SEVERE, "Post-commit hook failed", t);
+            f.complete(r);
+            rethrowError(t);
+            return;
+        }
         f.complete(r);
+    }
+
+    private static void rethrowError(Throwable t) {
+        if (t instanceof Error error) throw error;
     }
 
     /** Runs a transaction and delivers the result (or error) on the main thread. */
@@ -144,6 +161,7 @@ public final class Db {
                 } catch (Throwable t) {
                     plugin.getLogger().log(Level.WARNING, "Backup failed", t);
                     f.completeExceptionally(t);
+                    rethrowError(t);
                 }
             });
         } catch (RejectedExecutionException e) {
@@ -166,6 +184,7 @@ public final class Db {
             rotate();
         } catch (Throwable t) {
             plugin.getLogger().log(Level.SEVERE, "Pre-migration backup failed; migration aborted to protect existing data.", t);
+            rethrowError(t);
             throw t instanceof SQLException se ? se : new SQLException("No se pudo crear la copia previa a la migración; se cancela la migración.", t);
         }
     }

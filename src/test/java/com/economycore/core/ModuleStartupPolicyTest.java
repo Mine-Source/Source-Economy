@@ -1,7 +1,12 @@
 package com.economycore.core;
 
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -17,6 +22,26 @@ class ModuleStartupPolicyTest {
                 ModuleStartupPolicy.commandsFor("economy"));
         assertEquals(java.util.List.of("showcase"), ModuleStartupPolicy.commandsFor("showcase"));
         assertTrue(ModuleStartupPolicy.commandsFor("sinks").isEmpty());
+    }
+
+
+    @Test
+    void everyPluginCommandHasExactlyOneModuleOwnerExceptAdminHub() throws Exception {
+        Set<String> mapped = new HashSet<>();
+        for (String module : ModuleStartupPolicy.moduleIds()) {
+            for (String command : ModuleStartupPolicy.commandsFor(module)) {
+                assertTrue(mapped.add(command), "Command has multiple module owners: " + command);
+            }
+        }
+
+        try (InputStream input = getClass().getClassLoader().getResourceAsStream("plugin.yml")) {
+            assertNotNull(input);
+            YamlConfiguration descriptor = YamlConfiguration.loadConfiguration(
+                    new InputStreamReader(input, StandardCharsets.UTF_8));
+            Set<String> declared = new HashSet<>(descriptor.getConfigurationSection("commands").getKeys(false));
+            declared.remove("eco"); // Registered by the core administration hub after module startup.
+            assertEquals(declared, mapped);
+        }
     }
 
     @Test

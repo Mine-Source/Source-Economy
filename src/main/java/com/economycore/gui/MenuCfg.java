@@ -239,7 +239,7 @@ public final class MenuCfg {
             for (String l : b.getStringList("lore-append")) lore.add("§r" + text(p, l));
             meta.setLore(lore);
             if (b.contains("model-data")) {
-                try { meta.setCustomModelData(b.getInt("model-data")); } catch (Throwable ignored) { /* unsupported on this version */ }
+                try { meta.setCustomModelData(b.getInt("model-data")); } catch (RuntimeException | LinkageError ignored) { /* unsupported on this version */ }
             }
             out.setItemMeta(meta);
         }
