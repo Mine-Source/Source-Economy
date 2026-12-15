@@ -5,6 +5,7 @@ import com.economycore.core.Audit;
 import com.economycore.core.EcoException;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Inv;
+import com.economycore.core.ItemOperation;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
 import com.economycore.core.Notify;
@@ -129,18 +130,34 @@ public final class BazaarService {
         if (Sql.count(tx, "SELECT COUNT(*) FROM bazaar_products WHERE id=? AND active=1", product) == 0) throw new EcoException("bazaar-no-product");
     }
 
-    /** side BUY: limit buy order; SELL: items are removed from the player first and returned if anything fails. */
+    /** side BUY: limit/market buy; SELL: inventory custody is journaled before the order transaction. */
     public CompletableFuture<PlaceResult> place(Player p, String product, String side, BigDecimal price, int amount) {
+        if (p == null || product == null || product.isBlank() || amount <= 0
+                || (!"BUY".equals(side) && !"SELL".equals(side))
+                || (price != null && price.signum() <= 0)) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         UUID id = p.getUniqueId();
         String name = p.getName();
-        boolean sell = side.equals("SELL");
+        boolean sell = "SELL".equals(side);
         ItemStack tmpl = new ItemStack(mat(product));
-        if (sell && (amount <= 0 || !Inv.take(p, tmpl, amount))) return CompletableFuture.failedFuture(new EcoException("not-enough-items"));
+        final ItemOperation operation;
+        if (sell) {
+            try {
+                operation = Mailbox.prepareRemoval(p, tmpl, amount, "bazaar-sell");
+            } catch (RuntimeException | LinkageError error) {
+                return CompletableFuture.failedFuture(error);
+            }
+        } else {
+            operation = null;
+        }
         CompletableFuture<PlaceResult> f = pl.db().tx(tx -> {
             checkProduct(tx, product);
-            return book.place(tx, id, name, product, side, price, amount, price == null);
+            PlaceResult result = book.place(tx, id, name, product, side, price, amount, price == null);
+            if (operation != null) Mailbox.commitItemOperation(tx, operation);
+            return result;
         });
-        if (sell) f.whenComplete((r, t) -> { if (t != null) Mailbox.refund(id, tmpl, amount, "bazaar-return"); });
+        if (operation != null) f.whenComplete((r, t) -> { if (t != null) Mailbox.refundItemOperation(operation); });
         return f;
     }
 
