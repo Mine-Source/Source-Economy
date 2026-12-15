@@ -17,6 +17,7 @@ final class MailboxStoreTest {
             statement.execute("CREATE UNIQUE INDEX idx_pending_delivery_key ON pending_items(delivery_key) WHERE delivery_key IS NOT NULL");
             statement.execute("CREATE UNIQUE INDEX idx_pending_claim_token ON pending_items(claim_token) WHERE claim_token IS NOT NULL");
             statement.execute("CREATE TABLE mailbox_receipts(operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, amount INTEGER NOT NULL, source TEXT NOT NULL, created INTEGER NOT NULL)");
+            statement.execute("CREATE TABLE item_operations(operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, amount INTEGER NOT NULL, baseline INTEGER NOT NULL, source TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL)");
         }
         return connection;
     }
@@ -93,6 +94,37 @@ final class MailboxStoreTest {
             assertFalse(MailboxStore.acknowledge(tx, id, owner, "claim-4", 4));
             assertEquals(8, Sql.<Integer>one(tx, "SELECT amount FROM pending_items WHERE id=?", rs -> rs.getInt(1), id).intValue());
             assertEquals("claim-4", Sql.one(tx, "SELECT claim_token FROM pending_items WHERE id=?", rs -> rs.getString(1), id));
+            connection.commit();
+        }
+    }
+
+    @Test
+    void committedItemOperationCannotBeRefunded() throws Exception {
+        UUID owner = UUID.randomUUID();
+        try (Connection connection = database()) {
+            connection.setAutoCommit(false);
+            Tx tx = new Tx(connection);
+            ItemOperation operation = new ItemOperation("item-op-1", owner, "item-payload", 3, 7, "trade");
+            MailboxStore.commitItemOperation(tx, operation);
+            MailboxStore.ItemState state = MailboxStore.itemOperation(tx, "item-op-1");
+            assertTrue(MailboxStore.matches(state, operation));
+            assertFalse(MailboxStore.addRefund(tx, owner, "item-payload", 3, "trade", "item-op-1"));
+            assertEquals(0, Sql.count(tx, "SELECT COUNT(*) FROM pending_items"));
+            connection.commit();
+        }
+    }
+
+    @Test
+    void refundReceiptIsIdempotentAndMarksItemOperationRefunded() throws Exception {
+        UUID owner = UUID.randomUUID();
+        try (Connection connection = database()) {
+            connection.setAutoCommit(false);
+            Tx tx = new Tx(connection);
+            assertTrue(MailboxStore.addRefund(tx, owner, "item-payload", 2, "trade", "item-op-2"));
+            assertTrue(MailboxStore.addRefund(tx, owner, "item-payload", 2, "trade", "item-op-2"));
+            assertEquals(1, Sql.count(tx, "SELECT COUNT(*) FROM pending_items"));
+            assertEquals("REFUNDED", Sql.one(tx, "SELECT state FROM item_operations WHERE operation_id=?",
+                    rs -> rs.getString(1), "item-op-2"));
             connection.commit();
         }
     }
