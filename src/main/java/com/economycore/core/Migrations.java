@@ -131,16 +131,27 @@ final class Migrations {
         }
     };
 
+    static int currentVersion() { return STEPS.length; }
+
     static void run(Db db, Connection c) throws SQLException {
         try (Statement s = c.createStatement()) {
             s.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)");
         }
         int cur = 0;
         try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT value FROM meta WHERE key='schema_version'")) {
-            if (rs.next()) cur = Integer.parseInt(rs.getString(1));
+            if (rs.next()) {
+                try {
+                    cur = Integer.parseInt(rs.getString(1));
+                } catch (NumberFormatException invalidVersion) {
+                    throw new SQLException("Invalid database schema_version; refusing to modify the database.", invalidVersion);
+                }
+            }
         }
-        if (cur >= STEPS.length) return;
-        if (cur > 0) db.backupNow("pre-migration-v" + cur);
+        if (cur < 0) throw new SQLException("Negative database schema_version; refusing to modify the database.");
+        if (cur > STEPS.length) throw new SQLException("Database schema version " + cur
+                + " is newer than this plugin supports (" + STEPS.length + "); upgrade the plugin before opening this database.");
+        if (cur == STEPS.length) return;
+        if (cur > 0 && db != null) db.backupNow("pre-migration-v" + cur);
         for (int v = cur; v < STEPS.length; v++) {
             c.setAutoCommit(false);
             try (Statement s = c.createStatement()) {

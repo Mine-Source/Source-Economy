@@ -10,6 +10,7 @@ cleanup() {
     kill -TERM "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
+  exec 3>&- 2>/dev/null || true
   rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT
@@ -41,7 +42,9 @@ spawn-protection=0
 PROPERTIES
 
 cd "$TMP_DIR"
-timeout --signal=TERM --kill-after=15s 270s java -Xms512M -Xmx1G -jar paper.jar --nogui > server.log 2>&1 &
+mkfifo server.stdin
+exec 3<> server.stdin
+timeout --signal=TERM --kill-after=15s 270s java -Xms512M -Xmx1G -jar paper.jar --nogui < server.stdin > server.log 2>&1 &
 SERVER_PID=$!
 
 for _ in $(seq 1 120); do
@@ -58,6 +61,42 @@ for _ in $(seq 1 120); do
     fi
     grep -E "SQLite JDBC|Source-Economy enabled" server.log
     echo "Source-Economy successfully enabled all 16 modules on Paper 1.21.11."
+
+    # Exercise the actual backup/restore path on an empty offline-mode staging server.
+    printf 'eco backup\n' >&3
+    BACKUP=""
+    for _ in $(seq 1 30); do
+      BACKUP="$(grep -Eo 'economy-manual-[0-9]{8}-[0-9]{6}-[0-9]{3}-[a-f0-9]{8}\.db' server.log | tail -n 1 || true)"
+      [[ -n "$BACKUP" ]] && break
+      sleep 1
+    done
+    if [[ -z "$BACKUP" ]]; then
+      echo "Manual database backup did not complete."
+      cat server.log
+      exit 1
+    fi
+
+    printf 'eco restore %s\n' "$BACKUP" >&3
+    for _ in $(seq 1 120); do
+      ENABLED_COUNT="$(grep -c 'Source-Economy enabled (16 modules, MC 1.21.11)' server.log || true)"
+      if [[ "$ENABLED_COUNT" -ge 2 ]] && grep -q 'Base de datos restaurada correctamente' server.log; then
+        break
+      fi
+      if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+        echo "Paper stopped during database restore staging."
+        cat server.log
+        exit 1
+      fi
+      sleep 1
+    done
+    ENABLED_COUNT="$(grep -c 'Source-Economy enabled (16 modules, MC 1.21.11)' server.log || true)"
+    if [[ "$ENABLED_COUNT" -lt 2 ]] || ! grep -q 'Base de datos restaurada correctamente' server.log; then
+      echo "Database restore did not complete and re-enable all modules."
+      cat server.log
+      exit 1
+    fi
+    echo "Source-Economy backup and restore completed successfully on Paper 1.21.11."
+
     kill -TERM "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
     SERVER_PID=""

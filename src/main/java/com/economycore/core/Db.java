@@ -1,6 +1,11 @@
 package com.economycore.core;
 
 import java.io.File;
+import java.nio.channels.FileChannel;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -8,6 +13,7 @@ import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -144,6 +150,15 @@ public final class Db {
 
     /** Creates a consistent snapshot using VACUUM INTO (safe with WAL). */
     public CompletableFuture<File> backup(String label) {
+        return backup(label, true);
+    }
+
+    /** Creates a safety snapshot without rotating older files that may be the selected restore source. */
+    public CompletableFuture<File> backupPreservingHistory(String label) {
+        return backup(label, false);
+    }
+
+    private CompletableFuture<File> backup(String label, boolean rotateBackups) {
         if (label == null || !label.matches("[a-zA-Z0-9_-]{1,40}")) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Etiqueta de copia inválida"));
         }
@@ -151,12 +166,12 @@ public final class Db {
         try {
             exec.execute(() -> {
                 try {
-                    File out = new File(backupDir(), label + "-" + new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date()) + ".db");
+                    File out = newBackupFile(label);
                     try (Statement s = conn.createStatement()) {
                         s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
                     }
                     if (!out.isFile() || out.length() == 0) throw new SQLException("La copia de seguridad está vacía");
-                    rotate();
+                    if (rotateBackups) rotate();
                     f.complete(out);
                 } catch (Throwable t) {
                     plugin.getLogger().log(Level.WARNING, "Backup failed", t);
@@ -176,7 +191,7 @@ public final class Db {
             throw new SQLException("Etiqueta de copia previa a migración inválida");
         }
         try {
-            File out = new File(backupDir(), label + "-" + new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date()) + ".db");
+            File out = newBackupFile(label);
             try (Statement s = conn.createStatement()) {
                 s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
             }
@@ -186,6 +201,82 @@ public final class Db {
             plugin.getLogger().log(Level.SEVERE, "Pre-migration backup failed; migration aborted to protect existing data.", t);
             rethrowError(t);
             throw t instanceof SQLException se ? se : new SQLException("No se pudo crear la copia previa a la migración; se cancela la migración.", t);
+        }
+    }
+
+    private File newBackupFile(String label) {
+        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss-SSS").format(new Date());
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        return new File(backupDir(), label + "-" + stamp + "-" + suffix + ".db");
+    }
+
+    /**
+     * Installs a verified backup after the database connection has been closed by plugin shutdown.
+     * The backup must be a regular .db file directly inside this plugin's backups directory.
+     */
+    public void installBackup(File backup) throws Exception {
+        if (conn != null) throw new IllegalStateException("Database connection is still open; refusing to replace the live database.");
+        if (file == null) throw new IllegalStateException("Database path is not initialized.");
+        File backups = backupDir().getCanonicalFile();
+        File source = backup == null ? null : backup.getCanonicalFile();
+        if (source == null || !source.isFile() || !source.getName().endsWith(".db")
+                || !backups.equals(source.getParentFile())) {
+            throw new IllegalArgumentException("Backup must be a .db file directly inside " + backups);
+        }
+        if (source.equals(file.getCanonicalFile())) throw new IllegalArgumentException("Cannot restore the live database file.");
+        File temporary = new File(file.getParentFile(), "economy.restore.tmp");
+        try {
+            Files.copy(source.toPath(), temporary.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            try (FileChannel channel = FileChannel.open(temporary.toPath(), StandardOpenOption.WRITE)) {
+                channel.force(true);
+            }
+            verifyBackup(temporary);
+            Files.deleteIfExists(new File(file.getPath() + "-wal").toPath());
+            Files.deleteIfExists(new File(file.getPath() + "-shm").toPath());
+            try {
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException unsupported) {
+                Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+            try (FileChannel directory = FileChannel.open(file.getParentFile().toPath(), StandardOpenOption.READ)) {
+                directory.force(true);
+            } catch (Exception ignored) {
+                // Directory fsync is not supported by every filesystem; the database file itself is already synced.
+            }
+        } finally {
+            Files.deleteIfExists(temporary.toPath());
+        }
+    }
+
+    private void verifyBackup(File candidate) throws Exception {
+        java.sql.Driver driver;
+        Class<?> type = Class.forName("org.sqlite.JDBC", true, getClass().getClassLoader());
+        driver = (java.sql.Driver) type.getDeclaredConstructor().newInstance();
+        try (Connection check = driver.connect("jdbc:sqlite:" + candidate.getAbsolutePath(), new java.util.Properties())) {
+            if (check == null) throw new SQLException("SQLite rejected the backup file.");
+            try (Statement statement = check.createStatement();
+                 java.sql.ResultSet result = statement.executeQuery("PRAGMA integrity_check")) {
+                if (!result.next() || !"ok".equalsIgnoreCase(result.getString(1)) || result.next()) {
+                    throw new SQLException("Backup failed PRAGMA integrity_check.");
+                }
+            }
+            int version;
+            try (Statement statement = check.createStatement();
+                 java.sql.ResultSet result = statement.executeQuery("SELECT value FROM meta WHERE key='schema_version'")) {
+                if (!result.next()) throw new SQLException("Backup has no schema_version.");
+                try {
+                    version = Integer.parseInt(result.getString(1));
+                } catch (NumberFormatException invalid) {
+                    throw new SQLException("Backup has an invalid schema_version.", invalid);
+                }
+            }
+            if (version < 1 || version > Migrations.currentVersion()) {
+                throw new SQLException("Backup schema version " + version + " is not supported by this plugin.");
+            }
+            try (Statement statement = check.createStatement();
+                 java.sql.ResultSet result = statement.executeQuery("PRAGMA foreign_key_check")) {
+                if (result.next()) throw new SQLException("Backup contains foreign-key violations.");
+            }
         }
     }
 
