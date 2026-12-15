@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PLUGIN_JAR="$(realpath "${1:?Usage: paper-smoke-test.sh path/to/Source-Economy.jar [paper|purpur]}")"
+PLUGIN_JAR="$(realpath "${1:?Usage: paper-smoke-test.sh path/to/Source-Economy.jar [paper|purpur|spigot]}")"
 SERVER_TYPE="${2:-paper}"
 SERVER_JAR="server.jar"
 TMP_DIR="$(mktemp -d)"
@@ -36,16 +36,26 @@ case "$SERVER_TYPE" in
     curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors "$SERVER_URL" -o "$TMP_DIR/$SERVER_JAR"
     ;;
   spigot)
-    curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors \
-      "https://hub.spigotmc.org/jenkins/job/BuildTools/lastSuccessfulBuild/artifact/target/BuildTools.jar" \
-      -o "$TMP_DIR/BuildTools.jar"
-    (cd "$TMP_DIR" && java -jar BuildTools.jar --rev 1.21.11 --compile SPIGOT)
-    SPIGOT_JAR="$(find "$TMP_DIR" -maxdepth 1 -type f -name 'spigot-1.21.11.jar' -print -quit)"
-    if [[ -z "$SPIGOT_JAR" ]]; then
-      echo "BuildTools did not produce a Spigot 1.21.11 server jar."
-      exit 1
+    if [[ -n "${SPIGOT_SERVER_JAR:-}" ]]; then
+      test -s "$SPIGOT_SERVER_JAR"
+      cp "$SPIGOT_SERVER_JAR" "$TMP_DIR/$SERVER_JAR"
+    else
+      curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors \
+        "https://hub.spigotmc.org/jenkins/job/BuildTools/lastSuccessfulBuild/artifact/target/BuildTools.jar" \
+        -o "$TMP_DIR/BuildTools.jar"
+      (cd "$TMP_DIR" && java -jar BuildTools.jar --rev 1.21.11 --compile SPIGOT)
+      SPIGOT_JAR="$(find "$TMP_DIR" -maxdepth 1 -type f -name 'spigot-1.21.11.jar' -print -quit)"
+      if [[ -z "$SPIGOT_JAR" ]]; then
+        echo "BuildTools did not produce a Spigot 1.21.11 server jar."
+        exit 1
+      fi
+      cp "$SPIGOT_JAR" "$TMP_DIR/$SERVER_JAR"
+      if [[ "${SPIGOT_SERVER_ARTIFACT:-false}" == "true" ]]; then
+        mkdir -p "${GITHUB_WORKSPACE:-$(pwd)}/ci-artifacts"
+        cp "$TMP_DIR/$SERVER_JAR" "${GITHUB_WORKSPACE:-$(pwd)}/ci-artifacts/spigot-1.21.11.jar"
+        (cd "${GITHUB_WORKSPACE:-$(pwd)}/ci-artifacts" && sha256sum spigot-1.21.11.jar > spigot-1.21.11.jar.sha256)
+      fi
     fi
-    cp "$SPIGOT_JAR" "$TMP_DIR/$SERVER_JAR"
     ;;
   *)
     echo "Unsupported server type: $SERVER_TYPE"
