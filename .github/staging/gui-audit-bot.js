@@ -3,6 +3,7 @@ const bot = mineflayer.createBot({ host: "127.0.0.1", port: 25566, username: "Gu
 const roots = ["/eco", "/balance", "/baltop", "/shop", "/markets", "/ah", "/bazaar", "/trade", "/pshop", "/bank", "/stocks", "/company", "/treasury", "/ecostats", "/mailbox", "/vault", "/showcase"];
 const queue = roots.map(root => ({ root, path: [] }));
 const seen = new Set();
+const seenScreens = new Set();
 const clicked = new Set();
 const report = { roots: [], menus: [], buttons: [], prompts: [], failures: [] };
 let busy = false, done = false;
@@ -83,6 +84,8 @@ bot.once("spawn", async () => {
         continue;
       }
       const sig = state.title + "|" + state.slots.join(",") + "|" + state.fingerprint;
+      if (seenScreens.has(sig)) continue;
+      seenScreens.add(sig);
       report.menus.push({ command: node.root, path: node.path, title: state.title, actions: state.slots.length });
       if (node.path.length === 0) report.roots.push({ command: node.root, menu: true, title: state.title });
       for (const slot of state.slots) {
