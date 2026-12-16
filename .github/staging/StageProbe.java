@@ -76,7 +76,18 @@ public final class StageProbe extends JavaPlugin {
             Map<Integer, ?> actions = (Map<Integer, ?>) field.get(menu);
             String slots = actions.keySet().stream().sorted().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
             String title = player.getOpenInventory().getTitle().replace("|", "/");
-            String result = "STAGE_GUI_ACTIONS:" + title + "|" + slots;
+            StringBuilder fingerprint = new StringBuilder();
+            for (int slot = 0; slot < top.getSize(); slot++) {
+                ItemStack item = top.getItem(slot);
+                if (item == null || item.getType().isAir()) continue;
+                String display = item.hasItemMeta() && item.getItemMeta().hasDisplayName()
+                        ? item.getItemMeta().getDisplayName() : "";
+                fingerprint.append(slot).append(':').append(item.getType().name()).append(':')
+                        .append(item.getAmount()).append(':').append(display).append(';');
+            }
+            String encoded = java.util.Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(fingerprint.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String result = "STAGE_GUI_ACTIONS:" + title + "|" + slots + "|" + encoded;
             getLogger().info(result);
             player.sendMessage(result);
         } catch (Throwable error) {
