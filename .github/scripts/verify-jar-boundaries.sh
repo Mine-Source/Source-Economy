@@ -4,7 +4,7 @@ set -euo pipefail
 JAR="$(realpath "${1:?Usage: verify-jar-boundaries.sh path/to/Source-Economy.jar}")"
 CONTENTS="$(jar tf "$JAR")"
 
-for required in plugin.yml config.yml messages.yml org/sqlite/JDBC.class META-INF/services/java.sql.Driver; do
+for required in plugin.yml config.yml messages.yml com/economycore/lib/sqlite/JDBC.class META-INF/services/java.sql.Driver; do
   if ! grep -Fqx "$required" <<< "$CONTENTS"; then
     echo "Required JAR entry missing: $required"
     exit 1
@@ -12,7 +12,7 @@ for required in plugin.yml config.yml messages.yml org/sqlite/JDBC.class META-IN
 done
 
 SERVICES="$(unzip -p "$JAR" META-INF/services/java.sql.Driver)"
-grep -qx 'org.sqlite.JDBC' <<< "$SERVICES"
+grep -qx 'com.economycore.lib.sqlite.JDBC' <<< "$SERVICES"
 
 for forbidden in \
   'org/bukkit/' \
@@ -30,4 +30,4 @@ for forbidden in \
   fi
 done
 
-echo "JAR boundary verification passed: SQLite JDBC is bundled; server, optional integration, test, and staging APIs are not shaded."
+echo "JAR boundary verification passed: relocated SQLite JDBC is isolated inside the plugin JAR; server, optional integration, test, and staging APIs are not shaded."
