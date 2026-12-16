@@ -80,6 +80,12 @@ public final class Db {
         Migrations.run(this, conn);
     }
 
+    /** Whether startup completed and the SQLite connection is still usable. */
+    public boolean isOpen() {
+        try { return conn != null && !conn.isClosed(); }
+        catch (SQLException ignored) { return false; }
+    }
+
     /** Blocking access to the raw connection; only valid during startup before async use begins. */
     public Connection raw() { return conn; }
 
