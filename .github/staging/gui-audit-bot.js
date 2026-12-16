@@ -4,7 +4,7 @@ const roots = ["/eco", "/balance", "/baltop", "/shop", "/markets", "/ah", "/baza
 const queue = roots.map(root => ({ root, path: [] }));
 const seen = new Set();
 const clicked = new Set();
-const report = { roots: [], menus: [], buttons: [], failures: [] };
+const report = { roots: [], menus: [], buttons: [], prompts: [], failures: [] };
 let busy = false, done = false;
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -52,6 +52,17 @@ async function replay(root, path) {
   return !!bot.currentWindow;
 }
 function fail(message) { report.failures.push(message); }
+
+bot.on("messagestr", message => {
+  const normalized = message.toLowerCase();
+  if (/nombre del jugador|player name|nombre de la empresa|nombre.*ticker/.test(normalized)) {
+    report.prompts.push({ prompt: message, response: "NoSuchPlayer" });
+    setTimeout(() => bot.chat("NoSuchPlayer"), 150);
+  } else if (/cantidad|amount|precio|price|porcentaje|percentage|número|number|escribe.*valor|enter.*value/.test(normalized)) {
+    report.prompts.push({ prompt: message, response: "1" });
+    setTimeout(() => bot.chat("1"), 150);
+  }
+});
 bot.once("spawn", async () => {
   if (busy) return;
   busy = true;
