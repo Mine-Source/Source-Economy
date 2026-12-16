@@ -180,13 +180,7 @@
                   <include>org.xerial:sqlite-jdbc</include>
                 </includes>
               </artifactSet>
-              <relocations>
-                <relocation>
-                  <pattern>org.sqlite</pattern>
-                  <shadedPattern>com.economycore.lib.sqlite</shadedPattern>
-                </relocation>
-              </relocations>
-              <filters>
+<filters>
                 <filter>
                   <artifact>*:*</artifact>
                   <excludes>
