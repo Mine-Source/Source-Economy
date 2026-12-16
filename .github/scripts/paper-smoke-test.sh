@@ -68,6 +68,16 @@ jar tf "$TMP_DIR/$SERVER_JAR" >/dev/null
 mkdir -p "$TMP_DIR/plugins"
 cp "$PLUGIN_JAR" "$TMP_DIR/plugins/Source-Economy.jar"
 
+if [[ "${GUI_AUDIT:-false}" == "true" ]]; then
+  mkdir -p "$TMP_DIR/stage-classes" "$TMP_DIR/node"
+  MAVEN_CP="$(find "$HOME/.m2/repository" -type f -name '*.jar' ! -path '*/org/spigotmc/spigot-api/*' -print | paste -sd: -)"
+  javac --release 21 -cp "$MAVEN_CP:$PLUGIN_JAR" -d "$TMP_DIR/stage-classes" "$GITHUB_WORKSPACE/.github/staging/StageProbe.java"
+  cp "$GITHUB_WORKSPACE/.github/staging/plugin.yml" "$TMP_DIR/stage-classes/plugin.yml"
+  jar --create --file "$TMP_DIR/plugins/StageProbe.jar" -C "$TMP_DIR/stage-classes" .
+  cp "$GITHUB_WORKSPACE/.github/staging/gui-audit-bot.js" "$TMP_DIR/node/gui-audit-bot.js"
+  (cd "$TMP_DIR/node" && npm install --no-save --no-audit --no-fund mineflayer@4)
+fi
+
 if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
   curl -fsSL "https://github.com/MilkBowl/Vault/releases/download/1.7.3/Vault.jar" -o "$TMP_DIR/plugins/Vault.jar"
   curl -fsSL "https://github.com/PlaceholderAPI/PlaceholderAPI/releases/download/2.12.3/PlaceholderAPI-2.12.3.jar" -o "$TMP_DIR/plugins/PlaceholderAPI.jar"
@@ -130,6 +140,18 @@ for _ in $(seq 1 120); do
         exit 1
       fi
       echo "Vault, PlaceholderAPI, LuckPerms, and Source-Economy API integration passed."
+    fi
+
+    if [[ "${GUI_AUDIT:-false}" == "true" ]]; then
+      printf 'op GuiAuditBot\n' >&3
+      node "$TMP_DIR/node/gui-audit-bot.js" | tee gui-audit.log
+      grep -q 'STAGE_GUI_AUDIT_RESULT' gui-audit.log
+      if grep -q 'STAGE_GUI_AUDIT_FATAL\|STAGE_GUI_AUDIT_CONNECTION\|STAGE_GUI_AUDIT_TIMEOUT' gui-audit.log; then
+        echo "GUI action traversal failed."
+        cat server.log gui-audit.log
+        exit 1
+      fi
+      echo "Simulated-player GUI action traversal completed."
     fi
 
     # Exercise the actual backup/restore path on an empty offline-mode staging server.
