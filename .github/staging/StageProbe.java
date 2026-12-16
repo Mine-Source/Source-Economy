@@ -4,6 +4,9 @@ import com.economycore.api.EconomyAPI;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.ItemOperation;
 import com.economycore.core.Mailbox;
+import com.economycore.gui.Menu;
+import java.lang.reflect.Field;
+import java.util.Map;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +29,10 @@ public final class StageProbe extends JavaPlugin {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length != 1) return false;
+        if ("audit".equalsIgnoreCase(args[0]) && sender instanceof Player player) {
+            auditOpenMenu(player);
+            return true;
+        }
         if ("stress".equalsIgnoreCase(args[0])) {
             runStress();
             return true;
@@ -52,6 +59,29 @@ public final class StageProbe extends JavaPlugin {
         } catch (Throwable error) {
             getLogger().log(java.util.logging.Level.SEVERE, "STAGE_PROBE_FAILED", error);
             return false;
+        }
+    }
+
+
+    private void auditOpenMenu(Player player) {
+        try {
+            var top = player.getOpenInventory().getTopInventory();
+            if (!(top.getHolder() instanceof Menu menu)) {
+                player.sendMessage("STAGE_GUI_ACTIONS:NONE");
+                return;
+            }
+            Field field = Menu.class.getDeclaredField("actions");
+            field.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            Map<Integer, ?> actions = (Map<Integer, ?>) field.get(menu);
+            String slots = actions.keySet().stream().sorted().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+            String title = player.getOpenInventory().getTitle().replace("|", "/");
+            String result = "STAGE_GUI_ACTIONS:" + title + "|" + slots;
+            getLogger().info(result);
+            player.sendMessage(result);
+        } catch (Throwable error) {
+            getLogger().log(java.util.logging.Level.SEVERE, "STAGE_GUI_AUDIT_FAIL", error);
+            player.sendMessage("STAGE_GUI_AUDIT_FAIL:" + error.getClass().getSimpleName());
         }
     }
 
