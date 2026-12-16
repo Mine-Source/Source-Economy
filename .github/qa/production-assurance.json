@@ -249,5 +249,60 @@
     "maxMenus": 20,
     "maxButtons": 100
   },
-  "runnerContract": 2
+  "runnerContract": 2,
+  "scenarios": [
+    {
+      "id": "economy-transfer-and-validation",
+      "stateChanges": true,
+      "setupCommands": [
+        "eco set {admin} 1000",
+        "eco set {guest} 0"
+      ],
+      "steps": [
+        {
+          "id": "transfer-admin-to-guest",
+          "actor": "admin",
+          "command": "/pay {guest} 100",
+          "waitMs": 1200,
+          "expectedMessagePattern": "Enviaste.*100",
+          "target": "guest",
+          "expectedTargetMessagePattern": "Recibiste.*100"
+        },
+        {
+          "id": "receiver-balance-display",
+          "actor": "guest",
+          "command": "/balance",
+          "waitMs": 500,
+          "expectedMessagePattern": "Tus saldos|saldo|balance"
+        },
+        {
+          "id": "admin-verifies-recipient-balance",
+          "actor": "admin",
+          "command": "/balance {guest}",
+          "waitMs": 700,
+          "expectedMessagePattern": "Saldo de.*100"
+        },
+        {
+          "id": "reject-negative-transfer",
+          "actor": "admin",
+          "command": "/pay {guest} -1",
+          "waitMs": 500,
+          "expectedMessagePattern": "Cantidad no válida",
+          "mustNotMatch": "Enviaste.*-1"
+        },
+        {
+          "id": "reject-self-transfer",
+          "actor": "admin",
+          "command": "/pay {admin} 10",
+          "waitMs": 900,
+          "expectedMessagePattern": "pagar.*a ti mismo|propio|tú mismo|tu propia",
+          "mustNotMatch": "Enviaste.*10"
+        }
+      ],
+      "cleanupCommands": [
+        "eco set {admin} 100",
+        "eco set {guest} 100"
+      ]
+    }
+  ]
 }
