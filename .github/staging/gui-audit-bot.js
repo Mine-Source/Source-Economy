@@ -1,6 +1,6 @@
 const mineflayer = require("mineflayer");
 const bot = mineflayer.createBot({ host: "127.0.0.1", port: 25566, username: "GuiAuditBot", version: false });
-const roots = ["/eco", "/balance", "/baltop", "/shop", "/markets", "/ah", "/bazaar", "/pshop", "/bank", "/stocks", "/company", "/treasury", "/ecostats", "/mailbox", "/vault", "/showcase"];
+const roots = ["/eco", "/balance", "/baltop", "/shop", "/markets", "/ah", "/bazaar", "/trade", "/pshop", "/bank", "/stocks", "/company", "/treasury", "/ecostats", "/mailbox", "/vault", "/showcase"];
 const queue = roots.map(root => ({ root, path: [] }));
 const seen = new Set();
 const clicked = new Set();
