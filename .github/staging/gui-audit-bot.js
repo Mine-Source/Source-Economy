@@ -26,7 +26,7 @@ function waitAudit(timeout = 2500) {
       const raw = message.slice(at + "STAGE_GUI_ACTIONS:".length).trim();
       if (raw === "NONE") return resolve({ title: "", slots: [], none: true });
       const split = raw.split("|");
-      resolve({ title: split[0] || "", slots: (split[1] || "").split(",").filter(Boolean).map(Number) });
+      resolve({ title: split[0] || "", slots: (split[1] || "").split(",").filter(Boolean).map(Number), fingerprint: split[2] || "" });
     }
     bot.on("messagestr", handler);
   });
@@ -71,7 +71,7 @@ bot.once("spawn", async () => {
         if (node.path.length === 0) report.roots.push({ command: node.root, menu: false });
         continue;
       }
-      const sig = state.title + "|" + state.slots.join(",");
+      const sig = state.title + "|" + state.slots.join(",") + "|" + state.fingerprint;
       report.menus.push({ command: node.root, path: node.path, title: state.title, actions: state.slots.length });
       if (node.path.length === 0) report.roots.push({ command: node.root, menu: true, title: state.title });
       for (const slot of state.slots) {
@@ -88,7 +88,7 @@ bot.once("spawn", async () => {
           if (bot.currentWindow) {
             const child = await audit();
             if (child && !child.none) {
-              const childSig = child.title + "|" + child.slots.join(",");
+              const childSig = child.title + "|" + child.slots.join(",") + "|" + child.fingerprint;
               if (childSig !== sig) queue.push({ root: node.root, path: node.path.concat(slot) });
             }
           }
