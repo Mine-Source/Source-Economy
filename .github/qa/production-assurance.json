@@ -1,0 +1,236 @@
+{
+  "schemaVersion": 1,
+  "pluginName": "Source-Economy",
+  "descriptor": "src/main/resources/plugin.yml",
+  "artifactGlob": "target/Source-Economy-*.jar",
+  "dataDirectory": "Source-Economy",
+  "yamlRoots": [
+    "src/main/resources"
+  ],
+  "commandCoverage": {
+    "enumerateAll": true
+  },
+  "permissionCoverage": {
+    "auditAllDeclared": true
+  },
+  "runtime": {
+    "paperVersion": "1.21.11",
+    "bots": 12,
+    "durationSeconds": 90,
+    "maxRssMb": 3072
+  },
+  "guiRoots": [
+    {
+      "id": "economy-hub",
+      "command": "/eco"
+    },
+    {
+      "id": "shop",
+      "command": "/shop"
+    },
+    {
+      "id": "markets",
+      "command": "/markets"
+    },
+    {
+      "id": "auction-house",
+      "command": "/ah"
+    },
+    {
+      "id": "bazaar",
+      "command": "/bazaar"
+    },
+    {
+      "id": "player-shops",
+      "command": "/pshop"
+    },
+    {
+      "id": "bank",
+      "command": "/bank"
+    },
+    {
+      "id": "stocks",
+      "command": "/stocks"
+    },
+    {
+      "id": "company",
+      "command": "/company"
+    },
+    {
+      "id": "treasury",
+      "command": "/treasury"
+    },
+    {
+      "id": "analytics",
+      "command": "/ecostats"
+    },
+    {
+      "id": "mailbox",
+      "command": "/mailbox"
+    },
+    {
+      "id": "vault",
+      "command": "/vault"
+    }
+  ],
+  "featureProbes": [
+    {
+      "id": "economy-hub",
+      "command": "/eco",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "shop",
+      "command": "/shop",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "markets",
+      "command": "/markets",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "auction-house",
+      "command": "/ah",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "bazaar",
+      "command": "/bazaar",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "player-shops",
+      "command": "/pshop",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "bank",
+      "command": "/bank",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "stocks",
+      "command": "/stocks",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "company",
+      "command": "/company",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "treasury",
+      "command": "/treasury",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "analytics",
+      "command": "/ecostats",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "mailbox",
+      "command": "/mailbox",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "vault",
+      "command": "/vault",
+      "actor": "admin",
+      "kind": "gui"
+    }
+  ],
+  "features": [
+    {
+      "id": "currency-accounts-ledger",
+      "probes": [
+        "economy-hub"
+      ]
+    },
+    {
+      "id": "shop-and-sell",
+      "probes": [
+        "shop"
+      ]
+    },
+    {
+      "id": "custom-markets",
+      "probes": [
+        "markets"
+      ]
+    },
+    {
+      "id": "auction-house",
+      "probes": [
+        "auction-house"
+      ]
+    },
+    {
+      "id": "bazaar-order-book",
+      "probes": [
+        "bazaar"
+      ]
+    },
+    {
+      "id": "player-shops",
+      "probes": [
+        "player-shops"
+      ]
+    },
+    {
+      "id": "banking",
+      "probes": [
+        "bank"
+      ]
+    },
+    {
+      "id": "stock-exchange",
+      "probes": [
+        "stocks"
+      ]
+    },
+    {
+      "id": "companies",
+      "probes": [
+        "company"
+      ]
+    },
+    {
+      "id": "treasury-and-tax",
+      "probes": [
+        "treasury"
+      ]
+    },
+    {
+      "id": "analytics",
+      "probes": [
+        "analytics"
+      ]
+    },
+    {
+      "id": "mailbox-and-escrow",
+      "probes": [
+        "mailbox"
+      ]
+    },
+    {
+      "id": "player-vault",
+      "probes": [
+        "vault"
+      ]
+    }
+  ]
+}
