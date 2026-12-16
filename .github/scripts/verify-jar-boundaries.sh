@@ -4,7 +4,7 @@ set -euo pipefail
 JAR="$(realpath "${1:?Usage: verify-jar-boundaries.sh path/to/Source-Economy.jar}")"
 CONTENTS="$(jar tf "$JAR")"
 
-for required in plugin.yml config.yml messages.yml org/sqlite/JDBC.class META-INF/services/java.sql.Driver; do
+for required in plugin.yml config.yml messages.yml org/sqlite/JDBC.class org/sqlite/core/NativeDB.class META-INF/services/java.sql.Driver; do
   if ! grep -Fqx "$required" <<< "$CONTENTS"; then
     echo "Required JAR entry missing: $required"
     exit 1
@@ -30,4 +30,5 @@ for forbidden in \
   fi
 done
 
-echo "JAR boundary verification passed: SQLite JDBC is bundled; server, optional integration, test, and staging APIs are not shaded."
+grep -Eq "^org/sqlite/native/.+\.(so|dll|dylib)$" <<< "$CONTENTS"
+echo "JAR boundary verification passed: original SQLite JDBC classes and JNI native libraries are bundled; server, optional integration, test, and staging APIs are not shaded."

@@ -60,7 +60,7 @@ public final class Db {
             Class<?> dc = Class.forName("org.sqlite.JDBC", true, getClass().getClassLoader());
             driver = (java.sql.Driver) dc.getDeclaredConstructor().newInstance();
         } catch (ReflectiveOperationException | LinkageError e) {
-            throw new IllegalStateException("Controlador SQLite (org.sqlite.JDBC) no disponible en el JAR del plugin: " + e, e);
+            throw new IllegalStateException("Controlador SQLite aislado (org.sqlite.JDBC) no disponible en el JAR del plugin: " + e, e);
         }
         plugin.getLogger().info("SQLite JDBC " + driver.getMajorVersion() + "." + driver.getMinorVersion()
                 + " cargado desde " + driver.getClass().getProtectionDomain().getCodeSource());
@@ -78,6 +78,12 @@ public final class Db {
             s.execute("PRAGMA busy_timeout=5000");
         }
         Migrations.run(this, conn);
+    }
+
+    /** Whether startup completed and the SQLite connection is still usable. */
+    public boolean isOpen() {
+        try { return conn != null && !conn.isClosed(); }
+        catch (SQLException ignored) { return false; }
     }
 
     /** Blocking access to the raw connection; only valid during startup before async use begins. */
@@ -167,6 +173,7 @@ public final class Db {
             exec.execute(() -> {
                 try {
                     File out = newBackupFile(label);
+                    if (conn == null || conn.isClosed()) throw new SQLException("Database connection is not open; backup skipped.");
                     try (Statement s = conn.createStatement()) {
                         s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
                     }

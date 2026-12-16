@@ -2,6 +2,13 @@
 
 All notable Source-Economy changes are recorded here.
 
+## [1.0.1] — 2026-12-16
+
+### Fixed
+- Relocate SQLite JDBC into the plugin namespace so the server's bundled SQLite driver cannot override the plugin's pinned driver.
+- Verify the relocated JDBC class and service registration in the distributable JAR.
+
+
 ## [1.0.0] — 2026-12-15
 
 Production release baseline prepared for the v1.0.0 tag.

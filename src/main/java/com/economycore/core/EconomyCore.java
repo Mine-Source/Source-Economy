@@ -194,7 +194,7 @@ public final class EconomyCore extends JavaPlugin {
         }
         getServer().getServicesManager().unregisterAll(this);
         if (db != null) {
-            if (getConfig().getBoolean("database.backup.on-shutdown", false)) {
+            if (db.isOpen() && getConfig().getBoolean("database.backup.on-shutdown", false)) {
                 try { db.backup("economy-shutdown").get(30, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { getLogger().warning("Backup de apagado falló: " + e); }
             }
             db.shutdown();
