@@ -57,10 +57,10 @@ public final class Db {
         // so it does not depend on what DriverManager happens to see from the server's ClassLoader.
         java.sql.Driver driver;
         try {
-            Class<?> dc = Class.forName("org.sqlite.JDBC", true, getClass().getClassLoader());
+            Class<?> dc = Class.forName("com.economycore.lib.sqlite.JDBC", true, getClass().getClassLoader());
             driver = (java.sql.Driver) dc.getDeclaredConstructor().newInstance();
         } catch (ReflectiveOperationException | LinkageError e) {
-            throw new IllegalStateException("Controlador SQLite (org.sqlite.JDBC) no disponible en el JAR del plugin: " + e, e);
+            throw new IllegalStateException("Controlador SQLite aislado (com.economycore.lib.sqlite.JDBC) no disponible en el JAR del plugin: " + e, e);
         }
         plugin.getLogger().info("SQLite JDBC " + driver.getMajorVersion() + "." + driver.getMinorVersion()
                 + " cargado desde " + driver.getClass().getProtectionDomain().getCodeSource());
@@ -250,7 +250,7 @@ public final class Db {
 
     private void verifyBackup(File candidate) throws Exception {
         java.sql.Driver driver;
-        Class<?> type = Class.forName("org.sqlite.JDBC", true, getClass().getClassLoader());
+        Class<?> type = Class.forName("com.economycore.lib.sqlite.JDBC", true, getClass().getClassLoader());
         driver = (java.sql.Driver) type.getDeclaredConstructor().newInstance();
         try (Connection check = driver.connect("jdbc:sqlite:" + candidate.getAbsolutePath(), new java.util.Properties())) {
             if (check == null) throw new SQLException("SQLite rejected the backup file.");
