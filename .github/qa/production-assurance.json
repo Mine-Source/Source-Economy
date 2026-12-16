@@ -11,7 +11,8 @@
     "enumerateAll": true
   },
   "permissionCoverage": {
-    "auditAllDeclared": true
+    "auditAllDeclared": true,
+    "requireDescriptions": false
   },
   "runtime": {
     "paperVersion": "1.21.11",
