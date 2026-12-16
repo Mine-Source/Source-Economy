@@ -12,7 +12,7 @@
   <description>Advanced economy suite for Paper, Spigot and Purpur 1.21.11</description>
 
   <properties>
-    <revision>1.0.0</revision>
+    <revision>1.0.1</revision>
     <maven.compiler.release>21</maven.compiler.release>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.build.outputTimestamp>2026-12-15T00:00:00Z</project.build.outputTimestamp>
@@ -180,6 +180,12 @@
                   <include>org.xerial:sqlite-jdbc</include>
                 </includes>
               </artifactSet>
+              <relocations>
+                <relocation>
+                  <pattern>org.sqlite</pattern>
+                  <shadedPattern>com.economycore.lib.sqlite</shadedPattern>
+                </relocation>
+              </relocations>
               <filters>
                 <filter>
                   <artifact>*:*</artifact>
