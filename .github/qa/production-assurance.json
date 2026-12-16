@@ -27,35 +27,43 @@
     },
     {
       "id": "shop",
-      "command": "/shop"
+      "command": "/shop",
+      "actor": "guest"
     },
     {
       "id": "markets",
-      "command": "/markets"
+      "command": "/markets",
+      "actor": "guest"
     },
     {
       "id": "auction-house",
-      "command": "/ah"
+      "command": "/ah",
+      "actor": "guest"
     },
     {
       "id": "bazaar",
-      "command": "/bazaar"
+      "command": "/bazaar",
+      "actor": "guest"
     },
     {
       "id": "player-shops",
-      "command": "/pshop"
+      "command": "/pshop",
+      "actor": "guest"
     },
     {
       "id": "bank",
-      "command": "/bank"
+      "command": "/bank",
+      "actor": "guest"
     },
     {
       "id": "stocks",
-      "command": "/stocks"
+      "command": "/stocks",
+      "actor": "guest"
     },
     {
       "id": "company",
-      "command": "/company"
+      "command": "/company",
+      "actor": "guest"
     },
     {
       "id": "treasury",
@@ -67,11 +75,13 @@
     },
     {
       "id": "mailbox",
-      "command": "/mailbox"
+      "command": "/mailbox",
+      "actor": "guest"
     },
     {
       "id": "vault",
-      "command": "/vault"
+      "command": "/vault",
+      "actor": "guest"
     }
   ],
   "featureProbes": [
@@ -233,5 +243,10 @@
         "vault"
       ]
     }
-  ]
+  ],
+  "guiCoverage": {
+    "maxDepth": 2,
+    "maxMenus": 20,
+    "maxButtons": 100
+  }
 }
