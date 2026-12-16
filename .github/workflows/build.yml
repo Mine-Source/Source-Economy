@@ -47,7 +47,7 @@ jobs:
           jar tf "$JAR" | grep -qx 'plugin.yml'
           jar tf "$JAR" | grep -qx 'config.yml'
           jar tf "$JAR" | grep -qx 'messages.yml'
-          jar tf "$JAR" | grep -qx 'org/sqlite/JDBC.class'
+          jar tf "$JAR" | grep -qx 'com/economycore/lib/sqlite/JDBC.class'
 
       - name: Compile and run tests against Spigot API
         shell: bash
@@ -79,7 +79,7 @@ jobs:
           JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$JAR"
           jar tf "$JAR" | grep -qx 'plugin.yml'
-          jar tf "$JAR" | grep -qx 'org/sqlite/JDBC.class'
+          jar tf "$JAR" | grep -qx 'com/economycore/lib/sqlite/JDBC.class'
           echo "Verified final cross-platform package: $JAR"
 
       - name: Verify ecosystem and shaded-JAR boundaries
