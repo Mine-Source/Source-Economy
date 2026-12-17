@@ -245,9 +245,9 @@
     }
   ],
   "guiCoverage": {
-    "maxDepth": 2,
-    "maxMenus": 20,
-    "maxButtons": 100
+    "maxDepth": 3,
+    "maxMenus": 40,
+    "maxButtons": 500
   },
   "runnerContract": 2,
   "scenarios": [
@@ -280,7 +280,7 @@
           "actor": "admin",
           "command": "/balance {guest}",
           "waitMs": 700,
-          "expectedMessagePattern": "Saldo de.*100"
+          "expectedMessagePattern": "Saldo de[\\\\s\\\\S]*100"
         },
         {
           "id": "reject-negative-transfer",
@@ -305,5 +305,5 @@
       ]
     }
   ],
-  "assuranceRevision": "shared-runner-80feaa8"
+  "assuranceRevision": "shared-runner-2c26e41"
 }
