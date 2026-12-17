@@ -1,0 +1,203 @@
+{
+  "schemaVersion": 1,
+  "runnerContract": 3,
+  "plugin": {
+    "id": "replace-me",
+    "name": "Replace Me",
+    "repository": "Mine-Source/replace-me",
+    "module": "server",
+    "domain": "generic",
+    "capabilities": [
+      "lifecycle"
+    ]
+  },
+  "artifact": {
+    "path": "target/replace-me.jar",
+    "descriptor": "src/main/resources/plugin.yml",
+    "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "sameArtifactAcrossPlatforms": true
+  },
+  "platforms": [
+    {
+      "name": "Paper",
+      "minecraftVersion": "REPLACE",
+      "serverVersion": "REPLACE_STABLE_BUILD",
+      "javaVersion": 21,
+      "required": true,
+      "serverJarPath": "artifacts/paper.jar",
+      "serverJarSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "javaExecutable": "java"
+    },
+    {
+      "name": "Spigot",
+      "minecraftVersion": "REPLACE",
+      "serverVersion": "REPLACE_STABLE_BUILD",
+      "javaVersion": 21,
+      "required": true,
+      "serverJarPath": "artifacts/spigot.jar",
+      "serverJarSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "javaExecutable": "java"
+    }
+  ],
+  "inventory": {
+    "commands": [],
+    "permissions": [],
+    "features": [],
+    "gui": [],
+    "integrations": [],
+    "events": [],
+    "publicApis": [],
+    "configuration": [],
+    "messageSources": []
+  },
+  "execution": {
+    "actors": [
+      {
+        "id": "console",
+        "role": "console",
+        "permissions": []
+      },
+      {
+        "id": "operator",
+        "role": "admin",
+        "permissions": [
+          "*"
+        ],
+        "operator": true
+      },
+      {
+        "id": "moderator",
+        "role": "moderator",
+        "permissions": []
+      },
+      {
+        "id": "player",
+        "role": "player",
+        "permissions": []
+      },
+      {
+        "id": "guest",
+        "role": "guest",
+        "permissions": []
+      },
+      {
+        "id": "target",
+        "role": "target",
+        "permissions": []
+      },
+      {
+        "id": "observer",
+        "role": "bystander",
+        "permissions": []
+      },
+      {
+        "id": "issuer",
+        "role": "issuer",
+        "permissions": []
+      }
+    ],
+    "timeouts": {
+      "startupSeconds": 180,
+      "stepSeconds": 30,
+      "scenarioSeconds": 180,
+      "shutdownSeconds": 30
+    },
+    "scenarioPolicy": {
+      "failOnMissingAssertions": true,
+      "failOnCleanupFailure": true,
+      "failOnSkippedRequired": true
+    },
+    "permissionBridgeJarPath": "runner/adapters/minecraft/permission-bridge/target/minesource-qa-bridge.jar",
+    "permissionBridgeSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+    "permissionBridgeApiVersion": "1.21.11-R0.1-SNAPSHOT",
+    "clientVersion": "1.21.11"
+  },
+  "messagePolicies": [],
+  "scenarios": [],
+  "pokaYoke": {
+    "requiredDimensions": [
+      "invalid-input",
+      "missing-input",
+      "boundaries",
+      "permission-denial",
+      "wrong-sender",
+      "duplicate",
+      "replay",
+      "concurrency",
+      "stale-state",
+      "disconnect",
+      "persistence-failure",
+      "rollback",
+      "rate-limit",
+      "resource-exhaustion",
+      "reload-disable",
+      "integration-absent",
+      "privacy-leak"
+    ],
+    "negativeCasePolicy": "fail-closed"
+  },
+  "security": {
+    "staticAnalysis": [
+      "spotbugs",
+      "findsecbugs",
+      "custom-rules"
+    ],
+    "dependencyAudit": [
+      "osv-scanner",
+      "dependency-review",
+      "sbom"
+    ],
+    "secretScan": true,
+    "adversarialTests": [
+      "fuzz",
+      "property-based",
+      "permission-escalation",
+      "input-abuse",
+      "replay",
+      "race-condition",
+      "resource-exhaustion"
+    ],
+    "sandboxOnly": true,
+    "fuzzBudget": {
+      "maxCases": 10000,
+      "maxSeconds": 300,
+      "seed": "replace-with-commit-derived-seed"
+    }
+  },
+  "performance": {
+    "baselineRequired": true,
+    "loadProfiles": [
+      {
+        "id": "smoke",
+        "players": 2,
+        "durationSeconds": 60,
+        "actionsPerSecond": 1,
+        "command": "/help",
+        "actorIds": [
+          "player",
+          "guest"
+        ],
+        "minimumRateRatio": 0.9
+      }
+    ],
+    "budgets": {
+      "maxMsptDeltaP95": 2,
+      "maxHeapDeltaMb": 128,
+      "maxTaskLeakCount": 0,
+      "maxTickIntervalDeltaP95Ms": 5,
+      "maxGcCollectionsDelta": 100,
+      "maxProcessCpuLoadP95": 0.98
+    },
+    "warmupSeconds": 10
+  },
+  "evidence": {
+    "json": true,
+    "junit": true,
+    "serverLogs": true,
+    "clientLogs": true,
+    "metrics": true,
+    "jfr": true,
+    "sha256": true,
+    "runnerVersion": true
+  }
+}

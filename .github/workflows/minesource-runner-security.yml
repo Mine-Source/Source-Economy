@@ -1,0 +1,66 @@
+name: Analyze Universal Runner Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+concurrency:
+  group: runner-codeql-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  javascript:
+    name: CodeQL JavaScript analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: javascript
+          queries: security-extended
+      - name: Analyze JavaScript
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:javascript
+
+  java:
+    name: CodeQL Java bridge analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: java
+          build-mode: manual
+          queries: security-extended
+      - name: Build the test-only Bukkit bridge under CodeQL tracing
+        shell: bash
+        run: |
+          BRIDGE_POM="runner/adapters/minecraft/permission-bridge/pom.xml"
+          if [[ ! -f "$BRIDGE_POM" ]]; then
+            BRIDGE_POM=".github/minesource-assurance/runner/adapters/minecraft/permission-bridge/pom.xml"
+          fi
+          test -f "$BRIDGE_POM" || { echo "QA bridge POM not found in the source repo or vendored kit." >&2; exit 1; }
+          mvn -B -f "$BRIDGE_POM" -DpaperApiVersion=1.21.11-R0.1-SNAPSHOT -DskipTests clean package
+      - name: Analyze Java
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:java

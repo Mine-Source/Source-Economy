@@ -1,0 +1,439 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Mine-Source/MineSource-Universe/schemas/runner-v2-manifest.schema.json",
+  "title": "MineSource Shared Runner Contract v2 Manifest",
+  "description": "Compatibility schema for the current Mine-Source ephemeral Paper + Mineflayer assurance runner. This is distinct from the normalized Universe manifest contract.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "pluginName",
+    "descriptor",
+    "artifactGlob",
+    "runtime",
+    "guiRoots",
+    "featureProbes",
+    "features",
+    "runnerContract"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "pluginName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "descriptor": {
+      "type": "string",
+      "minLength": 1
+    },
+    "artifactGlob": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dataDirectory": {
+      "type": "string",
+      "minLength": 1
+    },
+    "yamlRoots": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "commandCoverage": {
+      "type": "object",
+      "required": [
+        "enumerateAll"
+      ],
+      "properties": {
+        "enumerateAll": {
+          "const": true
+        },
+        "source": {
+          "enum": [
+            "descriptor",
+            "programmatic"
+          ]
+        },
+        "programmaticCommands": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/command"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "permissionCoverage": {
+      "type": "object",
+      "required": [
+        "auditAllDeclared"
+      ],
+      "properties": {
+        "auditAllDeclared": {
+          "const": true
+        },
+        "requireDescriptions": {
+          "type": "boolean"
+        },
+        "requireAllChildrenDeclared": {
+          "type": "boolean"
+        },
+        "allowImplicitChildren": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": true
+    },
+    "runtime": {
+      "type": "object",
+      "required": [
+        "bots",
+        "durationSeconds"
+      ],
+      "properties": {
+        "paperVersion": {
+          "type": "string"
+        },
+        "bots": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 32
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "minimum": 30,
+          "maximum": 900
+        },
+        "maxRssMb": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "additionalProperties": true
+    },
+    "guiRoots": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/guiRoot"
+      }
+    },
+    "featureProbes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/featureProbe"
+      }
+    },
+    "features": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "probes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "probes": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "guiCoverage": {
+      "type": "object",
+      "properties": {
+        "maxDepth": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5
+        },
+        "maxMenus": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "maxButtons": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "disabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": true
+    },
+    "runnerContract": {
+      "const": 2
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scenario"
+      }
+    },
+    "assuranceRevision": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "command": {
+      "type": "object",
+      "properties": {
+        "permission": {
+          "type": "string"
+        },
+        "aliases": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "guiRoot": {
+      "type": "object",
+      "required": [
+        "id",
+        "command"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "actor": {
+          "enum": [
+            "admin",
+            "guest"
+          ]
+        },
+        "titlePattern": {
+          "type": "string"
+        },
+        "buttonFixtures": {
+          "type": "array"
+        }
+      },
+      "additionalProperties": true
+    },
+    "featureProbe": {
+      "type": "object",
+      "required": [
+        "id",
+        "command",
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string",
+          "pattern": "^/"
+        },
+        "actor": {
+          "enum": [
+            "admin",
+            "guest"
+          ]
+        },
+        "kind": {
+          "enum": [
+            "gui",
+            "dispatch"
+          ]
+        },
+        "expect": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": true
+    },
+    "scenario": {
+      "type": "object",
+      "required": [
+        "id",
+        "steps"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stateChanges": {
+          "type": "boolean"
+        },
+        "setupCommands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "actor": {
+                "enum": [
+                  "admin",
+                  "guest"
+                ]
+              },
+              "command": {
+                "type": "string"
+              },
+              "rcon": {
+                "type": "string"
+              },
+              "waitMs": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "expectedMessagePattern": {
+                "type": "string"
+              },
+              "expectedTargetMessagePattern": {
+                "type": "string"
+              },
+              "expectedRconPattern": {
+                "type": "string"
+              },
+              "mustNotMatch": {
+                "type": "string"
+              },
+              "capture": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "pattern"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "pattern": {
+                    "type": "string"
+                  },
+                  "group": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "source": {
+                    "enum": [
+                      "actor",
+                      "target"
+                    ]
+                  }
+                },
+                "additionalProperties": true
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "cleanupCommands": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "cleanupSteps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "actor",
+              "command"
+            ],
+            "properties": {
+              "actor": {
+                "enum": [
+                  "admin",
+                  "guest"
+                ]
+              },
+              "command": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "stateChanges": {
+                "const": true
+              }
+            },
+            "required": [
+              "stateChanges"
+            ]
+          },
+          "then": {
+            "anyOf": [
+              {
+                "required": [
+                  "cleanupCommands"
+                ],
+                "properties": {
+                  "cleanupCommands": {
+                    "minItems": 1
+                  }
+                }
+              },
+              {
+                "required": [
+                  "cleanupSteps"
+                ],
+                "properties": {
+                  "cleanupSteps": {
+                    "minItems": 1
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}
