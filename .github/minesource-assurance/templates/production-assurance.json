@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "plugin": {
+    "id": "replace-me",
+    "name": "Replace Me",
+    "repository": "Mine-Source/replace-me",
+    "platforms": [
+      "Paper",
+      "Spigot"
+    ],
+    "minecraftVersions": [],
+    "javaVersions": []
+  },
+  "inventory": {
+    "commands": [],
+    "permissions": [],
+    "features": [],
+    "gui": [],
+    "integrations": [],
+    "publicApis": [],
+    "listeners": [],
+    "configurationKeys": []
+  },
+  "runtime": {
+    "serverVersions": [],
+    "bots": 2,
+    "durationSeconds": 60,
+    "startupTimeoutSeconds": 90
+  },
+  "scenarios": [],
+  "thresholds": {
+    "maxStartupErrors": 0,
+    "maxUnhandledExceptions": 0,
+    "maxSkippedRequiredTests": 0
+  },
+  "evidence": {
+    "junit": true,
+    "jsonReport": true,
+    "serverLogs": true,
+    "artifactHashes": true
+  }
+}

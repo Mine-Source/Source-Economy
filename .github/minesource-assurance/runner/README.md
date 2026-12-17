@@ -23,6 +23,14 @@ El crawler solo intenta navegar por slots cuyos nombres internos aparecen en `al
 
 Por tanto, cada manifiesto debe incluir únicamente ítems de navegación previamente auditados en el plugin bajo prueba. No incluir botones de compra, confirmación, eliminación, ejecución, edición ni acciones desconocidas. Si no se puede demostrar externamente que un ítem es navegación inocua, excluirlo del allowlist y probarlo mediante un escenario explícito con fixture, precondiciones, postcondiciones y cleanup. El crawler no debe describirse como sandbox ni como garantía autónoma de solo lectura.
 
+## Crear un manifiesto inicial sin certificar
+
+Después de compilar el JAR, genera un borrador a partir del descriptor empaquetado:
+
+    node runner/cli.mjs scaffold target/SourceCore.jar .github/qa/production-assurance.json --id source-core --repository Mine-Source/Source-Core --domain core --capabilities lifecycle,items,world-management,public-api --platforms Paper,Spigot,Purpur --minecraft-version 1.21.11
+
+El scaffold inventaría comandos, permisos y dependencias detectables, y crea TODOs para las superficies del dominio. **Queda bloqueado deliberadamente** hasta que se implementen pasos/assertions reales, allowlists GUI, escenarios y evidencias. No lo uses como certificación ni marques placeholders como cobertura.
+
 ## Exportar el kit para copiarlo a otros repositorios\n\nDesde la raíz de MineSource-Universe:\n\n    node scripts/export-assurance-kit.mjs\n\nEl kit aparece en `dist/minesource-assurance-kit/`. Copia su contenido a `.github/minesource-assurance/` del plugin destino y mueve los workflows incluidos a `.github/workflows/`. Consulta el `README.md` incluido en el kit para los pasos de integración.\n\n## Uso local del motor
 
 Desde la raíz del repositorio:
