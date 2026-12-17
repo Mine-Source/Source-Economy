@@ -1,0 +1,309 @@
+{
+  "schemaVersion": 1,
+  "pluginName": "Source-Economy",
+  "descriptor": "src/main/resources/plugin.yml",
+  "artifactGlob": "target/Source-Economy-*.jar",
+  "dataDirectory": "Source-Economy",
+  "yamlRoots": [
+    "src/main/resources"
+  ],
+  "commandCoverage": {
+    "enumerateAll": true
+  },
+  "permissionCoverage": {
+    "auditAllDeclared": true,
+    "requireDescriptions": false
+  },
+  "runtime": {
+    "paperVersion": "1.21.11",
+    "bots": 12,
+    "durationSeconds": 90,
+    "maxRssMb": 3072
+  },
+  "guiRoots": [
+    {
+      "id": "economy-hub",
+      "command": "/eco"
+    },
+    {
+      "id": "shop",
+      "command": "/shop",
+      "actor": "guest"
+    },
+    {
+      "id": "markets",
+      "command": "/markets",
+      "actor": "guest"
+    },
+    {
+      "id": "auction-house",
+      "command": "/ah",
+      "actor": "guest"
+    },
+    {
+      "id": "bazaar",
+      "command": "/bazaar",
+      "actor": "guest"
+    },
+    {
+      "id": "player-shops",
+      "command": "/pshop",
+      "actor": "guest"
+    },
+    {
+      "id": "bank",
+      "command": "/bank",
+      "actor": "guest"
+    },
+    {
+      "id": "stocks",
+      "command": "/stocks",
+      "actor": "guest"
+    },
+    {
+      "id": "company",
+      "command": "/company",
+      "actor": "guest"
+    },
+    {
+      "id": "treasury",
+      "command": "/treasury"
+    },
+    {
+      "id": "analytics",
+      "command": "/ecostats"
+    },
+    {
+      "id": "mailbox",
+      "command": "/mailbox",
+      "actor": "guest"
+    },
+    {
+      "id": "vault",
+      "command": "/vault",
+      "actor": "guest"
+    }
+  ],
+  "featureProbes": [
+    {
+      "id": "economy-hub",
+      "command": "/eco",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "shop",
+      "command": "/shop",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "markets",
+      "command": "/markets",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "auction-house",
+      "command": "/ah",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "bazaar",
+      "command": "/bazaar",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "player-shops",
+      "command": "/pshop",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "bank",
+      "command": "/bank",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "stocks",
+      "command": "/stocks",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "company",
+      "command": "/company",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "treasury",
+      "command": "/treasury",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "analytics",
+      "command": "/ecostats",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "mailbox",
+      "command": "/mailbox",
+      "actor": "admin",
+      "kind": "gui"
+    },
+    {
+      "id": "vault",
+      "command": "/vault",
+      "actor": "admin",
+      "kind": "gui"
+    }
+  ],
+  "features": [
+    {
+      "id": "currency-accounts-ledger",
+      "probes": [
+        "economy-hub"
+      ]
+    },
+    {
+      "id": "shop-and-sell",
+      "probes": [
+        "shop"
+      ]
+    },
+    {
+      "id": "custom-markets",
+      "probes": [
+        "markets"
+      ]
+    },
+    {
+      "id": "auction-house",
+      "probes": [
+        "auction-house"
+      ]
+    },
+    {
+      "id": "bazaar-order-book",
+      "probes": [
+        "bazaar"
+      ]
+    },
+    {
+      "id": "player-shops",
+      "probes": [
+        "player-shops"
+      ]
+    },
+    {
+      "id": "banking",
+      "probes": [
+        "bank"
+      ]
+    },
+    {
+      "id": "stock-exchange",
+      "probes": [
+        "stocks"
+      ]
+    },
+    {
+      "id": "companies",
+      "probes": [
+        "company"
+      ]
+    },
+    {
+      "id": "treasury-and-tax",
+      "probes": [
+        "treasury"
+      ]
+    },
+    {
+      "id": "analytics",
+      "probes": [
+        "analytics"
+      ]
+    },
+    {
+      "id": "mailbox-and-escrow",
+      "probes": [
+        "mailbox"
+      ]
+    },
+    {
+      "id": "player-vault",
+      "probes": [
+        "vault"
+      ]
+    }
+  ],
+  "guiCoverage": {
+    "maxDepth": 3,
+    "maxMenus": 40,
+    "maxButtons": 500
+  },
+  "runnerContract": 2,
+  "scenarios": [
+    {
+      "id": "economy-transfer-and-validation",
+      "stateChanges": true,
+      "setupCommands": [
+        "eco set {admin} 1000",
+        "eco set {guest} 0"
+      ],
+      "steps": [
+        {
+          "id": "transfer-admin-to-guest",
+          "actor": "admin",
+          "command": "/pay {guest} 100",
+          "waitMs": 1200,
+          "expectedMessagePattern": "Enviaste.*100",
+          "target": "guest",
+          "expectedTargetMessagePattern": "Recibiste.*100"
+        },
+        {
+          "id": "receiver-balance-display",
+          "actor": "guest",
+          "command": "/balance",
+          "waitMs": 500,
+          "expectedMessagePattern": "Tus saldos|saldo|balance"
+        },
+        {
+          "id": "admin-verifies-recipient-balance",
+          "actor": "admin",
+          "command": "/balance {guest}",
+          "waitMs": 700,
+          "expectedMessagePattern": "Saldo de[\\s\\S]*100"
+        },
+        {
+          "id": "reject-negative-transfer",
+          "actor": "admin",
+          "command": "/pay {guest} -1",
+          "waitMs": 500,
+          "expectedMessagePattern": "Cantidad no válida",
+          "mustNotMatch": "Enviaste.*-1"
+        },
+        {
+          "id": "reject-self-transfer",
+          "actor": "admin",
+          "command": "/pay {admin} 10",
+          "waitMs": 900,
+          "expectedMessagePattern": "pagar.*a ti mismo|propio|tú mismo|tu propia",
+          "mustNotMatch": "Enviaste.*10"
+        }
+      ],
+      "cleanupCommands": [
+        "eco set {admin} 100",
+        "eco set {guest} 100"
+      ]
+    }
+  ],
+  "assuranceRevision": "shared-runner-2c26e41"
+}

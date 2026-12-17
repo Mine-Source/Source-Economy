@@ -1,0 +1,63 @@
+name: MineSource Assurance Kit Validation
+
+on:
+  pull_request:
+    paths:
+      - '.github/minesource-assurance/**'
+      - '.github/workflows/minesource-assurance-validation.yml'
+      - '.github/workflows/reusable-minecraft-production-assurance.yml'
+  push:
+    branches: [main, master]
+    paths:
+      - '.github/minesource-assurance/**'
+      - '.github/workflows/minesource-assurance-validation.yml'
+      - '.github/workflows/reusable-minecraft-production-assurance.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: minesource-assurance-kit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-kit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Install vendored runner dependencies
+        working-directory: .github/minesource-assurance
+        run: npm install --prefix runner --ignore-scripts --no-audit --no-fund
+      - name: Audit vendored runner dependencies
+        working-directory: .github/minesource-assurance
+        run: npm audit --prefix runner --audit-level=high
+      - name: Run vendored runner self-tests
+        working-directory: .github/minesource-assurance
+        run: node --test runner/tests/*.test.mjs
+      - name: Compile test-only Bukkit bridge
+        working-directory: .github/minesource-assurance
+        run: mvn -B -f runner/adapters/minecraft/permission-bridge/pom.xml -DpaperApiVersion=1.21.11-R0.1-SNAPSHOT -DskipTests clean package
+      - name: Verify SQLite sandbox and recovery contract
+        working-directory: .github/minesource-assurance
+        shell: bash
+        run: |
+          set -euo pipefail
+          bridge="runner/adapters/minecraft/permission-bridge/target/minesource-qa-bridge.jar"
+          test -s "$bridge"
+          test_dir="$(mktemp -d)"
+          trap 'rm -rf "$test_dir"' EXIT
+          javac -cp "$bridge" -d "$test_dir" runner/tools/SqliteLockSmokeTest.java
+          java -cp "$test_dir:$bridge" dev.minesource.qa.SqliteLockSmokeTest

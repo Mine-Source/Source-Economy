@@ -1,0 +1,20 @@
+name: MineSource Production Assurance
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  assurance:
+    uses: ./.github/workflows/reusable-minecraft-production-assurance.yml
+    with:
+      manifest_path: .github/qa/production-assurance.json
+      plugin_jar_path: target/REPLACE_WITH_EXACT_PLUGIN_JAR.jar
+      minecraft_version: '1.21.11'
+      java_version: '21'
+      spigot_buildtools_sha256: ${{ vars.SPIGOT_BUILDTOOLS_SHA256 }}

@@ -1,0 +1,1245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Mine-Source/MineSource-Universe/schemas/runner-v3-manifest.schema.json",
+  "title": "MineSource Universal Production Assurance Manifest v3",
+  "description": "Strict, plugin-neutral contract for functional, security, Poka-Yoke, message-routing, compatibility and performance assurance.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "runnerContract",
+    "plugin",
+    "artifact",
+    "platforms",
+    "inventory",
+    "execution",
+    "messagePolicies",
+    "scenarios",
+    "pokaYoke",
+    "security",
+    "performance",
+    "evidence"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "runnerContract": {
+      "const": 3
+    },
+    "plugin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name",
+        "repository",
+        "domain",
+        "capabilities"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        },
+        "module": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "domain": {
+          "enum": [
+            "chat",
+            "economy",
+            "warp",
+            "games",
+            "cosmetics",
+            "admin",
+            "core",
+            "anticheat",
+            "generic"
+          ]
+        },
+        "capabilities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{1,63}$"
+          },
+          "maxItems": 500
+        }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "descriptor",
+        "sha256",
+        "sameArtifactAcrossPlatforms"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "descriptor": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "sameArtifactAcrossPlatforms": {
+          "const": true
+        }
+      }
+    },
+    "platforms": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "minecraftVersion",
+          "serverVersion",
+          "javaVersion",
+          "required"
+        ],
+        "properties": {
+          "name": {
+            "enum": [
+              "Paper",
+              "Spigot",
+              "Purpur",
+              "Velocity"
+            ]
+          },
+          "minecraftVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "serverVersion": {
+            "type": "string",
+            "minLength": 1
+          },
+          "javaVersion": {
+            "type": "integer",
+            "minimum": 17
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "proxyModule": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "serverJarPath": {
+            "type": "string",
+            "minLength": 1
+          },
+          "serverJarSha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "javaExecutable": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "maxItems": 8
+    },
+    "inventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "commands",
+        "permissions",
+        "features",
+        "gui",
+        "integrations",
+        "events",
+        "publicApis",
+        "configuration",
+        "messageSources"
+      ],
+      "properties": {
+        "commands": {
+          "$ref": "#/$defs/surfaceArray"
+        },
+        "permissions": {
+          "$ref": "#/$defs/surfaceArray"
+        },
+        "features": {
+          "$ref": "#/$defs/surfaceArray"
+        },
+        "gui": {
+          "$ref": "#/$defs/surfaceArray"
+        },
+        "integrations": {
+          "$ref": "#/$defs/surfaceArray"
+        },
+        "events": {
+          "$ref": "#/$defs/surfaceArray"
+        },
+        "publicApis": {
+          "$ref": "#/$defs/surfaceArray"
+        },
+        "configuration": {
+          "$ref": "#/$defs/surfaceArray"
+        },
+        "messageSources": {
+          "$ref": "#/$defs/surfaceArray"
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actors",
+        "timeouts",
+        "scenarioPolicy",
+        "permissionBridgeJarPath",
+        "permissionBridgeSha256",
+        "permissionBridgeApiVersion",
+        "clientVersion"
+      ],
+      "properties": {
+        "actors": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 65,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "role",
+              "permissions"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "role": {
+                "enum": [
+                  "console",
+                  "admin",
+                  "moderator",
+                  "player",
+                  "guest",
+                  "target",
+                  "bystander",
+                  "automation",
+                  "issuer"
+                ]
+              },
+              "permissions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 256
+              },
+              "operator": {
+                "type": "boolean"
+              },
+              "world": {
+                "type": "string"
+              },
+              "deniedPermissions": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "maxItems": 256
+              }
+            }
+          }
+        },
+        "timeouts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "startupSeconds",
+            "stepSeconds",
+            "scenarioSeconds",
+            "shutdownSeconds"
+          ],
+          "properties": {
+            "startupSeconds": {
+              "type": "integer",
+              "minimum": 30,
+              "maximum": 600
+            },
+            "stepSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 180
+            },
+            "scenarioSeconds": {
+              "type": "integer",
+              "minimum": 10,
+              "maximum": 1800
+            },
+            "shutdownSeconds": {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 120
+            }
+          }
+        },
+        "scenarioPolicy": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "failOnMissingAssertions",
+            "failOnCleanupFailure",
+            "failOnSkippedRequired"
+          ],
+          "properties": {
+            "failOnMissingAssertions": {
+              "const": true
+            },
+            "failOnCleanupFailure": {
+              "const": true
+            },
+            "failOnSkippedRequired": {
+              "const": true
+            }
+          }
+        },
+        "clientVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "permissionBridgeJarPath": {
+          "type": "string",
+          "minLength": 1
+        },
+        "permissionBridgeSha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        },
+        "permissionBridgeApiVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "supportPlugins": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "jarPath",
+              "sha256"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1
+              },
+              "jarPath": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-fA-F0-9]{64}$"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "notes": {
+                "type": "string"
+              }
+            }
+          },
+          "maxItems": 64
+        }
+      }
+    },
+    "messagePolicies": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/messagePolicy"
+      },
+      "maxItems": 500
+    },
+    "scenarios": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scenario"
+      },
+      "maxItems": 500
+    },
+    "pokaYoke": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "requiredDimensions",
+        "negativeCasePolicy"
+      ],
+      "properties": {
+        "requiredDimensions": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 10,
+          "items": {
+            "enum": [
+              "invalid-input",
+              "missing-input",
+              "boundaries",
+              "permission-denial",
+              "wrong-sender",
+              "duplicate",
+              "replay",
+              "concurrency",
+              "stale-state",
+              "disconnect",
+              "persistence-failure",
+              "rollback",
+              "rate-limit",
+              "resource-exhaustion",
+              "reload-disable",
+              "cross-world",
+              "integration-absent",
+              "integration-incompatible",
+              "privacy-leak"
+            ]
+          },
+          "maxItems": 64
+        },
+        "negativeCasePolicy": {
+          "const": "fail-closed"
+        },
+        "notApplicableDimensions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "dimension",
+              "justification"
+            ],
+            "properties": {
+              "dimension": {
+                "enum": [
+                  "invalid-input",
+                  "missing-input",
+                  "boundaries",
+                  "permission-denial",
+                  "wrong-sender",
+                  "duplicate",
+                  "replay",
+                  "concurrency",
+                  "stale-state",
+                  "disconnect",
+                  "persistence-failure",
+                  "rollback",
+                  "rate-limit",
+                  "resource-exhaustion",
+                  "reload-disable",
+                  "cross-world",
+                  "integration-absent",
+                  "integration-incompatible",
+                  "privacy-leak"
+                ]
+              },
+              "justification": {
+                "type": "string",
+                "minLength": 20,
+                "maxLength": 1000
+              }
+            }
+          },
+          "maxItems": 500
+        },
+        "riskAcceptanceFile": {
+          "type": "string"
+        }
+      }
+    },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "staticAnalysis",
+        "dependencyAudit",
+        "secretScan",
+        "adversarialTests",
+        "sandboxOnly"
+      ],
+      "properties": {
+        "staticAnalysis": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "codeql",
+              "semgrep",
+              "spotbugs",
+              "findsecbugs",
+              "pmd",
+              "custom-rules"
+            ]
+          },
+          "maxItems": 500
+        },
+        "dependencyAudit": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "osv-scanner",
+              "dependency-check",
+              "dependency-review",
+              "sbom"
+            ]
+          },
+          "maxItems": 500
+        },
+        "secretScan": {
+          "const": true
+        },
+        "adversarialTests": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "fuzz",
+              "property-based",
+              "mutation",
+              "permission-escalation",
+              "input-abuse",
+              "packet-abuse",
+              "storage-tampering",
+              "path-traversal",
+              "injection",
+              "replay",
+              "race-condition",
+              "resource-exhaustion"
+            ]
+          },
+          "maxItems": 500
+        },
+        "sandboxOnly": {
+          "const": true
+        },
+        "fuzzBudget": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "maxCases",
+            "maxSeconds",
+            "seed"
+          ],
+          "properties": {
+            "maxCases": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "maxSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3600
+            },
+            "seed": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "performance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "baselineRequired",
+        "loadProfiles",
+        "budgets"
+      ],
+      "properties": {
+        "baselineRequired": {
+          "const": true
+        },
+        "loadProfiles": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "players",
+              "durationSeconds",
+              "command",
+              "actorIds"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "players": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              },
+              "durationSeconds": {
+                "type": "integer",
+                "minimum": 30,
+                "maximum": 3600
+              },
+              "actionsPerSecond": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1000
+              },
+              "notes": {
+                "type": "string"
+              },
+              "command": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 256,
+                "pattern": "^/[^\\r\\n]+$"
+              },
+              "actorIds": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 64,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "minimumRateRatio": {
+                "type": "number",
+                "minimum": 0.5,
+                "maximum": 1,
+                "default": 0.9
+              }
+            }
+          },
+          "maxItems": 64
+        },
+        "budgets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "maxMsptDeltaP95",
+            "maxHeapDeltaMb",
+            "maxTaskLeakCount",
+            "maxTickIntervalDeltaP95Ms",
+            "maxGcCollectionsDelta",
+            "maxProcessCpuLoadP95"
+          ],
+          "properties": {
+            "maxMsptDeltaP95": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maxHeapDeltaMb": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maxTaskLeakCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxTickIntervalDeltaP95Ms": {
+              "type": "number",
+              "minimum": 0
+            },
+            "maxGcCollectionsDelta": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxProcessCpuLoadP95": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          }
+        },
+        "warmupSeconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 120,
+          "default": 10
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "json",
+        "junit",
+        "serverLogs",
+        "clientLogs",
+        "metrics",
+        "jfr",
+        "sha256",
+        "runnerVersion"
+      ],
+      "properties": {
+        "json": {
+          "const": true
+        },
+        "junit": {
+          "const": true
+        },
+        "serverLogs": {
+          "const": true
+        },
+        "clientLogs": {
+          "type": "boolean"
+        },
+        "metrics": {
+          "const": true
+        },
+        "jfr": {
+          "type": "boolean"
+        },
+        "sha256": {
+          "const": true
+        },
+        "runnerVersion": {
+          "const": true
+        }
+      }
+    }
+  },
+  "$defs": {
+    "surfaceArray": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/surface"
+      },
+      "maxItems": 500
+    },
+    "surface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "description",
+        "risk",
+        "tests"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "risk": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "tests": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 200
+        },
+        "platforms": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "Paper",
+              "Spigot",
+              "Purpur",
+              "Velocity"
+            ]
+          },
+          "maxItems": 8
+        },
+        "ownerFeature": {
+          "type": "string"
+        }
+      }
+    },
+    "messagePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "trigger",
+        "visibility",
+        "contentPattern",
+        "allowedRecipients",
+        "requiredRecipients",
+        "forbiddenRecipients",
+        "tests",
+        "channels"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "trigger": {
+          "type": "string"
+        },
+        "visibility": {
+          "enum": [
+            "console-only",
+            "private-player",
+            "private-target",
+            "public-global",
+            "public-world",
+            "public-permission",
+            "actionbar-private",
+            "title-private",
+            "bossbar-private",
+            "silent",
+            "mixed-explicit"
+          ]
+        },
+        "contentPattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "allowedRecipients": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "console",
+              "issuer",
+              "target",
+              "bystander",
+              "same-world",
+              "other-world",
+              "permission-holder",
+              "online-player"
+            ]
+          },
+          "maxItems": 32
+        },
+        "requiredRecipients": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "console",
+              "issuer",
+              "target",
+              "bystander",
+              "same-world",
+              "other-world",
+              "permission-holder",
+              "online-player"
+            ]
+          },
+          "maxItems": 32
+        },
+        "forbiddenRecipients": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "console",
+              "issuer",
+              "target",
+              "bystander",
+              "same-world",
+              "other-world",
+              "permission-holder",
+              "online-player"
+            ]
+          },
+          "maxItems": 32
+        },
+        "sensitive": {
+          "type": "boolean"
+        },
+        "consoleMayReceiveRedactedAudit": {
+          "type": "boolean"
+        },
+        "tests": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 200
+        },
+        "scopeActor": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string"
+        },
+        "minimumRecipients": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "channels": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "chat",
+              "actionbar",
+              "title",
+              "bossbar",
+              "console",
+              "log",
+              "rcon",
+              "unknown"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "minimumSameWorldRecipients": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "minimumOtherWorldRecipients": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "minimumPermissionHolders": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "minimumBystanders": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "domain",
+        "risk",
+        "required",
+        "stateChanges",
+        "steps",
+        "assertions"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "domain": {
+          "enum": [
+            "functional",
+            "permissions",
+            "gui",
+            "messages",
+            "integration",
+            "persistence",
+            "security",
+            "performance",
+            "lifecycle",
+            "compatibility"
+          ]
+        },
+        "risk": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "stateChanges": {
+          "type": "boolean"
+        },
+        "preconditions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 200
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "actor",
+              "action"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string"
+              },
+              "timeoutSeconds": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "expected": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 500
+              },
+              "mustNot": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 500
+              },
+              "command": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "waitMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "slot": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "button": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              },
+              "mode": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 8
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60000
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 5000
+              },
+              "template": {
+                "type": "string",
+                "minLength": 8,
+                "maxLength": 255
+              },
+              "iterations": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              "seed": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "maxPayloadLength": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 220
+              },
+              "rootCommand": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 121,
+                "pattern": "^/[A-Za-z0-9_./ -]+$"
+              },
+              "readOnlyNavigationOnly": {
+                "const": true
+              },
+              "allowedItemNames": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 64,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-zA-Z0-9_]+$",
+                  "maxLength": 64
+                }
+              },
+              "maxStates": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 500
+              },
+              "maxDepth": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 10
+              },
+              "maxClicks": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 2000
+              },
+              "lockId": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,48}$"
+              },
+              "databasePath": {
+                "type": "string",
+                "pattern": "^plugins/[A-Za-z0-9_-]{1,48}/[A-Za-z0-9_./-]{1,180}\\.(db|sqlite|sqlite3)$"
+              },
+              "maxCases": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 6
+              },
+              "intervalMs": {
+                "type": "integer",
+                "minimum": 50,
+                "maximum": 1000
+              }
+            }
+          },
+          "maxItems": 200
+        },
+        "assertions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 200
+        },
+        "cleanup": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 200
+        },
+        "fixture": {
+          "type": "string"
+        },
+        "idempotencyKey": {
+          "type": "string"
+        },
+        "platforms": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "Paper",
+              "Spigot",
+              "Purpur"
+            ]
+          },
+          "maxItems": 8
+        },
+        "covers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "invalid-input",
+              "missing-input",
+              "boundaries",
+              "permission-denial",
+              "wrong-sender",
+              "duplicate",
+              "replay",
+              "concurrency",
+              "stale-state",
+              "disconnect",
+              "persistence-failure",
+              "rollback",
+              "rate-limit",
+              "resource-exhaustion",
+              "reload-disable",
+              "cross-world",
+              "integration-absent",
+              "integration-incompatible",
+              "privacy-leak"
+            ]
+          },
+          "maxItems": 500
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "stateChanges": {
+                "const": true
+              }
+            },
+            "required": [
+              "stateChanges"
+            ]
+          },
+          "then": {
+            "required": [
+              "cleanup"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

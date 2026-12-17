@@ -1,0 +1,14 @@
+name: MineSourceQABridge
+version: 1.0.0
+main: dev.minesource.qa.PermissionBridgePlugin
+api-version: '1.16'
+description: Temporary local-only bridge for MineSource synthetic QA actors
+commands:
+  msqa:
+    description: Internal QA bridge command
+    usage: /msqa <perm|check|world|db-lock|db-unlock> ...
+    permission: minesource.qa.bridge
+    permission-message: This command is restricted to the local QA console.
+permissions:
+  minesource.qa.bridge:
+    default: op

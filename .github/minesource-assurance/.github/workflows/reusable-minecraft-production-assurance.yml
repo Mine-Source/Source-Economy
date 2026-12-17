@@ -1,0 +1,217 @@
+name: Reusable Minecraft Production Assurance v3
+
+on:
+  workflow_call:
+    inputs:
+      manifest_path:
+        description: V3 production-assurance manifest in the calling plugin repository.
+        required: true
+        type: string
+      plugin_jar_path:
+        description: Exact built plugin JAR path relative to the calling repository.
+        required: true
+        type: string
+      minecraft_version:
+        description: Exact Minecraft line used to provision both Paper and Spigot.
+        required: true
+        type: string
+      java_version:
+        description: JDK used by the plugin build, test servers and Spigot BuildTools.
+        required: false
+        default: '21'
+        type: string
+      spigot_buildtools_sha256:
+        description: Optional SHA-256 of official Spigot BuildTools.jar; required only when Spigot is a required manifest platform.
+        required: false
+        default: ''
+        type: string
+      paper_api_version:
+        description: Exact Paper API snapshot used to compile the QA bridge. Defaults to minecraft_version-R0.1-SNAPSHOT.
+        required: false
+        default: ''
+        type: string
+      paper_user_agent:
+        description: Identifying User-Agent with a contact URL for PaperMC downloads.
+        required: false
+        default: 'Mine-Source QA https://github.com/Mine-Source'
+        type: string
+    outputs:
+      tested_commit:
+        description: Exact calling plugin commit tested.
+        value: ${{ jobs.assurance.outputs.tested_commit }}
+      assurance_status:
+        description: Normalized assurance report status.
+        value: ${{ jobs.assurance.outputs.assurance_status }}
+
+permissions:
+  contents: read
+
+jobs:
+  assurance:
+    name: Build plugin and run isolated Paper/Spigot assurance
+    runs-on: ubuntu-latest
+    outputs:
+      tested_commit: ${{ steps.commit.outputs.sha }}
+      assurance_status: ${{ steps.runtime.outputs.status }}
+    steps:
+      - name: Checkout plugin under test
+        uses: actions/checkout@v7
+      - name: Record exact plugin commit
+        id: commit
+        shell: bash
+        run: echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java_version }}
+      - name: Require exactly one supported plugin build system
+        shell: bash
+        run: |
+          if [[ -f pom.xml && -f gradlew ]] || [[ ! -f pom.xml && ! -f gradlew ]]; then
+            echo "Provide exactly one supported build entry point: pom.xml or gradlew." >&2
+            exit 1
+          fi
+      - name: Build and test Maven plugin artifact
+        if: hashFiles('pom.xml') != ''
+        run: mvn -B clean verify
+      - name: Build and test Gradle plugin artifact
+        if: hashFiles('gradlew') != ''
+        shell: bash
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon clean build
+      - name: Resolve exact plugin JAR
+        id: plugin
+        shell: bash
+        env:
+          PLUGIN_JAR_PATH: ${{ inputs.plugin_jar_path }}
+        run: |
+          test -f "$PLUGIN_JAR_PATH" || { echo "Plugin JAR not found: $PLUGIN_JAR_PATH"; exit 1; }
+          echo "path=$(realpath "$PLUGIN_JAR_PATH")" >> "$GITHUB_OUTPUT"
+      - name: Install runner dependencies and audit them
+        run: |
+          npm install --prefix .github/minesource-assurance/runner --ignore-scripts --no-audit --no-fund
+          npm audit --prefix .github/minesource-assurance/runner --audit-level=high
+      - name: Provision pinned stable Paper and Spigot servers
+        if: inputs.spigot_buildtools_sha256 != ''
+        shell: bash
+        env:
+          MINECRAFT_VERSION: ${{ inputs.minecraft_version }}
+          BUILDTOOLS_SHA256: ${{ inputs.spigot_buildtools_sha256 }}
+          PAPERMC_USER_AGENT: ${{ inputs.paper_user_agent }}
+        run: |
+          if ! [[ "$BUILDTOOLS_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]; then
+            echo "spigot_buildtools_sha256 must be a 64-character SHA-256." >&2
+            exit 1
+          fi
+          BUILDTOOLS_MAX_BYTES=134217728
+          BUILDTOOLS_TMP=$(mktemp "$GITHUB_WORKSPACE/.github/minesource-assurance/BuildTools.jar.XXXXXX")
+          trap 'rm -f "$BUILDTOOLS_TMP"' EXIT
+          curl --fail --location --silent --show-error \
+            --proto '=https' --proto-redir '=https' --max-redirs 3 \
+            --connect-timeout 20 --max-time 180 --max-filesize "$BUILDTOOLS_MAX_BYTES" \
+            https://www.spigotmc.org/jenkins/job/BuildTools/lastSuccessfulBuild/artifact/target/BuildTools.jar \
+            --output "$BUILDTOOLS_TMP"
+          BUILDTOOLS_SIZE=$(stat -c '%s' "$BUILDTOOLS_TMP")
+          if (( BUILDTOOLS_SIZE == 0 || BUILDTOOLS_SIZE > BUILDTOOLS_MAX_BYTES )); then
+            echo "BuildTools.jar is empty or exceeds the 128 MiB limit." >&2
+            exit 1
+          fi
+          printf '%s  %s\n' "$BUILDTOOLS_SHA256" "$BUILDTOOLS_TMP" | sha256sum --check --status
+          mv "$BUILDTOOLS_TMP" .github/minesource-assurance/BuildTools.jar
+          trap - EXIT
+          node .github/minesource-assurance/runner/tools/provision-servers.mjs \
+            "$MINECRAFT_VERSION" \
+            "$GITHUB_WORKSPACE/.github/minesource-assurance/runtime-artifacts" \
+            "$GITHUB_WORKSPACE/.github/minesource-assurance/BuildTools.jar" \
+            "$BUILDTOOLS_SHA256"
+      - name: Provision Paper-only matrix when Spigot is not requested
+        if: inputs.spigot_buildtools_sha256 == ''
+        shell: bash
+        env:
+          MINECRAFT_VERSION: ${{ inputs.minecraft_version }}
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
+          PAPERMC_USER_AGENT: ${{ inputs.paper_user_agent }}
+        run: |
+          SPIGOT_REQUIRED=$(jq -r '[.platforms[] | select(.name == "Spigot" and .required == true)] | length' "$MANIFEST_PATH")
+          if (( SPIGOT_REQUIRED > 0 )); then
+            echo "Spigot is required by the manifest; provide spigot_buildtools_sha256." >&2
+            exit 1
+          fi
+          node .github/minesource-assurance/runner/tools/provision-servers.mjs \
+            "$MINECRAFT_VERSION" \
+            "$GITHUB_WORKSPACE/.github/minesource-assurance/runtime-artifacts"
+      - name: Build and hash the test-only Bukkit bridge
+        shell: bash
+        env:
+          MINECRAFT_VERSION: ${{ inputs.minecraft_version }}
+          PAPER_API_VERSION: ${{ inputs.paper_api_version }}
+        run: |
+          API_VERSION="$PAPER_API_VERSION"
+          if [ -z "$API_VERSION" ]; then API_VERSION="${MINECRAFT_VERSION}-R0.1-SNAPSHOT"; fi
+          node .github/minesource-assurance/runner/tools/build-permission-bridge.mjs "$API_VERSION"
+      - name: Prepare an ephemeral runtime manifest from verified artifacts
+        id: manifest
+        shell: bash
+        env:
+          MANIFEST_PATH: ${{ inputs.manifest_path }}
+          MINECRAFT_VERSION: ${{ inputs.minecraft_version }}
+          JAVA_VERSION: ${{ inputs.java_version }}
+          PAPER_API_VERSION: ${{ inputs.paper_api_version }}
+          PLUGIN_JAR: ${{ steps.plugin.outputs.path }}
+        run: |
+          test -f "$MANIFEST_PATH" || { echo "Missing v3 manifest: $MANIFEST_PATH" >&2; exit 1; }
+          test -f "$PLUGIN_JAR" || { echo "Resolved plugin JAR is missing." >&2; exit 1; }
+          PLUGIN_SHA=$(sha256sum "$PLUGIN_JAR" | awk '{print $1}')
+          ARTIFACT_DIR="$GITHUB_WORKSPACE/.github/minesource-assurance/runtime-artifacts"
+          LOCK="$ARTIFACT_DIR/servers.lock.json"
+          BRIDGE="$GITHUB_WORKSPACE/.github/minesource-assurance/runner/adapters/minecraft/permission-bridge/target/minesource-qa-bridge.jar"
+          BRIDGE_SHA=$(sha256sum "$BRIDGE" | awk '{print $1}')
+          PAPER_PATH=$(jq -r '.paper.path' "$LOCK")
+          PAPER_SHA=$(jq -r '.paper.sha256' "$LOCK")
+          PAPER_BUILD=$(jq -r '.paper.serverVersion' "$LOCK")
+          SPIGOT_PATH=$(jq -r '.spigot.path // empty' "$LOCK")
+          SPIGOT_SHA=$(jq -r '.spigot.sha256 // empty' "$LOCK")
+          SPIGOT_BUILD=$(jq -r '.spigot.serverVersion // empty' "$LOCK")
+          API_VERSION="$PAPER_API_VERSION"
+          if [ -z "$API_VERSION" ]; then API_VERSION="${MINECRAFT_VERSION}-R0.1-SNAPSHOT"; fi
+          MANIFEST_OUT="$GITHUB_WORKSPACE/.github/minesource-assurance/runtime-manifest.json"
+          jq \
+            --arg paperPath "$PAPER_PATH" --arg paperSha "$PAPER_SHA" --arg paperBuild "$PAPER_BUILD" \
+            --arg spigotPath "$SPIGOT_PATH" --arg spigotSha "$SPIGOT_SHA" --arg spigotBuild "$SPIGOT_BUILD" \
+            --arg bridgePath "$BRIDGE" --arg bridgeSha "$BRIDGE_SHA" --arg apiVersion "$API_VERSION" \
+            --arg pluginSha "$PLUGIN_SHA" --arg workspace "$GITHUB_WORKSPACE" --arg mc "$MINECRAFT_VERSION" --argjson java "$JAVA_VERSION" \
+            '.artifact.sha256=$pluginSha | .platforms |= map(if .name == "Paper" then .serverJarPath=$paperPath | .serverJarSha256=$paperSha | .serverVersion=($paperBuild|tostring) | .minecraftVersion=$mc | .javaVersion=$java | .javaExecutable="java" elif .name == "Spigot" and $spigotPath != "" then .serverJarPath=$spigotPath | .serverJarSha256=$spigotSha | .serverVersion=($spigotBuild|tostring) | .minecraftVersion=$mc | .javaVersion=$java | .javaExecutable="java" else . end) | .execution.permissionBridgeJarPath=$bridgePath | .execution.permissionBridgeSha256=$bridgeSha | .execution.permissionBridgeApiVersion=$apiVersion | .execution.supportPlugins=((.execution.supportPlugins // []) | map(.jarPath = (if (.jarPath|startswith("/")) then .jarPath else ($workspace + "/" + .jarPath) end)))' \
+            "$MANIFEST_PATH" > "$MANIFEST_OUT"
+          echo "path=$MANIFEST_OUT" >> "$GITHUB_OUTPUT"
+      - name: Validate v3 manifest and inventory
+        working-directory: .github/minesource-assurance
+        env:
+          MANIFEST_PATH: ${{ steps.manifest.outputs.path }}
+        run: node runner/cli.mjs validate "$MANIFEST_PATH"
+      - name: Run universal runtime assurance on Paper and Spigot
+        id: runtime
+        working-directory: .github/minesource-assurance
+        env:
+          MANIFEST_PATH: ${{ steps.manifest.outputs.path }}
+          PLUGIN_JAR: ${{ steps.plugin.outputs.path }}
+          OUTPUT_DIR: ${{ github.workspace }}/production-assurance
+          PLUGIN_COMMIT: ${{ github.sha }}
+        run: |
+          node runner/adapters/minecraft/runtime.mjs "$MANIFEST_PATH" "$PLUGIN_JAR" "$OUTPUT_DIR"
+          STATUS=$(jq -r '.run.status' "$OUTPUT_DIR/production-assurance-report.json")
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
+      - name: Upload production assurance evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: minesource-production-assurance-${{ github.sha }}
+          path: production-assurance/
+          if-no-files-found: warn
+          retention-days: 30
