@@ -280,7 +280,7 @@
           "actor": "admin",
           "command": "/balance {guest}",
           "waitMs": 700,
-          "expectedMessagePattern": "Saldo de[\\\\s\\\\S]*100"
+          "expectedMessagePattern": "Saldo de[\\s\\S]*100"
         },
         {
           "id": "reject-negative-transfer",
