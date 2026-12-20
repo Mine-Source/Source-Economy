@@ -144,12 +144,12 @@ final class MailboxStore {
         return true;
     }
 
-    static List<QuarantineRecord> openQuarantines(Tx tx, int limit) throws SQLException {
+    static List<QuarantineRecord> openQuarantines(Tx tx, int limit, int offset) throws SQLException {
         return Sql.list(tx, "SELECT q.id,q.pending_item_id,q.owner,COALESCE(p.amount,0),q.source,q.reason,"
                         + "q.detected_at,q.status,q.payload_hash,p.item_data FROM mailbox_quarantine q "
                         + "LEFT JOIN pending_items p ON p.id=q.pending_item_id WHERE q.status='OPEN' "
-                        + "ORDER BY q.detected_at,q.id LIMIT ?",
-                MailboxStore::mapQuarantine, limit);
+                        + "ORDER BY q.detected_at,q.id LIMIT ? OFFSET ?",
+                MailboxStore::mapQuarantine, limit, offset);
     }
 
     static QuarantineRecord quarantine(Tx tx, long id) throws SQLException {
