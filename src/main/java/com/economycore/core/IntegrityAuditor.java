@@ -127,6 +127,14 @@ public final class IntegrityAuditor {
     }
 
     private static void auditOrphans(Tx tx, long now) throws SQLException {
+        auditRelation(tx, "auction_active_bid_state", "Active auctions with an inconsistent bidder/price pair",
+                "SELECT COUNT(*) FROM auctions WHERE state='ACTIVE' AND "
+                        + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
+                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR CAST(current_bid AS REAL)<=0)))",
+                "SELECT CAST(id AS TEXT) FROM auctions WHERE state='ACTIVE' AND "
+                        + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
+                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR CAST(current_bid AS REAL)<=0))) "
+                        + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_orders_product", "Open Bazaar orders without a product",
                 "SELECT COUNT(*) FROM bazaar_orders o LEFT JOIN bazaar_products p ON p.id=o.product "
                         + "WHERE p.id IS NULL AND o.state='OPEN'",
