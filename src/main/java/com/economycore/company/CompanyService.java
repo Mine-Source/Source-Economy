@@ -141,25 +141,55 @@ public final class CompanyService {
 
     // ---------- lifecycle ----------
     public CompletableFuture<String> create(Player p, String name, String ticker) {
+        if (p == null || ticker == null) return CompletableFuture.failedFuture(new EcoException("company-bad-ticker"));
+        String canonicalTicker = ticker.trim().toUpperCase(java.util.Locale.ROOT);
+        String operationId = "company-create:" + p.getUniqueId() + ":" + canonicalTicker.toLowerCase(java.util.Locale.ROOT);
+        return create(p, name, canonicalTicker, operationId);
+    }
+
+    public CompletableFuture<String> create(Player p, String name, String ticker, String operationId) {
+        if (p == null || name == null || ticker == null || operationId == null
+                || operationId.isBlank() || operationId.length() > 120) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         UUID id = p.getUniqueId();
         String pname = p.getName();
-        String t = ticker.toUpperCase();
+        String t = ticker.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!t.matches("[A-Z]{2,5}")) return CompletableFuture.failedFuture(new EcoException("company-bad-ticker"));
+        String cleanName = name.trim();
+        if (cleanName.length() < 3 || cleanName.length() > 32) {
+            return CompletableFuture.failedFuture(new EcoException("company-bad-name"));
+        }
         BigDecimal cost = Money.dec(pl.getConfig().getString("companies.creation-cost", "5000"), BigDecimal.ZERO);
         int shares = pl.getConfig().getInt("companies.initial-shares", 1000);
         BigDecimal price = Money.dec(pl.getConfig().getString("companies.initial-share-price", "10"), BigDecimal.TEN);
         int max = pl.getConfig().getInt("companies.max-per-player", 3);
         return pl.db().tx(tx -> {
-            if (!t.matches("[A-Z]{2,5}")) throw new EcoException("company-bad-ticker");
-            if (name.length() < 3 || name.length() > 32) throw new EcoException("company-bad-name");
-            if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ceo=? AND active=1", id.toString()) >= max) throw new EcoException("company-limit", max);
-            if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR name=? COLLATE NOCASE", t, name) > 0) throw new EcoException("company-exists");
+            String fingerprint = OperationStore.fingerprint("COMPANY_CREATE", id.toString(), cleanName, t);
+            if (!OperationStore.begin(tx, operationId, "COMPANY_CREATE", fingerprint)) {
+                String previous = OperationStore.result(tx, operationId);
+                if (previous == null || previous.isBlank()) throw new EcoException("operation-incomplete");
+                return previous;
+            }
+            if (shares <= 0 || price.signum() <= 0 || cost.signum() < 0) throw new EcoException("invalid-amount");
+            if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ceo=? AND active=1", id.toString()) >= max) {
+                throw new EcoException("company-limit", max);
+            }
+            if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR name=? COLLATE NOCASE", t, cleanName) > 0) {
+                throw new EcoException("company-exists");
+            }
             String cur = pl.currencies().defId();
-            if (cost.signum() > 0) Ledger.transfer(tx, Acct.player(id), Acct.TREASURY, cur, cost, "COMPANY_CREATE", name);
-            String cid = t.toLowerCase();
+            String cid = t.toLowerCase(java.util.Locale.ROOT);
+            if (cost.signum() > 0) {
+                Ledger.transferLinked(tx, Acct.player(id), Acct.TREASURY, cur, cost,
+                        "COMPANY_CREATE", cleanName, operationId);
+            }
             Sql.exec(tx, "INSERT INTO companies(id,name,ticker,industry,description,kind,ceo,currency,total_shares,price,prev_price,created,icon) VALUES(?,?,?,?,?,'PLAYER',?,?,?,?,?,?,?)",
-                    cid, name, t, "General", "", id, cur, shares, price, price, System.currentTimeMillis(), "GOLD_BLOCK");
-            Sql.exec(tx, "INSERT INTO company_members(company,uuid,name,role,flags,hired) VALUES(?,?,?,'CEO',?,?)", cid, id, pname, CompanyModels.defaultFlags("CEO"), System.currentTimeMillis());
+                    cid, cleanName, t, "General", "", id, cur, shares, price, price, System.currentTimeMillis(), "GOLD_BLOCK");
+            Sql.exec(tx, "INSERT INTO company_members(company,uuid,name,role,flags,hired) VALUES(?,?,?,'CEO',?,?)",
+                    cid, id, pname, CompanyModels.defaultFlags("CEO"), System.currentTimeMillis());
             Sql.exec(tx, "INSERT INTO holdings(owner,company,shares,avg_cost) VALUES(?,?,?,?)", id, cid, shares, price);
+            OperationStore.complete(tx, operationId, cid);
             tx.afterCommit(() -> currencyOf.put(cid, cur));
             return cid;
         });
@@ -206,24 +236,43 @@ public final class CompanyService {
     }
 
     public CompletableFuture<Void> disband(Player p, String id, boolean admin) {
+        if (p == null || id == null || id.isBlank()) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        String operationId = "company-disband:" + p.getUniqueId() + ":" + id;
+        return disband(p, id, admin, operationId);
+    }
+
+    public CompletableFuture<Void> disband(Player p, String id, boolean admin, String operationId) {
+        if (p == null || id == null || id.isBlank() || id.length() > 64
+                || operationId == null || operationId.isBlank() || operationId.length() > 120) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         UUID u = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("COMPANY_DISBAND", u.toString(), id, Boolean.toString(admin));
+            if (!OperationStore.begin(tx, operationId, "COMPANY_DISBAND", fingerprint)) return null;
             Company c = load(tx, id);
             if (!admin && !c.ceo().equals(u.toString())) throw new EcoException("no-permission");
             if (c.isDefault() && !admin) throw new EcoException("no-permission");
             long outside = Sql.count(tx, "SELECT COUNT(*) FROM holdings WHERE company=? AND shares>0 AND owner<>?", id, c.ceo());
             long orders = Sql.count(tx, "SELECT COUNT(*) FROM stock_orders WHERE product=? AND state='OPEN'", id);
-            if (!admin && (outside > 0 || orders > 0 || c.ipoRemaining() > 0 && c.listed() && c.ipoRemaining() < c.totalShares())) throw new EcoException("company-has-shareholders");
-            BigDecimal bal = Ledger.bal(tx, Acct.company(id), c.currency());
-            if (bal.signum() > 0) {
-                Acct dest = c.ceo().isEmpty() ? Acct.TREASURY : Acct.player(c.ceo());
-                Ledger.transfer(tx, Acct.company(id), dest, c.currency(), bal, "COMPANY_CLOSE", c.name());
+            if (!admin && (outside > 0 || orders > 0
+                    || c.ipoRemaining() > 0 && c.listed() && c.ipoRemaining() < c.totalShares())) {
+                throw new EcoException("company-has-shareholders");
             }
-            Sql.exec(tx, "UPDATE companies SET active=0, listed=0 WHERE id=?", id);
+            BigDecimal balance = Ledger.bal(tx, Acct.company(id), c.currency());
+            if (balance.signum() > 0) {
+                Acct destination = c.ceo().isEmpty() ? Acct.TREASURY : Acct.player(c.ceo());
+                Ledger.transferLinked(tx, Acct.company(id), destination, c.currency(), balance,
+                        "COMPANY_CLOSE", c.name(), operationId);
+            }
+            Sql.exec(tx, "UPDATE companies SET active=0, listed=0 WHERE id=? AND active=1", id);
             Sql.exec(tx, "DELETE FROM company_members WHERE company=?", id);
             Sql.exec(tx, "UPDATE company_products SET active=0 WHERE company=?", id);
             Audit.log(tx, actor, "company.disband", id, c.name());
+            OperationStore.complete(tx, operationId, "disbanded");
             return null;
         });
     }
@@ -580,10 +629,6 @@ public final class CompanyService {
         });
     }
 
-    private BigDecimal dividendTx(Tx tx, Company c, BigDecimal perShare) throws SQLException {
-        return dividendTx(tx, c, perShare, null);
-    }
-
     private BigDecimal dividendTx(Tx tx, Company c, BigDecimal perShare, String operationId) throws SQLException {
         perShare = perShare.setScale(8, RoundingMode.DOWN);
         List<String[]> holders = Sql.list(tx, "SELECT owner, shares FROM holdings WHERE company=? AND shares>0", rs -> new String[]{rs.getString(1), rs.getString(2)}, c.id());
@@ -692,23 +737,51 @@ public final class CompanyService {
     }
 
     /** Admin: creates a server-owned (default) company with initial capital from the system account. */
-    public CompletableFuture<String> adminCreate(Player p, String name, String ticker, String industry, int shares, BigDecimal price, BigDecimal capital) {
+    /** Admin: creates a server-owned company. The same ticker request returns the original company. */
+    public CompletableFuture<String> adminCreate(Player p, String name, String ticker, String industry,
+                                                  int shares, BigDecimal price, BigDecimal capital) {
+        if (p == null || ticker == null) return CompletableFuture.failedFuture(new EcoException("company-bad-ticker"));
+        String canonical = ticker.trim().toUpperCase(java.util.Locale.ROOT);
+        String operationId = "company-admin-create:" + p.getUniqueId() + ":" + canonical.toLowerCase(java.util.Locale.ROOT);
+        return adminCreate(p, name, canonical, industry, shares, price, capital, operationId);
+    }
+
+    public CompletableFuture<String> adminCreate(Player p, String name, String ticker, String industry,
+                                                  int shares, BigDecimal price, BigDecimal capital, String operationId) {
+        if (p == null || name == null || ticker == null || industry == null || price == null || capital == null
+                || operationId == null || operationId.isBlank() || operationId.length() > 120) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         String actor = p.getName();
-        String t = ticker.toUpperCase();
+        String t = ticker.trim().toUpperCase(java.util.Locale.ROOT);
+        String cleanName = name.trim();
+        if (!t.matches("[A-Z]{2,5}")) return CompletableFuture.failedFuture(new EcoException("company-bad-ticker"));
+        if (cleanName.length() < 3 || cleanName.length() > 32) {
+            return CompletableFuture.failedFuture(new EcoException("company-bad-name"));
+        }
         return pl.db().tx(tx -> {
-            if (!t.matches("[A-Z]{2,5}")) throw new EcoException("company-bad-ticker");
-            if (name.length() < 3 || name.length() > 32) throw new EcoException("company-bad-name");
+            String fingerprint = OperationStore.fingerprint("COMPANY_ADMIN_CREATE", p.getUniqueId().toString(),
+                    cleanName, t, industry, Integer.toString(shares), price.stripTrailingZeros().toPlainString(),
+                    capital.stripTrailingZeros().toPlainString());
+            if (!OperationStore.begin(tx, operationId, "COMPANY_ADMIN_CREATE", fingerprint)) {
+                String previous = OperationStore.result(tx, operationId);
+                if (previous == null || previous.isBlank()) throw new EcoException("operation-incomplete");
+                return previous;
+            }
             if (shares <= 0 || price.signum() <= 0 || capital.signum() < 0) throw new EcoException("invalid-amount");
-            if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR name=? COLLATE NOCASE", t, name) > 0) throw new EcoException("company-exists");
+            if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR name=? COLLATE NOCASE", t, cleanName) > 0) {
+                throw new EcoException("company-exists");
+            }
             String cur = pl.currencies().defId();
-            String cid = t.toLowerCase();
+            String cid = t.toLowerCase(java.util.Locale.ROOT);
             Sql.exec(tx, "INSERT INTO companies(id,name,ticker,industry,description,kind,ceo,currency,total_shares,price,prev_price,listed,ipo_remaining,ipo_price,created,icon) VALUES(?,?,?,?,?,'DEFAULT','',?,?,?,?,1,?,?,?,?)",
-                    cid, name, t, industry, "", cur, shares, price, price, shares, price, System.currentTimeMillis(), "GOLD_BLOCK");
+                    cid, cleanName, t, industry, "", cur, shares, price, price, shares, price, System.currentTimeMillis(), "GOLD_BLOCK");
             if (capital.signum() > 0) {
-                Ledger.transfer(tx, Acct.SYSTEM, Acct.company(cid), cur, capital, "COMPANY_CAPITAL", cid);
+                Ledger.transferLinked(tx, Acct.SYSTEM, Acct.company(cid), cur, capital, "COMPANY_CAPITAL", cid, operationId);
                 book(tx, cid, "CAPITAL", capital, "capital inicial");
             }
-            Audit.log(tx, actor, "company.admin-create", cid, name);
+            Audit.log(tx, actor, "company.admin-create", cid, cleanName);
+            OperationStore.complete(tx, operationId, cid);
             tx.afterCommit(() -> currencyOf.put(cid, cur));
             return cid;
         });
