@@ -54,19 +54,40 @@ public final class BankService {
     }
 
     public CompletableFuture<String> create(UUID owner, String ownerName, String name, String type, String currency) {
+        return create(owner, ownerName, name, type, currency, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<String> create(UUID owner, String ownerName, String name, String type,
+                                            String currency, String operationId) {
         int max = Math.max(0, Math.min(1000, pl.getConfig().getInt("bank.max-accounts", 5)));
         BigDecimal fee = Money.dec(pl.getConfig().getString("bank.creation-fee", "0"), BigDecimal.ZERO);
         if (owner == null || ownerName == null || name == null || name.isBlank() || name.length() > 32
-                || (!"PERSONAL".equals(type) && !"SHARED".equals(type)) || !pl.currencies().exists(currency) || fee.signum() < 0) {
+                || (!"PERSONAL".equals(type) && !"SHARED".equals(type)) || !pl.currencies().exists(currency)
+                || fee.signum() < 0 || operationId == null || operationId.isBlank() || operationId.length() > 80) {
             return CompletableFuture.failedFuture(new EcoException("invalid-number"));
         }
         return pl.db().tx(tx -> {
-            if (Sql.count(tx, "SELECT COUNT(*) FROM bank_accounts WHERE owner=?", owner.toString()) >= max) throw new EcoException("bank-limit", max);
-            if (fee.signum() > 0) Ledger.transfer(tx, Acct.player(owner), Acct.TREASURY, currency, fee, "BANK_FEE", name);
+            String fingerprint = OperationStore.fingerprint("BANK_CREATE", owner.toString(), ownerName,
+                    name, type, currency, fee.stripTrailingZeros().toPlainString());
+            if (!OperationStore.begin(tx, operationId, "BANK_CREATE", fingerprint)) {
+                String previous = OperationStore.result(tx, operationId);
+                if (previous == null || previous.isBlank()) throw new EcoException("operation-incomplete");
+                return previous;
+            }
+            if (Sql.count(tx, "SELECT COUNT(*) FROM bank_accounts WHERE owner=?", owner.toString()) >= max) {
+                throw new EcoException("bank-limit", max);
+            }
+            if (fee.signum() > 0) {
+                Ledger.transferLinked(tx, Acct.player(owner), Acct.TREASURY, currency, fee,
+                        "BANK_FEE", name, operationId);
+            }
             Long mx = Sql.one(tx, "SELECT MAX(CAST(SUBSTR(id,2) AS INTEGER)) FROM bank_accounts", rs -> rs.getLong(1));
             String id = "B" + ((mx == null || mx < 1000 ? 1000 : mx) + 1);
-            Sql.exec(tx, "INSERT INTO bank_accounts(id,name,type,owner,currency,created) VALUES(?,?,?,?,?,?)", id, name, type, owner, currency, System.currentTimeMillis());
-            Sql.exec(tx, "INSERT INTO bank_members(account,uuid,name,role) VALUES(?,?,?,'OWNER')", id, owner, ownerName);
+            Sql.exec(tx, "INSERT INTO bank_accounts(id,name,type,owner,currency,created) VALUES(?,?,?,?,?,?)",
+                    id, name, type, owner, currency, System.currentTimeMillis());
+            Sql.exec(tx, "INSERT INTO bank_members(account,uuid,name,role) VALUES(?,?,?,'OWNER')",
+                    id, owner, ownerName);
+            OperationStore.complete(tx, operationId, id);
             return id;
         });
     }
@@ -187,13 +208,27 @@ public final class BankService {
 
     /** Owner closes the account; remaining funds go to the owner's wallet. */
     public CompletableFuture<Void> close(UUID actor, String id, boolean admin) {
+        return close(actor, id, admin, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> close(UUID actor, String id, boolean admin, String operationId) {
+        if (actor == null || id == null || id.isBlank() || operationId == null
+                || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("BANK_CLOSE", actor.toString(), id, Boolean.toString(admin));
+            if (!OperationStore.begin(tx, operationId, "BANK_CLOSE", fingerprint)) return null;
             Account a = load(tx, id, actor, admin);
             if (!a.role().equals("OWNER") && !admin) throw new EcoException("no-permission");
-            if (a.balance().signum() > 0) Ledger.transfer(tx, Acct.bank(id), Acct.player(a.owner()), a.currency(), a.balance(), "BANK_CLOSE", a.name());
+            if (a.balance().signum() > 0) {
+                Ledger.transferLinked(tx, Acct.bank(id), Acct.player(a.owner()), a.currency(), a.balance(),
+                        "BANK_CLOSE", a.name(), operationId);
+            }
             Sql.exec(tx, "DELETE FROM bank_members WHERE account=?", id);
             Sql.exec(tx, "DELETE FROM bank_accounts WHERE id=?", id);
             if (admin) Audit.log(tx, actor.toString(), "bank.close", id, a.name());
+            OperationStore.complete(tx, operationId, "closed");
             return null;
         });
     }

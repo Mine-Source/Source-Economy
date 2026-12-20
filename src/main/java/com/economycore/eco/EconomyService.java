@@ -8,6 +8,7 @@ import com.economycore.core.EconomyCore;
 import com.economycore.core.Ledger;
 import com.economycore.core.Money;
 import com.economycore.core.OperationStore;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Players;
 import com.economycore.core.Sql;
 import com.economycore.core.Taxes;
@@ -97,26 +98,53 @@ public final class EconomyService {
 
     /** op: give | take | set */
     public CompletableFuture<BigDecimal> admin(String actor, String op, String targetName, String curId, BigDecimal amount) {
+        return admin(actor, op, targetName, curId, amount, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<BigDecimal> admin(String actor, String op, String targetName, String curId,
+                                                BigDecimal amount, String operationId) {
+        if (actor == null || op == null || targetName == null || amount == null
+                || operationId == null || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         return pl.db().tx(tx -> {
             Currency cur = pl.currencies().get(curId);
             if (cur == null) throw new EcoException("unknown-currency", curId);
             Players.Ref t = Players.require(tx, targetName);
-            Acct a = Acct.player(t.uuid());
+            Acct account = Acct.player(t.uuid());
             BigDecimal amt = Money.scale(cur.id(), amount);
             if (amt.signum() < 0 || (!op.equals("set") && amt.signum() == 0)) throw new EcoException("invalid-amount");
+            if (!List.of("give", "take", "set").contains(op)) throw new EcoException("internal-error");
+
+            String fingerprint = OperationStore.fingerprint("ADMIN_BALANCE", actor, op, t.uuid().toString(),
+                    cur.id(), amt.toPlainString());
+            if (!OperationStore.begin(tx, operationId, "ADMIN_BALANCE", fingerprint)) {
+                String previous = OperationStore.result(tx, operationId);
+                if (previous == null) throw new EcoException("operation-incomplete");
+                try { return new BigDecimal(previous); }
+                catch (NumberFormatException invalid) { throw new EcoException("operation-incomplete"); }
+            }
+
             switch (op) {
-                case "give" -> Ledger.transfer(tx, Acct.SYSTEM, a, cur.id(), amt, "ADMIN_GIVE", actor);
-                case "take" -> Ledger.transfer(tx, a, Acct.SYSTEM, cur.id(), amt, "ADMIN_TAKE", actor);
+                case "give" -> Ledger.transferLinked(tx, Acct.SYSTEM, account, cur.id(), amt, "ADMIN_GIVE", actor, operationId);
+                case "take" -> Ledger.transferLinked(tx, account, Acct.SYSTEM, cur.id(), amt, "ADMIN_TAKE", actor, operationId);
                 case "set" -> {
-                    BigDecimal now = Ledger.bal(tx, a, cur.id());
-                    int c = amt.compareTo(now);
-                    if (c > 0) Ledger.transfer(tx, Acct.SYSTEM, a, cur.id(), amt.subtract(now), "ADMIN_SET", actor);
-                    else if (c < 0) Ledger.transfer(tx, a, Acct.SYSTEM, cur.id(), now.subtract(amt), "ADMIN_SET", actor);
+                    BigDecimal current = Ledger.bal(tx, account, cur.id());
+                    int comparison = amt.compareTo(current);
+                    if (comparison > 0) {
+                        Ledger.transferLinked(tx, Acct.SYSTEM, account, cur.id(), amt.subtract(current),
+                                "ADMIN_SET", actor, operationId);
+                    } else if (comparison < 0) {
+                        Ledger.transferLinked(tx, account, Acct.SYSTEM, cur.id(), current.subtract(amt),
+                                "ADMIN_SET", actor, operationId);
+                    }
                 }
                 default -> throw new EcoException("internal-error");
             }
             Audit.log(tx, actor, "balance." + op, t.name(), cur.id() + " " + amt.toPlainString());
-            return Ledger.bal(tx, a, cur.id());
+            BigDecimal balance = Ledger.bal(tx, account, cur.id());
+            OperationStore.complete(tx, operationId, balance.toPlainString());
+            return balance;
         });
     }
 
