@@ -1032,6 +1032,73 @@ public final class Mailbox implements Listener {
         if (more && p.isOnline()) Tasks.later(1L, () -> deliver(p));
     }
 
+    public record QuarantineInfo(long id, long pendingItemId, String owner, int amount, String source,
+                                 String reason, long detectedAt, String status, String payloadHash) {}
+
+    private static QuarantineInfo quarantineInfo(MailboxStore.QuarantineRecord row) {
+        if (row == null) return null;
+        return new QuarantineInfo(row.id(), row.pendingItemId(), row.owner(), row.amount(), row.source(),
+                row.reason(), row.detectedAt(), row.status(), row.payloadHash());
+    }
+
+    public static CompletableFuture<List<QuarantineInfo>> quarantineList(int limit) {
+        int safeLimit = Math.max(1, Math.min(100, limit));
+        return EconomyCore.get().db().tx(tx -> MailboxStore.openQuarantines(tx, safeLimit).stream()
+                .map(Mailbox::quarantineInfo).toList());
+    }
+
+    public static CompletableFuture<QuarantineInfo> quarantineInfo(long id) {
+        if (id <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        return EconomyCore.get().db().tx(tx -> quarantineInfo(MailboxStore.quarantine(tx, id)));
+    }
+
+    /**
+     * Revalidates the exact retained payload with the running server's item codec, then
+     * releases it atomically. Unsupported or corrupt data remains quarantined and untouched.
+     */
+    public static CompletableFuture<Boolean> releaseQuarantine(long id, String actor) {
+        if (id <= 0 || actor == null || actor.isBlank()) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        EconomyCore plugin = EconomyCore.get();
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
+        plugin.db().tx(tx -> MailboxStore.quarantine(tx, id)).whenComplete((entry, readError) -> {
+            if (readError != null) {
+                result.completeExceptionally(Db.unwrap(readError));
+                return;
+            }
+            if (entry == null || !"OPEN".equals(entry.status()) || entry.itemData() == null) {
+                result.complete(false);
+                return;
+            }
+            Tasks.sync(() -> {
+                if (Inv.decode(entry.itemData()) == null) {
+                    result.completeExceptionally(new EcoException("mailbox-quarantine-unreadable"));
+                    return;
+                }
+                plugin.db().tx(tx -> {
+                    boolean released = MailboxStore.releaseQuarantine(tx, entry);
+                    if (released) {
+                        Audit.log(tx, actor, "mailbox.quarantine.release", Long.toString(id), entry.source());
+                        tx.afterCommit(() -> {
+                            try {
+                                Player owner = Bukkit.getPlayer(UUID.fromString(entry.owner()));
+                                if (owner != null) deliver(owner);
+                            } catch (IllegalArgumentException invalidOwner) {
+                                plugin.getLogger().warning("Released mailbox quarantine has an invalid owner UUID: " + entry.owner());
+                            }
+                        });
+                    }
+                    return released;
+                }).whenComplete((released, writeError) -> {
+                    if (writeError != null) result.completeExceptionally(Db.unwrap(writeError));
+                    else result.complete(Boolean.TRUE.equals(released));
+                });
+            });
+        });
+        return result;
+    }
+
     /** Clears a quarantined recovery state after an administrator has reconciled the claim. */
     public static void retryRecovery(UUID owner) {
         if (owner == null) return;
