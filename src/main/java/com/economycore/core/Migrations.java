@@ -210,6 +210,18 @@ final class Migrations {
             "CREATE TRIGGER IF NOT EXISTS trg_treasury_budgets_restrict_delete BEFORE DELETE ON treasury_budgets WHEN EXISTS(SELECT 1 FROM subsidies WHERE budget_id=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_treasury_budgets_restrict'); END"
         
         }
+        },
+        {
+            "CREATE INDEX IF NOT EXISTS idx_economic_operations_state_created ON economic_operations(state,created)",
+            "CREATE INDEX IF NOT EXISTS idx_auction_favorites_auction ON auction_favorites(auction_id)",
+            "CREATE INDEX IF NOT EXISTS idx_trader_bindings_trader ON trader_bindings(trader)",
+            "CREATE INDEX IF NOT EXISTS idx_trader_offers_trader ON trader_offers(trader)",
+            "CREATE INDEX IF NOT EXISTS idx_company_products_company ON company_products(company)",
+            "CREATE INDEX IF NOT EXISTS idx_holdings_company ON holdings(company)",
+            "CREATE INDEX IF NOT EXISTS idx_dividends_company ON dividends(company)",
+            "CREATE INDEX IF NOT EXISTS idx_payroll_company ON payroll_log(company)",
+            "CREATE INDEX IF NOT EXISTS idx_subsidies_budget ON subsidies(budget_id)"
+        }
     };
 
     static int currentVersion() { return STEPS.length; }
