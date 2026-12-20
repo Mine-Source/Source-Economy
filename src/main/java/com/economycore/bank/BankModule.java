@@ -17,7 +17,8 @@ public final class BankModule extends Module {
     public void enable() {
         BankService svc = new BankService(pl);
         menus = new BankMenus(pl, svc);
-        long min = Math.max(1440, pl.getConfig().getLong("bank.interest.interval-minutes", 1440));
+        long min = Math.max(1440L, Math.min(525600L,
+                pl.getConfig().getLong("bank.interest.interval-minutes", 1440L)));
         pl.track(Tasks.timer(min * 1200L, min * 1200L, svc::payInterest));
         Cmds.register(pl, "bank", "economycore.use", true, (s, a) -> open((Player) s, ((Player) s)::closeInventory));
     }

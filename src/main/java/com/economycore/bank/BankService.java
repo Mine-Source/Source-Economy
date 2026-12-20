@@ -174,7 +174,8 @@ public final class BankService {
     public void payInterest() {
         if (!pl.getConfig().getBoolean("bank.interest.enabled", false)) return;
 
-        long intervalMinutes = Math.max(1440L, pl.getConfig().getLong("bank.interest.interval-minutes", 1440L));
+        long intervalMinutes = Math.max(1440L, Math.min(525600L,
+                pl.getConfig().getLong("bank.interest.interval-minutes", 1440L)));
         long intervalMillis = intervalMinutes * 60_000L;
         long now = System.currentTimeMillis();
         long periodKey = Math.floorDiv(now, intervalMillis);

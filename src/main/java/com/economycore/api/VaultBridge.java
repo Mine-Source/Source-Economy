@@ -9,6 +9,7 @@ import com.economycore.core.Players;
 import com.economycore.core.Sql;
 import com.economycore.core.Tasks;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -38,6 +39,7 @@ public final class VaultBridge implements InvocationHandler {
     private final Map<String, BankBalance> bankBalances = new ConcurrentHashMap<>();
     private final Map<String, String> bankOwners = new ConcurrentHashMap<>();
     private final Map<String, java.util.Set<String>> bankMembers = new ConcurrentHashMap<>();
+    private final AtomicBoolean bankRefreshPending = new AtomicBoolean();
     private final java.util.Set<String> warnedProviders = ConcurrentHashMap.newKeySet();
 
     private VaultBridge(EconomyCore pl) { this.pl = pl; }
@@ -333,6 +335,7 @@ public final class VaultBridge implements InvocationHandler {
     // ---------------------------------------------------------------- banks
 
     private void refreshBanks() {
+        if (!bankRefreshPending.compareAndSet(false, true)) return;
         pl.db().tx(tx -> {
             Map<String, String> nextBanks = new java.util.HashMap<>();
             Map<String, BankBalance> nextBalances = new java.util.HashMap<>();
@@ -362,6 +365,11 @@ public final class VaultBridge implements InvocationHandler {
             bankMembers.clear();
             bankMembers.putAll(nextMembers);
             return null;
+        }).whenComplete((ignored, error) -> {
+            bankRefreshPending.set(false);
+            if (error != null) {
+                pl.getLogger().fine("Vault bank cache refresh failed: " + Db.unwrap(error).getClass().getSimpleName());
+            }
         });
     }
 
