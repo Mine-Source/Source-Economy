@@ -106,10 +106,13 @@ public final class BazaarService {
     }
 
     public CompletableFuture<Void> addProduct(String actor, Material m, String currency) {
-        String id = m.name();
-        if (m == null || !m.isItem() || currency == null || !pl.currencies().exists(currency)) {
+        if (m == null || !m.isItem() || currency == null) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        if (!pl.currencies().exists(currency)) {
+            return CompletableFuture.failedFuture(new EcoException("unknown-currency", currency));
+        }
+        String id = m.name();
         return pl.db().tx(tx -> {
             String existingCurrency = Sql.one(tx, "SELECT currency FROM bazaar_products WHERE id=?", rs -> rs.getString(1), id);
             if (existingCurrency != null) {

@@ -250,8 +250,8 @@ public final class TreasuryService {
     public CompletableFuture<Void> deleteReward(Player p, long id) {
         String actor = p.getName();
         return pl.db().tx(tx -> {
-            Sql.exec(tx, "DELETE FROM rewards WHERE id=?", id);
             Sql.exec(tx, "DELETE FROM reward_cooldowns WHERE reward_id=?", id);
+            Sql.exec(tx, "DELETE FROM rewards WHERE id=?", id);
             Audit.log(tx, actor, "reward.delete", String.valueOf(id), "");
             return null;
         }).thenCompose(v -> reloadRewards());
