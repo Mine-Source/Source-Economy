@@ -239,3 +239,14 @@ showcase-bad-name: "&cEl nombre solo admite letras, números, - y _ (máximo 24)
 showcase-name-used: "&cYa existe una vitrina con ese nombre."
 showcase-list-header: "&6Vitrinas ({0}):"
 showcase-list-line: "&8- &f{0} &7| {1} &7| {2} &7| {3} {4} &7| cada {5}s &7| {6}"
+
+# ---------------------------------------------------------------- recuperación de cuarentena del buzón
+usage-eco-quarantine: "&cUso: /eco quarantine list | inspect <id> | release <id>"
+mailbox-quarantine-empty: "&aNo hay objetos en cuarentena."
+mailbox-quarantine-header: "&6Objetos en cuarentena abiertos ({0}; máximo 25):"
+mailbox-quarantine-line: "&8- &f#{0} &7| dueño &f{1} &7| cantidad &f{2} &7| origen &f{3} &7| motivo &f{4}"
+mailbox-quarantine-more: "&7Hay más registros; inspecciona IDs conocidos para verlos individualmente."
+mailbox-quarantine-missing: "&cNo existe una cuarentena abierta y liberable con ID {0}."
+mailbox-quarantine-inspect: "&6Cuarentena #{0} &7| estado &f{1} &7| dueño &f{2} &7| cantidad &f{3} &7| origen &f{4} &7| motivo &f{5} &7| detectado &f{6} &7| SHA-256 &f{7}"
+mailbox-quarantine-released: "&aCuarentena #{0} revalidada y liberada. El buzón intentará entregarla al propietario conectado."
+mailbox-quarantine-unreadable: "&cEl objeto sigue sin poder decodificarse con este servidor. No se modificó ni liberó."
