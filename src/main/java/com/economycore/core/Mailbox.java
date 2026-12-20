@@ -1101,36 +1101,32 @@ public final class Mailbox implements Listener {
     }
 
     /**
-     * Creates an audited replacement delivery for a corrupt item. The administrator must
-     * provide a template from the main hand; the original quarantined row is never deleted.
-     * A replacementAmount of zero preserves the original pending amount.
+     * Replaces a corrupt item with an exact inventory reservation supplied by an administrator.
+     * The consumed template units and the replacement mailbox receipt commit atomically; the
+     * original quarantined row remains stored as evidence.
      */
-    public static CompletableFuture<Boolean> replaceQuarantine(long id, ItemStack template,
-                                                                 int replacementAmount, String actor) {
+    public static CompletableFuture<Boolean> replaceQuarantine(long id, ItemOperation replacement,
+                                                                 UUID administrator, String actor, String replacementType) {
         if (!Bukkit.isPrimaryThread()) {
+            if (replacement != null) refundItemOperation(replacement);
             return CompletableFuture.failedFuture(new IllegalStateException("Mailbox replacement must be initiated on the server thread"));
         }
-        if (id <= 0 || template == null || template.getType().isAir() || replacementAmount < 0
-                || replacementAmount > 1_000_000 || actor == null || actor.isBlank()) {
+        if (id <= 0 || replacement == null || administrator == null || !administrator.equals(replacement.owner())
+                || actor == null || actor.isBlank() || replacementType == null || replacementType.isBlank()) {
+            if (replacement != null) refundItemOperation(replacement);
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
-        final String replacementData;
-        final String replacementType = template.getType().name();
-        try { replacementData = Inv.encode(template.clone()); }
-        catch (RuntimeException | LinkageError invalidItem) {
-            return CompletableFuture.failedFuture(new EcoException("item-data-corrupt"));
-        }
         EconomyCore plugin = EconomyCore.get();
-        return plugin.db().tx(tx -> MailboxStore.quarantine(tx, id)).thenCompose(entry -> {
+        CompletableFuture<Boolean> operation = plugin.db().tx(tx -> MailboxStore.quarantine(tx, id)).thenCompose(entry -> {
             if (entry == null || !"OPEN".equals(entry.status()) || entry.amount() <= 0) {
                 return CompletableFuture.completedFuture(false);
             }
-            int amount = replacementAmount == 0 ? entry.amount() : replacementAmount;
             return plugin.db().tx(tx -> {
-                boolean replaced = MailboxStore.replaceQuarantine(tx, entry, replacementData, amount);
+                boolean replaced = MailboxStore.replaceQuarantine(tx, entry, replacement.itemData(), replacement.amount());
                 if (replaced) {
+                    commitItemOperation(tx, replacement);
                     Audit.log(tx, actor, "mailbox.quarantine.replace", Long.toString(id),
-                            replacementType + " x" + amount);
+                            replacementType + " x" + replacement.amount());
                     tx.afterCommit(() -> {
                         Player owner = Bukkit.getPlayer(UUID.fromString(entry.owner()));
                         if (owner != null) deliver(owner);
@@ -1138,6 +1134,9 @@ public final class Mailbox implements Listener {
                 }
                 return replaced;
             });
+        });
+        return operation.whenComplete((replaced, error) -> {
+            if (error != null || !Boolean.TRUE.equals(replaced)) refundItemOperation(replacement);
         });
     }
 
