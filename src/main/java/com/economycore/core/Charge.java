@@ -56,7 +56,7 @@ public final class Charge {
         boolean releaseImmediately = true;
         try {
             Db.CancellableTransaction<Void> operation = pl.db().txCancellable(tx -> {
-                Ledger.transfer(tx, Acct.player(u), dest, cur, a, type, note);
+                Ledger.transferOnce(tx, Acct.player(u), dest, cur, a, type, note, UUID.randomUUID().toString());
                 return null;
             });
 

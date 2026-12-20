@@ -6,6 +6,7 @@ import com.economycore.core.EcoException;
 import com.economycore.core.Ledger;
 import com.economycore.core.Module;
 import com.economycore.core.Money;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Msg;
 import com.economycore.core.Notify;
 import com.economycore.core.Sql;
@@ -79,6 +80,8 @@ public final class SinksModule extends Module implements Listener {
     private void run(long intervalMin) {
         Set<String> online = new HashSet<>();
         for (Player p : Bukkit.getOnlinePlayers()) online.add(p.getUniqueId().toString());
+        long now = System.currentTimeMillis();
+        long periodKey = Math.floorDiv(now, Math.max(1L, intervalMin) * 60_000L);
         BigDecimal frac = BigDecimal.valueOf(intervalMin).divide(BigDecimal.valueOf(1440), 8, RoundingMode.HALF_UP);
         BigDecimal shopFee = set.dec("shop.per-day").multiply(frac);
         BigDecimal compFee = set.dec("company.per-day").multiply(frac);
@@ -90,9 +93,13 @@ public final class SinksModule extends Module implements Listener {
             if (shopFee.signum() > 0) {
                 for (String[] s : Sql.list(tx, "SELECT id,owner,name,currency FROM pshops WHERE open=1", rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)})) {
                     UUID owner = UUID.fromString(s[1]);
+                    Tx.Mark mark = tx.savepoint("sinkshop");
                     try {
-                        Ledger.transfer(tx, Acct.player(owner), dest, s[3], Money.scale(s[3], shopFee), "SINK_SHOP_UPKEEP", s[2]);
+                        Ledger.transferOnce(tx, Acct.player(owner), dest, s[3], Money.scale(s[3], shopFee),
+                                "SINK_SHOP_UPKEEP", s[2], "sink-shop:" + periodKey + ":" + s[0]);
+                        tx.release(mark);
                     } catch (EcoException ex) {
+                        tx.rollbackTo(mark);
                         Sql.exec(tx, "UPDATE pshops SET open=0 WHERE id=?", s[0]);
                         Notify.to(tx, owner, "sink-shop-closed", s[2]);
                     }
@@ -100,11 +107,15 @@ public final class SinksModule extends Module implements Listener {
             }
             if (compFee.signum() > 0) {
                 for (String[] c : Sql.list(tx, "SELECT id,name,currency,ceo FROM companies WHERE kind='PLAYER' AND active=1", rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)})) {
+                    Tx.Mark mark = tx.savepoint("sinkcomp");
                     try {
                         BigDecimal fee = Money.scale(c[2], compFee);
-                        Ledger.transfer(tx, Acct.company(c[0]), dest, c[2], fee, "SINK_COMPANY_UPKEEP", c[1]);
+                        Ledger.transferOnce(tx, Acct.company(c[0]), dest, c[2], fee,
+                                "SINK_COMPANY_UPKEEP", c[1], "sink-company:" + periodKey + ":" + c[0]);
                         CompanyService.recordOperatingExpense(tx, c[0], fee);
+                        tx.release(mark);
                     } catch (EcoException ex) {
+                        tx.rollbackTo(mark);
                         if (c[3] != null && !c[3].isEmpty()) Notify.to(tx, UUID.fromString(c[3]), "sink-company-unpaid", c[1]);
                     }
                 }
@@ -151,7 +162,8 @@ public final class SinksModule extends Module implements Listener {
                         BigDecimal decay = Money.scale(r[1], base.multiply(decayPct)
                                 .divide(BigDecimal.valueOf(100), 8, RoundingMode.DOWN));
                         if (decay.signum() <= 0) continue;
-                        Ledger.transfer(tx, Acct.player(r[0]), dest, r[1], decay, "SINK_INACTIVITY", "inactividad");
+                        Ledger.transferOnce(tx, Acct.player(r[0]), dest, r[1], decay,
+                                "SINK_INACTIVITY", "inactividad", "sink-decay:" + periodKey + ":" + r[0] + ":" + r[1]);
                     }
                 } else {
                     Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.owner','')");

@@ -7,6 +7,7 @@ import com.economycore.core.EcoException;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Ledger;
 import com.economycore.core.Money;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Msg;
 import com.economycore.core.Players;
 import com.economycore.core.Sql;
@@ -89,22 +90,52 @@ public final class TreasuryService {
     }
 
     public CompletableFuture<Void> deposit(Player p, String cur, BigDecimal amt) {
-        UUID u = p.getUniqueId();
+        return deposit(p, cur, amt, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> deposit(Player p, String cur, BigDecimal amt, String operationId) {
+        if (p == null || cur == null || amt == null || amt.signum() <= 0
+                || !pl.currencies().exists(cur) || operationId == null
+                || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        UUID owner = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
-            Ledger.transfer(tx, Acct.player(u), Acct.TREASURY, cur, amt, "TREASURY_DEPOSIT", actor);
+            String fingerprint = OperationStore.fingerprint("TREASURY_DEPOSIT", owner.toString(),
+                    cur, amt.stripTrailingZeros().toPlainString());
+            if (!OperationStore.begin(tx, operationId, "TREASURY_DEPOSIT", fingerprint)) return null;
+            Ledger.transferLinked(tx, Acct.player(owner), Acct.TREASURY, cur, amt,
+                    "TREASURY_DEPOSIT", actor, operationId);
+            OperationStore.complete(tx, operationId, "deposited");
             return null;
         });
     }
 
-    /** Admin: pays an arbitrary player from the treasury (optionally charging a budget). */
-    public CompletableFuture<Void> payout(Player admin, String target, String cur, BigDecimal amt, long budgetId, String note) {
-        String an = admin.getName();
+    /** Admin payout. Reuse operationId to resume the same payout after an uncertain response. */
+    public CompletableFuture<Void> payout(Player admin, String target, String cur, BigDecimal amt,
+                                          long budgetId, String note) {
+        return payout(admin, target, cur, amt, budgetId, note, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> payout(Player admin, String target, String cur, BigDecimal amt,
+                                          long budgetId, String note, String operationId) {
+        if (admin == null || target == null || target.isBlank() || cur == null || amt == null || amt.signum() <= 0
+                || !pl.currencies().exists(cur) || budgetId < 0 || operationId == null
+                || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        String actor = admin.getName();
         return pl.db().tx(tx -> {
-            Players.Ref r = Players.require(tx, target);
+            String fingerprint = OperationStore.fingerprint("TREASURY_PAYOUT", actor, target.trim(), cur,
+                    amt.stripTrailingZeros().toPlainString(), Long.toString(budgetId), note);
+            if (!OperationStore.begin(tx, operationId, "TREASURY_PAYOUT", fingerprint)) return null;
+            Players.Ref recipient = Players.require(tx, target);
             spend(tx, budgetId, cur, amt);
-            Ledger.transfer(tx, Acct.TREASURY, Acct.player(r.uuid()), cur, amt, "TREASURY_PAYOUT", note);
-            Audit.log(tx, an, "treasury.payout", r.name(), Money.plain(cur, amt) + " " + note);
+            Ledger.transferLinked(tx, Acct.TREASURY, Acct.player(recipient.uuid()), cur, amt,
+                    "TREASURY_PAYOUT", note, operationId);
+            Audit.log(tx, actor, "treasury.payout", recipient.name(), Money.plain(cur, amt) + " " + note);
+            OperationStore.complete(tx, operationId, recipient.uuid().toString());
             return null;
         });
     }
@@ -201,17 +232,34 @@ public final class TreasuryService {
             for (Subsidy s : Sql.list(tx, "SELECT * FROM subsidies WHERE active=1", TreasuryService::subsidy)) {
                 if (s.lastPaid() + s.intervalMin() * 60_000L > now) continue;
                 Tx.Mark mk = tx.savepoint("sub");
+                String operationId = "subsidy:" + s.id() + ":" + s.lastPaid();
                 try {
+                    String fingerprint = OperationStore.fingerprint("SUBSIDY", Long.toString(s.id()),
+                            Long.toString(s.lastPaid()), s.targetType(), s.targetId(),
+                            s.currency(), s.amount().toPlainString());
+                    if (!OperationStore.begin(tx, operationId, "SUBSIDY", fingerprint)) {
+                        Sql.exec(tx, "UPDATE subsidies SET last_paid=? WHERE id=?", now, s.id());
+                        tx.release(mk);
+                        continue;
+                    }
                     spend(tx, s.budgetId(), s.currency(), s.amount());
                     Acct to = new Acct(s.targetType(), s.targetId());
-                    Ledger.transfer(tx, Acct.TREASURY, to, s.currency(), s.amount(), "SUBSIDY", s.name());
+                    Ledger.transferLinked(tx, Acct.TREASURY, to, s.currency(), s.amount(),
+                            "SUBSIDY", s.name(), operationId);
                     Sql.exec(tx, "UPDATE subsidies SET last_paid=? WHERE id=?", now, s.id());
-                    tx.release(mk);
-                    if (s.targetType().equals("COMPANY")) Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,'SUBSIDY',?,?)", s.targetId(), now, s.amount(), "subsidio");
+                    if (s.targetType().equals("COMPANY")) {
+                        Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,'SUBSIDY',?,?)",
+                                s.targetId(), now, s.amount(), "subsidio");
+                    }
                     if (s.targetType().equals("PLAYER")) {
                         UUID pu = UUID.fromString(s.targetId());
-                        tx.afterCommit(() -> { Player pp = Bukkit.getPlayer(pu); if (pp != null) Msg.send(pp, "subsidy-received", Money.fmt(s.currency(), s.amount())); });
+                        tx.afterCommit(() -> {
+                            Player pp = Bukkit.getPlayer(pu);
+                            if (pp != null) Msg.send(pp, "subsidy-received", Money.fmt(s.currency(), s.amount()));
+                        });
                     }
+                    OperationStore.complete(tx, operationId, "paid");
+                    tx.release(mk);
                 } catch (EcoException e) {
                     tx.rollbackTo(mk);
                     Sql.exec(tx, "UPDATE subsidies SET last_paid=? WHERE id=?", now, s.id());
@@ -365,20 +413,32 @@ public final class TreasuryService {
 
     // ---------- wealth tax ----------
     public void wealthTax() {
+        long hours = Math.max(1L, Math.min(8760L, pl.getConfig().getLong("treasury.wealth-tax-interval-hours", 24L)));
+        long intervalMillis = hours * 3_600_000L;
+        long now = System.currentTimeMillis();
+        long periodKey = Math.floorDiv(now, intervalMillis);
         pl.db().tx(tx -> {
             for (var c : pl.currencies().all()) {
                 if (Taxes.brackets(tx, "WEALTH", c.id()).isEmpty()) continue;
-                for (String[] r : Sql.list(tx, "SELECT owner_id, amount FROM balances WHERE owner_type='PLAYER' AND currency=?", rs -> new String[]{rs.getString(1), rs.getString(2)}, c.id())) {
+                for (String[] r : Sql.list(tx, "SELECT owner_id, amount FROM balances WHERE owner_type='PLAYER' AND currency=?",
+                        rs -> new String[]{rs.getString(1), rs.getString(2)}, c.id())) {
                     BigDecimal bal = new BigDecimal(r[1]);
                     UUID u = UUID.fromString(r[0]);
                     BigDecimal tax = Money.scale(c.id(), Taxes.compute(tx, "WEALTH", c.id(), bal, u));
                     if (tax.signum() <= 0 || tax.compareTo(bal) > 0) continue;
+
+                    String operationId = "wealth-tax:" + periodKey + ":" + u + ":" + c.id();
+                    String fingerprint = OperationStore.fingerprint("WEALTH_TAX", Long.toString(periodKey),
+                            u.toString(), c.id(), tax.toPlainString());
+                    if (!OperationStore.begin(tx, operationId, "WEALTH_TAX", fingerprint)) continue;
+
                     Ledger.add(tx, Acct.player(u), c.id(), tax.negate());
                     Ledger.add(tx, Acct.TREASURY, c.id(), tax);
-                    Ledger.record(tx, "WEALTH_TAX", Acct.player(u), Acct.TREASURY, c.id(), tax, BigDecimal.ZERO, tax, "wealth tax");
+                    Ledger.recordLinked(tx, "WEALTH_TAX", Acct.player(u), Acct.TREASURY, c.id(),
+                            tax, BigDecimal.ZERO, tax, "wealth tax", operationId);
+                    OperationStore.complete(tx, operationId, tax.toPlainString());
                 }
             }
             return null;
         });
     }
-}

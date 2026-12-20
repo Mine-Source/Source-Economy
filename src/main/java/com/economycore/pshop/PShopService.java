@@ -10,6 +10,7 @@ import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
 import com.economycore.core.OperationStore;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Msg;
 import com.economycore.core.Players;
 import com.economycore.core.Sql;
@@ -89,15 +90,39 @@ public final class PShopService {
     }
 
     public CompletableFuture<Long> create(Player p, String name) {
+        return create(p, name, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Long> create(Player p, String name, String operationId) {
+        if (p == null || name == null || name.isBlank() || name.length() > 64
+                || operationId == null || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         UUID id = p.getUniqueId();
         String owner = p.getName();
         int max = maxShops(p);
         BigDecimal cost = Money.dec(pl.getConfig().getString("playershops.creation-cost", "0"), BigDecimal.ZERO);
         return pl.db().tx(tx -> {
-            if (Sql.count(tx, "SELECT COUNT(*) FROM pshops WHERE owner=?", id.toString()) >= max) throw new EcoException("pshop-limit", max);
             String cur = pl.currencies().defId();
-            if (cost.signum() > 0) Ledger.transfer(tx, Acct.player(id), Acct.TREASURY, cur, cost, "PSHOP_CREATE", name);
-            return Sql.insert(tx, "INSERT INTO pshops(owner,owner_name,name,description,icon,open,currency,created) VALUES(?,?,?,?,?,1,?,?)", id, owner, name, "", "CHEST", cur, System.currentTimeMillis());
+            String fingerprint = OperationStore.fingerprint("PSHOP_CREATE", id.toString(),
+                    name.trim(), cur, cost.stripTrailingZeros().toPlainString());
+            if (!OperationStore.begin(tx, operationId, "PSHOP_CREATE", fingerprint)) {
+                String previous = OperationStore.result(tx, operationId);
+                if (previous == null) throw new EcoException("operation-incomplete");
+                try { return Long.parseLong(previous); }
+                catch (NumberFormatException invalid) { throw new EcoException("operation-incomplete"); }
+            }
+            if (Sql.count(tx, "SELECT COUNT(*) FROM pshops WHERE owner=?", id.toString()) >= max) {
+                throw new EcoException("pshop-limit", max);
+            }
+            if (cost.signum() < 0) throw new EcoException("invalid-amount");
+            if (cost.signum() > 0) {
+                Ledger.transferLinked(tx, Acct.player(id), Acct.TREASURY, cur, cost, "PSHOP_CREATE", name, operationId);
+            }
+            long shopId = Sql.insert(tx, "INSERT INTO pshops(owner,owner_name,name,description,icon,open,currency,created) VALUES(?,?,?,?,?,1,?,?)",
+                    id, owner, name, "", "CHEST", cur, System.currentTimeMillis());
+            OperationStore.complete(tx, operationId, Long.toString(shopId));
+            return shopId;
         });
     }
 
