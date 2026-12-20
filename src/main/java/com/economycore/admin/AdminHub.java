@@ -132,22 +132,27 @@ public final class AdminHub {
             }));
             return;
         }
-        if ((args.length == 3 || args.length == 4) && args[1].equalsIgnoreCase("replace")) {
+        if (args.length == 4 && args[1].equalsIgnoreCase("replace")) {
             if (!(sender instanceof Player player)) { Msg.send(sender, "players-only"); return; }
             final long id;
             final int amount;
             try {
                 id = Long.parseLong(args[2]);
-                amount = args.length == 4 ? Integer.parseInt(args[3]) : 0;
+                amount = Integer.parseInt(args[3]);
             } catch (NumberFormatException invalid) { Msg.send(sender, "invalid-amount"); return; }
-            if (id <= 0 || amount < 0 || amount > 1_000_000) { Msg.send(sender, "invalid-amount"); return; }
+            if (id <= 0 || amount <= 0 || amount > 1_000_000) { Msg.send(sender, "invalid-amount"); return; }
             var template = Inv.hand(player);
             if (template == null) { Msg.send(sender, "hold-item"); return; }
-            Mailbox.replaceQuarantine(id, template, amount, sender.getName()).whenComplete((replaced, error) -> Tasks.sync(() -> {
-                if (error != null) { Msg.error(sender, error); return; }
-                if (!Boolean.TRUE.equals(replaced)) Msg.send(sender, "mailbox-quarantine-missing", id);
-                else Msg.send(sender, "mailbox-quarantine-replaced", id, amount == 0 ? "original" : amount);
-            }));
+            final String replacementType = template.getType().name();
+            final com.economycore.core.ItemOperation reservation;
+            try { reservation = Mailbox.prepareRemoval(player, template, amount, "mailbox-quarantine-replacement"); }
+            catch (RuntimeException | LinkageError failure) { Msg.error(sender, failure); return; }
+            Mailbox.replaceQuarantine(id, reservation, player.getUniqueId(), sender.getName(), replacementType)
+                    .whenComplete((replaced, error) -> Tasks.sync(() -> {
+                        if (error != null) { Msg.error(sender, error); return; }
+                        if (!Boolean.TRUE.equals(replaced)) Msg.send(sender, "mailbox-quarantine-missing", id);
+                        else Msg.send(sender, "mailbox-quarantine-replaced", id, amount);
+                    }));
             return;
         }
         if ((args.length == 3) && (args[1].equalsIgnoreCase("inspect") || args[1].equalsIgnoreCase("release"))) {
