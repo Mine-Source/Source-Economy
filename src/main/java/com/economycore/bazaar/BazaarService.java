@@ -52,6 +52,10 @@ public final class BazaarService {
                 Mailbox.add(tx, owner, new ItemStack(mat(product)), qty, "bazaar-return");
             }
 
+            @Override public void refund(Tx tx, UUID owner, String product, int qty, String operationId) throws SQLException {
+                Mailbox.add(tx, owner, new ItemStack(mat(product)), qty, "bazaar-return", operationId);
+            }
+
             @Override public void onFill(Tx tx, String product, UUID buyer, UUID seller, BigDecimal price, int qty) throws SQLException {
                 Sql.exec(tx, "INSERT INTO bazaar_trades(ts,product,buyer,seller,price,qty) VALUES(?,?,?,?,?,?)", System.currentTimeMillis(), product, buyer, seller, price, qty);
                 String cur = cur(product);
@@ -145,6 +149,12 @@ public final class BazaarService {
 
     /** side BUY: limit/market buy; SELL: inventory custody is journaled before the order transaction. */
     public CompletableFuture<PlaceResult> place(Player p, String product, String side, BigDecimal price, int amount) {
+        return place(p, product, side, price, amount, null);
+    }
+
+    /** Stable request key is used for BUY orders; SELL orders use their inventory-journal key. */
+    public CompletableFuture<PlaceResult> place(Player p, String product, String side, BigDecimal price,
+                                                 int amount, String requestId) {
         if (p == null || product == null || product.isBlank() || amount <= 0
                 || (!"BUY".equals(side) && !"SELL".equals(side))
                 || (price != null && price.signum() <= 0)) {
@@ -164,7 +174,12 @@ public final class BazaarService {
         } else {
             operation = null;
         }
-        final String operationId = operation == null ? UUID.randomUUID().toString() : operation.operationId();
+        if (!sell && requestId != null && (requestId.isBlank() || requestId.length() > 80)) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        final String operationId = operation == null
+                ? (requestId == null ? UUID.randomUUID().toString() : requestId)
+                : operation.operationId();
         CompletableFuture<PlaceResult> f = pl.db().tx(tx -> {
             checkProduct(tx, product);
             String fingerprint = OperationStore.fingerprint("BAZAAR_ORDER", id.toString(), product, side,
@@ -181,7 +196,7 @@ public final class BazaarService {
                     throw new EcoException("operation-incomplete");
                 }
             }
-            PlaceResult result = book.place(tx, id, name, product, side, price, amount, price == null);
+            PlaceResult result = book.place(tx, id, name, product, side, price, amount, price == null, operationId);
             if (operation != null) Mailbox.commitItemOperation(tx, operation);
             String stored = result.orderId() + "|" + result.filled() + "|" + result.remaining() + "|" + result.money().toPlainString();
             OperationStore.complete(tx, operationId, stored);
@@ -192,8 +207,22 @@ public final class BazaarService {
     }
 
     public CompletableFuture<Void> cancel(Player p, long orderId, boolean admin) {
+        return cancel(p, orderId, admin, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> cancel(Player p, long orderId, boolean admin, String operationId) {
         UUID id = p.getUniqueId();
-        return pl.db().tx(tx -> { book.cancel(tx, orderId, id, admin); return null; });
+        if (operationId == null || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("BAZAAR_CANCEL", id.toString(),
+                    Long.toString(orderId), Boolean.toString(admin));
+            if (!OperationStore.begin(tx, operationId, "BAZAAR_CANCEL", fingerprint)) return null;
+            book.cancel(tx, orderId, id, admin, operationId);
+            OperationStore.complete(tx, operationId, "cancelled");
+            return null;
+        });
     }
 
     public CompletableFuture<List<Order>> myOrders(UUID id) {

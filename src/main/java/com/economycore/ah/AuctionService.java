@@ -185,10 +185,36 @@ public final class AuctionService {
 
     public record BidResult(BigDecimal amount, boolean bought, long endsAt) {}
 
+    public record BidResult(BigDecimal amount, boolean bought, long endsAt) {}
+
+    private static String encodeBidResult(BidResult result) {
+        return result.amount().toPlainString() + "|" + result.bought() + "|" + result.endsAt();
+    }
+
+    private static BidResult decodeBidResult(Tx tx, String operationId) throws SQLException {
+        String stored = OperationStore.result(tx, operationId);
+        if (stored == null) throw new EcoException("operation-incomplete");
+        String[] fields = stored.split("\\|", 3);
+        if (fields.length != 3) throw new EcoException("operation-incomplete");
+        try {
+            return new BidResult(new BigDecimal(fields[0]), Boolean.parseBoolean(fields[1]), Long.parseLong(fields[2]));
+        } catch (RuntimeException invalid) {
+            throw new EcoException("operation-incomplete");
+        }
+    }
+
     public CompletableFuture<BidResult> bid(Player p, long auctionId, BigDecimal amount) {
+        return bid(p, auctionId, amount, UUID.randomUUID().toString());
+    }
+
+    /** Reuse operationId when the same bid request is retried after an uncertain response. */
+    public CompletableFuture<BidResult> bid(Player p, long auctionId, BigDecimal amount, String operationId) {
         UUID id = p.getUniqueId();
         String name = p.getName();
-        if (amount == null || amount.signum() <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        if (amount == null || amount.signum() <= 0 || operationId == null
+                || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         BigDecimal incrementPct = Money.dec(pl.getConfig().getString("auction-house.min-bid-increment-percent", "5"), BigDecimal.valueOf(5));
         long window = pl.getConfig().getLong("auction-house.anti-snipe.window-seconds", 120) * 1000L;
         long extend = pl.getConfig().getLong("auction-house.anti-snipe.extend-seconds", 120) * 1000L;
@@ -200,26 +226,48 @@ public final class AuctionService {
         }
         return pl.db().tx(tx -> {
             Auction a = Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, auctionId);
+            if (a == null) throw new EcoException("ah-gone");
+            BigDecimal amt = Money.scale(a.currency(), amount);
+            String fingerprint = OperationStore.fingerprint("AUCTION_BID", id.toString(),
+                    Long.toString(auctionId), amt.toPlainString());
+            if (!OperationStore.begin(tx, operationId, "AUCTION_BID", fingerprint)) {
+                return decodeBidResult(tx, operationId);
+            }
+
             long now = System.currentTimeMillis();
-            if (a == null || !a.state().equals("ACTIVE") || a.ends() <= now) throw new EcoException("ah-gone");
+            if (!a.state().equals("ACTIVE") || a.ends() <= now) throw new EcoException("ah-gone");
             if (a.isBin()) throw new EcoException("ah-not-auction");
             if (a.seller().equals(id.toString())) throw new EcoException("ah-own");
-            BigDecimal amt = Money.scale(a.currency(), amount);
             if (amt.signum() <= 0) throw new EcoException("invalid-amount");
-            if (a.buyNow() != null && amt.compareTo(a.buyNow()) >= 0) return doBuy(tx, a, id, name, a.buyNow(), now, commission);
-            BigDecimal min = minBid(a, incrementPct);
-            if (amt.compareTo(min) < 0) throw new EcoException("ah-bid-low", Money.plain(a.currency(), min));
-            if (a.bidder() != null) {
-                Ledger.transfer(tx, ESCROW, Acct.player(a.bidder()), a.currency(), a.currentBid(), "AH_REFUND", "outbid #" + a.id());
-                Notify.to(tx, UUID.fromString(a.bidder()), "ah-outbid", a.itemName(), Money.fmt(a.currency(), amt));
+
+            BidResult result;
+            if (a.buyNow() != null && amt.compareTo(a.buyNow()) >= 0) {
+                result = doBuy(tx, a, id, name, a.buyNow(), now, commission, operationId);
+            } else {
+                BigDecimal min = minBid(a, incrementPct);
+                if (amt.compareTo(min) < 0) throw new EcoException("ah-bid-low", Money.plain(a.currency(), min));
+                if (a.bidder() != null) {
+                    Ledger.transferOnce(tx, ESCROW, Acct.player(a.bidder()), a.currency(), a.currentBid(),
+                            "AH_REFUND", "outbid #" + a.id(), operationId + ":outbid-refund");
+                    Notify.to(tx, UUID.fromString(a.bidder()), "ah-outbid", a.itemName(), Money.fmt(a.currency(), amt));
+                }
+                Ledger.transferOnce(tx, Acct.player(id), ESCROW, a.currency(), amt,
+                        "AH_BID", "bid #" + a.id(), operationId + ":escrow");
+                long ends = a.ends();
+                int ext = a.extensions();
+                if (window > 0 && extend > 0 && ends - now <= window && ext < maxExt) {
+                    ends += extend;
+                    ext++;
+                }
+                Sql.exec(tx, "UPDATE auctions SET current_bid=?, bidder=?, bidder_name=?, bid_count=bid_count+1, ends=?, extensions=? "
+                                + "WHERE id=? AND state='ACTIVE'",
+                        amt, id, name, ends, ext, a.id());
+                Sql.exec(tx, "INSERT INTO auction_bids(auction_id,bidder,bidder_name,amount,ts,operation_id) VALUES(?,?,?,?,?,?)",
+                        a.id(), id, name, amt, now, operationId);
+                result = new BidResult(amt, false, ends);
             }
-            Ledger.transfer(tx, Acct.player(id), ESCROW, a.currency(), amt, "AH_BID", "bid #" + a.id());
-            long ends = a.ends();
-            int ext = a.extensions();
-            if (window > 0 && extend > 0 && ends - now <= window && ext < maxExt) { ends += extend; ext++; }
-            Sql.exec(tx, "UPDATE auctions SET current_bid=?, bidder=?, bidder_name=?, bid_count=bid_count+1, ends=?, extensions=? WHERE id=?", amt, id, name, ends, ext, a.id());
-            Sql.exec(tx, "INSERT INTO auction_bids(auction_id,bidder,bidder_name,amount,ts) VALUES(?,?,?,?,?)", a.id(), id, name, amt, now);
-            return new BidResult(amt, false, ends);
+            OperationStore.complete(tx, operationId, encodeBidResult(result));
+            return result;
         });
     }
 
@@ -234,70 +282,126 @@ public final class AuctionService {
         return Money.scale(a.currency(), a.currentBid().add(inc.max(unit)));
     }
 
-    private BidResult doBuy(Tx tx, Auction a, UUID buyer, String buyerName, BigDecimal price, long now, BigDecimal commission) throws SQLException {
-        if (a.bidder() != null) Ledger.transfer(tx, ESCROW, Acct.player(a.bidder()), a.currency(), a.currentBid(), "AH_REFUND", "buy-now #" + a.id());
+    private BidResult doBuy(Tx tx, Auction a, UUID buyer, String buyerName, BigDecimal price,
+                             long now, BigDecimal commission, String operationId) throws SQLException {
+        if (a.bidder() != null) {
+            Ledger.transferOnce(tx, ESCROW, Acct.player(a.bidder()), a.currency(), a.currentBid(),
+                    "AH_REFUND", "buy-now #" + a.id(), operationId + ":prior-bid-refund");
+        }
         UUID seller = UUID.fromString(a.seller());
-        Ledger.Settlement st = Ledger.settle(tx, Acct.player(buyer), Acct.player(seller), a.currency(), price, commission, "INCOME", seller, "AH_SALE", "#" + a.id() + " " + a.itemName());
-        Mailbox.add(tx, buyer, Inv.decodeOr(a.itemData(), a.material()), a.amount(), "ah:" + a.itemName());
-        Sql.exec(tx, "UPDATE auctions SET state='SOLD', bidder=?, bidder_name=?, current_bid=?, ends=? WHERE id=?", buyer, buyerName, price, now, a.id());
-        Notify.to(tx, seller, "ah-sold", a.itemName(), Money.fmt(a.currency(), st.net()), buyerName);
+        Ledger.Settlement settlement = Ledger.settleOnceResult(tx, Acct.player(buyer), Acct.player(seller),
+                a.currency(), price, commission, "INCOME", seller, "AH_SALE",
+                "#" + a.id() + " " + a.itemName(), operationId + ":sale");
+        Mailbox.add(tx, buyer, Inv.decodeOr(a.itemData(), a.material()), a.amount(),
+                "ah:" + a.itemName(), operationId + ":item");
+        int changed = Sql.exec(tx,
+                "UPDATE auctions SET state='SOLD', bidder=?, bidder_name=?, current_bid=?, ends=? WHERE id=? AND state='ACTIVE'",
+                buyer, buyerName, price, now, a.id());
+        if (changed != 1) throw new EcoException("ah-gone");
+        Notify.to(tx, seller, "ah-sold", a.itemName(), Money.fmt(a.currency(), settlement.net()), buyerName);
         return new BidResult(price, true, now);
     }
 
     public CompletableFuture<BidResult> buyNow(Player p, long auctionId) {
+        return buyNow(p, auctionId, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<BidResult> buyNow(Player p, long auctionId, String operationId) {
         UUID id = p.getUniqueId();
         String name = p.getName();
+        if (operationId == null || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         BigDecimal commission = Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO);
         if (commission.signum() < 0 || commission.compareTo(BigDecimal.valueOf(100)) > 0) {
             return CompletableFuture.failedFuture(new EcoException("invalid-number"));
         }
         return pl.db().tx(tx -> {
             Auction a = Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, auctionId);
+            if (a == null) throw new EcoException("ah-gone");
+            String fingerprint = OperationStore.fingerprint("AUCTION_BUY_NOW", id.toString(), Long.toString(auctionId));
+            if (!OperationStore.begin(tx, operationId, "AUCTION_BUY_NOW", fingerprint)) {
+                return decodeBidResult(tx, operationId);
+            }
             long now = System.currentTimeMillis();
-            if (a == null || !a.state().equals("ACTIVE") || a.ends() <= now) throw new EcoException("ah-gone");
+            if (!a.state().equals("ACTIVE") || a.ends() <= now) throw new EcoException("ah-gone");
             if (a.seller().equals(id.toString())) throw new EcoException("ah-own");
             BigDecimal price = a.isBin() ? a.startPrice() : a.buyNow();
             if (price == null) throw new EcoException("ah-no-buynow");
-            return doBuy(tx, a, id, name, price, now, commission);
+            BidResult result = doBuy(tx, a, id, name, price, now, commission, operationId);
+            OperationStore.complete(tx, operationId, encodeBidResult(result));
+            return result;
         });
     }
 
     public CompletableFuture<Void> cancel(Player p, long auctionId, boolean admin) {
+        return cancel(p, auctionId, admin, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> cancel(Player p, long auctionId, boolean admin, String operationId) {
         UUID id = p.getUniqueId();
         String actor = p.getName();
+        if (operationId == null || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         return pl.db().tx(tx -> {
             Auction a = Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, auctionId);
-            if (a == null || !a.state().equals("ACTIVE")) throw new EcoException("ah-gone");
+            if (a == null) throw new EcoException("ah-gone");
+            String fingerprint = OperationStore.fingerprint("AUCTION_CANCEL", id.toString(),
+                    Long.toString(auctionId), Boolean.toString(admin));
+            if (!OperationStore.begin(tx, operationId, "AUCTION_CANCEL", fingerprint)) return null;
+            if (!a.state().equals("ACTIVE")) throw new EcoException("ah-gone");
             boolean own = a.seller().equals(id.toString());
             if (!own && !admin) throw new EcoException("no-permission");
             if (a.bidCount() > 0 && !admin) throw new EcoException("ah-has-bids");
-            if (a.bidder() != null) Ledger.transfer(tx, ESCROW, Acct.player(a.bidder()), a.currency(), a.currentBid(), "AH_REFUND", "cancelled #" + a.id());
-            Mailbox.add(tx, UUID.fromString(a.seller()), Inv.decodeOr(a.itemData(), a.material()), a.amount(), "ah-cancelled");
-            Sql.exec(tx, "UPDATE auctions SET state='CANCELLED' WHERE id=?", a.id());
+            if (a.bidder() != null) {
+                Ledger.transferOnce(tx, ESCROW, Acct.player(a.bidder()), a.currency(), a.currentBid(),
+                        "AH_REFUND", "cancelled #" + a.id(), operationId + ":bid-refund");
+            }
+            Mailbox.add(tx, UUID.fromString(a.seller()), Inv.decodeOr(a.itemData(), a.material()),
+                    a.amount(), "ah-cancelled", operationId + ":item");
+            int changed = Sql.exec(tx, "UPDATE auctions SET state='CANCELLED' WHERE id=? AND state='ACTIVE'", a.id());
+            if (changed != 1) throw new EcoException("ah-gone");
             if (!own) Audit.log(tx, actor, "ah.cancel", String.valueOf(a.id()), a.itemName());
+            OperationStore.complete(tx, operationId, "cancelled");
             return null;
         });
     }
 
-    /** Settles finished listings. Runs every few seconds. */
+    /** Settles finished listings. Runs every few seconds; every listing has a deterministic settlement key. */
     public void settleExpired() {
         pl.db().tx(tx -> {
             long now = System.currentTimeMillis();
-            List<Auction> list = Sql.list(tx, "SELECT * FROM auctions WHERE state='ACTIVE' AND ends<=? LIMIT 100", AuctionService::map, now);
+            List<Auction> list = Sql.list(tx,
+                    "SELECT * FROM auctions WHERE state='ACTIVE' AND ends<=? ORDER BY ends,id LIMIT 100",
+                    AuctionService::map, now);
             BigDecimal commission = Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO);
             for (Auction a : list) {
+                String operationId = "auction-expire:" + a.id();
+                String fingerprint = OperationStore.fingerprint("AUCTION_EXPIRE", Long.toString(a.id()),
+                        a.bidder(), a.currentBid() == null ? null : a.currentBid().toPlainString(), Long.toString(a.ends()));
+                if (!OperationStore.begin(tx, operationId, "AUCTION_EXPIRE", fingerprint)) continue;
+
                 UUID seller = UUID.fromString(a.seller());
                 if (a.bidder() == null) {
-                    Mailbox.add(tx, seller, Inv.decodeOr(a.itemData(), a.material()), a.amount(), "ah-expired");
-                    Sql.exec(tx, "UPDATE auctions SET state='EXPIRED' WHERE id=?", a.id());
+                    Mailbox.add(tx, seller, Inv.decodeOr(a.itemData(), a.material()), a.amount(),
+                            "ah-expired", operationId + ":item");
+                    int changed = Sql.exec(tx, "UPDATE auctions SET state='EXPIRED' WHERE id=? AND state='ACTIVE'", a.id());
+                    if (changed != 1) throw new EcoException("ah-gone");
                     Notify.to(tx, seller, "ah-expired", a.itemName());
+                    OperationStore.complete(tx, operationId, "expired");
                 } else {
                     UUID winner = UUID.fromString(a.bidder());
-                    Ledger.Settlement st = Ledger.settle(tx, ESCROW, Acct.player(seller), a.currency(), a.currentBid(), commission, "INCOME", seller, "AH_SALE", "#" + a.id() + " " + a.itemName());
-                    Mailbox.add(tx, winner, Inv.decodeOr(a.itemData(), a.material()), a.amount(), "ah:" + a.itemName());
-                    Sql.exec(tx, "UPDATE auctions SET state='SOLD' WHERE id=?", a.id());
-                    Notify.to(tx, seller, "ah-sold", a.itemName(), Money.fmt(a.currency(), st.net()), a.bidderName());
+                    Ledger.Settlement settlement = Ledger.settleOnceResult(tx, ESCROW, Acct.player(seller),
+                            a.currency(), a.currentBid(), commission, "INCOME", seller, "AH_SALE",
+                            "#" + a.id() + " " + a.itemName(), operationId + ":sale");
+                    Mailbox.add(tx, winner, Inv.decodeOr(a.itemData(), a.material()), a.amount(),
+                            "ah:" + a.itemName(), operationId + ":item");
+                    int changed = Sql.exec(tx, "UPDATE auctions SET state='SOLD' WHERE id=? AND state='ACTIVE'", a.id());
+                    if (changed != 1) throw new EcoException("ah-gone");
+                    Notify.to(tx, seller, "ah-sold", a.itemName(), Money.fmt(a.currency(), settlement.net()), a.bidderName());
                     Notify.to(tx, winner, "ah-won", a.itemName(), Money.fmt(a.currency(), a.currentBid()));
+                    OperationStore.complete(tx, operationId, "sold");
                 }
             }
             return null;

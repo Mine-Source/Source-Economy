@@ -222,6 +222,11 @@ final class Migrations {
             "CREATE INDEX IF NOT EXISTS idx_payroll_company ON payroll_log(company)",
             "CREATE INDEX IF NOT EXISTS idx_subsidies_budget ON subsidies(budget_id)"
         }
+        },
+        {
+            "ALTER TABLE auction_bids ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_auction_bid_operation ON auction_bids(operation_id) WHERE operation_id IS NOT NULL"
+        }
     };
 
     static int currentVersion() { return STEPS.length; }

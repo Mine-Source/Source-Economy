@@ -22,6 +22,10 @@ public final class OrderBook {
 
         void refund(Tx tx, UUID owner, String product, int qty) throws SQLException;
 
+        default void refund(Tx tx, UUID owner, String product, int qty, String operationId) throws SQLException {
+            refund(tx, owner, product, qty);
+        }
+
         void onFill(Tx tx, String product, UUID buyer, UUID seller, BigDecimal price, int qty) throws SQLException;
     }
 
@@ -58,6 +62,12 @@ public final class OrderBook {
 
     /** price == null means a market order (immediate-or-cancel at any price). */
     public PlaceResult place(Tx tx, UUID owner, String ownerName, String product, String side, BigDecimal price, int amount, boolean ioc) throws SQLException {
+        return place(tx, owner, ownerName, product, side, price, amount, ioc, null);
+    }
+
+    /** operationId is the enclosing, already-pending OperationStore receipt, when present. */
+    public PlaceResult place(Tx tx, UUID owner, String ownerName, String product, String side,
+                             BigDecimal price, int amount, boolean ioc, String operationId) throws SQLException {
         if (amount <= 0 || amount > 10_000_000) throw new EcoException("invalid-amount");
         if (!"BUY".equals(side) && !"SELL".equals(side)) throw new EcoException("invalid-amount");
         if (owner == null || product == null || product.isBlank() || ownerName == null) throw new EcoException("invalid-amount");
@@ -90,13 +100,22 @@ public final class OrderBook {
             int qty = Math.min(remaining, r.remaining());
             BigDecimal cost = Money.scale(cur, r.price().multiply(BigDecimal.valueOf(qty)));
             UUID resting = UUID.fromString(r.owner());
+            String fillOperationId = operationId == null ? null : operationId + ":fill:" + processed;
             if (buy) {
-                Ledger.settle(tx, Acct.player(owner), Acct.player(resting), cur, cost, comm, "INCOME", resting, type, product + " x" + qty);
+                if (fillOperationId == null) {
+                    Ledger.settle(tx, Acct.player(owner), Acct.player(resting), cur, cost, comm, "INCOME", resting, type, product + " x" + qty);
+                } else {
+                    Ledger.settleLinked(tx, Acct.player(owner), Acct.player(resting), cur, cost, comm,
+                            "INCOME", resting, type, product + " x" + qty, fillOperationId);
+                }
                 assets.deliver(tx, owner, product, qty, r.price());
                 money = money.add(cost);
                 assets.onFill(tx, product, owner, resting, r.price(), qty);
             } else {
-                Ledger.Settlement st = Ledger.settle(tx, escrow, Acct.player(owner), cur, cost, comm, "INCOME", owner, type, product + " x" + qty);
+                Ledger.Settlement st = fillOperationId == null
+                        ? Ledger.settle(tx, escrow, Acct.player(owner), cur, cost, comm, "INCOME", owner, type, product + " x" + qty)
+                        : Ledger.settleLinked(tx, escrow, Acct.player(owner), cur, cost, comm,
+                                "INCOME", owner, type, product + " x" + qty, fillOperationId);
                 assets.deliver(tx, resting, product, qty, r.price());
                 money = money.add(st.net());
                 assets.onFill(tx, product, resting, owner, r.price(), qty);
@@ -117,7 +136,12 @@ public final class OrderBook {
             } else {
                 long open = Sql.count(tx, "SELECT COUNT(*) FROM " + table + " WHERE owner=? AND state='OPEN'", owner.toString());
                 if (open >= maxOrders.get()) throw new EcoException("order-limit", maxOrders.get());
-                if (buy) Ledger.transfer(tx, Acct.player(owner), escrow, cur, price.multiply(BigDecimal.valueOf(remaining)), "ORDER_RESERVE", product);
+                if (buy) {
+                    BigDecimal reserve = price.multiply(BigDecimal.valueOf(remaining));
+                    if (operationId == null) Ledger.transfer(tx, Acct.player(owner), escrow, cur, reserve, "ORDER_RESERVE", product);
+                    else Ledger.transferOnce(tx, Acct.player(owner), escrow, cur, reserve, "ORDER_RESERVE",
+                            product, operationId + ":reserve");
+                }
                 id = Sql.insert(tx, "INSERT INTO " + table + "(product,owner,owner_name,side,price,pnum,amount,filled,state,created,updated) VALUES(?,?,?,?,?,?,?,?,'OPEN',?,?)",
                         product, owner, ownerName, side, price, price.doubleValue(), amount, amount - remaining, now, now);
             }
@@ -126,6 +150,10 @@ public final class OrderBook {
     }
 
     public void cancel(Tx tx, long id, UUID actor, boolean admin) throws SQLException {
+        cancel(tx, id, actor, admin, null);
+    }
+
+    public void cancel(Tx tx, long id, UUID actor, boolean admin, String operationId) throws SQLException {
         Order o = Sql.one(tx, "SELECT * FROM " + table + " WHERE id=?", OrderBook::map, id);
         if (o == null || !o.state().equals("OPEN")) throw new EcoException("order-gone");
         if (!admin && !o.owner().equals(actor.toString())) throw new EcoException("no-permission");
@@ -133,9 +161,13 @@ public final class OrderBook {
         int rem = o.remaining();
         if (o.side().equals("BUY")) {
             String cur = currency.apply(o.product());
-            Ledger.transfer(tx, escrow, Acct.player(owner), cur, o.price().multiply(BigDecimal.valueOf(rem)), "ORDER_REFUND", o.product());
+            BigDecimal refund = o.price().multiply(BigDecimal.valueOf(rem));
+            if (operationId == null) Ledger.transfer(tx, escrow, Acct.player(owner), cur, refund, "ORDER_REFUND", o.product());
+            else Ledger.transferOnce(tx, escrow, Acct.player(owner), cur, refund, "ORDER_REFUND",
+                    o.product(), operationId + ":money");
         } else {
-            assets.refund(tx, owner, o.product(), rem);
+            if (operationId == null) assets.refund(tx, owner, o.product(), rem);
+            else assets.refund(tx, owner, o.product(), rem, operationId + ":items");
         }
         Sql.exec(tx, "UPDATE " + table + " SET state='CANCELLED', updated=? WHERE id=?", System.currentTimeMillis(), id);
     }

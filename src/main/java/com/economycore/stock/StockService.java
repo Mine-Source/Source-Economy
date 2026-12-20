@@ -122,8 +122,22 @@ public final class StockService {
     public CompletableFuture<List<Order>> myOrders(UUID u) { return pl.db().tx(tx -> book.orders(tx, u)); }
 
     public CompletableFuture<Void> cancel(Player p, long id, boolean admin) {
+        return cancel(p, id, admin, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> cancel(Player p, long id, boolean admin, String operationId) {
         UUID u = p.getUniqueId();
-        return pl.db().tx(tx -> { book.cancel(tx, id, u, admin); return null; });
+        if (operationId == null || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("STOCK_ORDER_CANCEL", u.toString(),
+                    Long.toString(id), Boolean.toString(admin));
+            if (!OperationStore.begin(tx, operationId, "STOCK_ORDER_CANCEL", fingerprint)) return null;
+            book.cancel(tx, id, u, admin, operationId);
+            OperationStore.complete(tx, operationId, "cancelled");
+            return null;
+        });
     }
 
     public CompletableFuture<PlaceResult> place(Player p, String company, String side, BigDecimal price, int qty) {
@@ -155,7 +169,7 @@ public final class StockService {
                     throw new EcoException("operation-incomplete");
                 }
             }
-            PlaceResult result = book.place(tx, u, name, company, side, price, qty, price == null);
+            PlaceResult result = book.place(tx, u, name, company, side, price, qty, price == null, operationId);
             String stored = result.orderId() + "|" + result.filled() + "|" + result.remaining() + "|" + result.money().toPlainString();
             OperationStore.complete(tx, operationId, stored);
             return result;
