@@ -7,6 +7,7 @@ import com.economycore.core.EcoException;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Ledger;
 import com.economycore.core.Money;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Players;
 import com.economycore.core.Sql;
 import com.economycore.core.Taxes;
@@ -31,6 +32,14 @@ public final class EconomyService {
     public record AuditRow(long id, long ts, String actor, String action, String target, String detail) {}
 
     public CompletableFuture<PayResult> pay(Player from, String toName, String curId, BigDecimal amount) {
+        return pay(from, toName, curId, amount, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<PayResult> pay(Player from, String toName, String curId, BigDecimal amount, String operationId) {
+        if (from == null || toName == null || amount == null || operationId == null
+                || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         UUID fromId = from.getUniqueId();
         UUID taxSubject = Taxes.subject(from);
         String fromName = from.getName();
@@ -43,6 +52,22 @@ public final class EconomyService {
             if (amt.signum() <= 0 || amt.compareTo(min) < 0) throw new EcoException("invalid-amount");
             Players.Ref to = Players.require(tx, toName);
             if (to.uuid().equals(fromId)) throw new EcoException("pay-self");
+            String fingerprint = OperationStore.fingerprint("PLAYER_PAY", fromId.toString(), to.uuid().toString(),
+                    cur.id(), amt.toPlainString());
+            if (!OperationStore.begin(tx, operationId, "PLAYER_PAY", fingerprint)) {
+                String stored = OperationStore.result(tx, operationId);
+                if (stored == null) throw new EcoException("operation-incomplete");
+                String[] fields = stored.split("\\|", 6);
+                if (fields.length != 6) throw new EcoException("operation-incomplete");
+                try {
+                    String recipientName = new String(java.util.Base64.getUrlDecoder().decode(fields[1]),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    return new PayResult(UUID.fromString(fields[0]), recipientName, fields[2],
+                            new BigDecimal(fields[3]), new BigDecimal(fields[4]), new BigDecimal(fields[5]));
+                } catch (RuntimeException invalid) {
+                    throw new EcoException("operation-incomplete");
+                }
+            }
             BigDecimal feePct = Money.dec(pl.getConfig().getString("economy.transfer-fee-percent", "0"), BigDecimal.ZERO);
             if (feePct.signum() < 0 || feePct.compareTo(BigDecimal.valueOf(100)) > 0) throw new EcoException("invalid-number");
             BigDecimal fee = feePct.signum() > 0 ? Money.scale(cur.id(), Money.pct(amt, feePct)) : BigDecimal.ZERO;
@@ -55,12 +80,18 @@ public final class EconomyService {
             Ledger.add(tx, Acct.player(fromId), cur.id(), amt.add(totalFees).negate());
             Ledger.add(tx, Acct.player(to.uuid()), cur.id(), amt);
             if (totalFees.signum() > 0) Ledger.add(tx, Acct.TREASURY, cur.id(), totalFees);
-            Ledger.record(tx, "PAY", Acct.player(fromId), Acct.player(to.uuid()), cur.id(), amt, fee, tax, "");
+            Ledger.recordLinked(tx, "PAY", Acct.player(fromId), Acct.player(to.uuid()), cur.id(), amt, fee, tax, "",
+                    operationId);
             tx.afterCommit(() -> {
                 Player tp = Bukkit.getPlayer(to.uuid());
                 if (tp != null) com.economycore.core.Msg.send(tp, "pay-received-cur", Money.fmt(cur.id(), amt), fromName, cur.name());
             });
-            return new PayResult(to.uuid(), to.name(), cur.id(), amt, fee, tax);
+            PayResult result = new PayResult(to.uuid(), to.name(), cur.id(), amt, fee, tax);
+            String encodedName = java.util.Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(to.name().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            OperationStore.complete(tx, operationId, to.uuid() + "|" + encodedName + "|" + cur.id() + "|"
+                    + amt.toPlainString() + "|" + fee.toPlainString() + "|" + tax.toPlainString());
+            return result;
         });
     }
 

@@ -55,28 +55,55 @@ public final class EconomyApiImpl implements EconomyAPI {
     }
 
     @Override public CompletableFuture<Boolean> deposit(UUID player, String currency, BigDecimal amount, String reason) {
-        if (player == null || amount == null || amount.signum() <= 0) return CompletableFuture.completedFuture(false);
+        return deposit(player, currency, amount, reason, UUID.randomUUID().toString());
+    }
+
+    @Override public CompletableFuture<Boolean> deposit(UUID player, String currency, BigDecimal amount,
+                                                         String reason, String operationId) {
+        if (player == null || amount == null || amount.signum() <= 0 || operationId == null
+                || operationId.isBlank() || operationId.length() > 80) return CompletableFuture.completedFuture(false);
         final String resolved;
         try { resolved = cur(currency); } catch (RuntimeException e) { return CompletableFuture.completedFuture(false); }
-        return pl.db().tx(tx -> { Ledger.transfer(tx, Acct.SYSTEM, Acct.player(player), resolved, amount, "API_DEPOSIT", reason); return true; })
-                .exceptionally(t -> false);
+        return pl.db().tx(tx -> {
+            Ledger.transferOnce(tx, Acct.SYSTEM, Acct.player(player), resolved, amount,
+                    "API_DEPOSIT", reason, operationId);
+            return true;
+        }).exceptionally(t -> false);
     }
 
     @Override public CompletableFuture<Boolean> withdraw(UUID player, String currency, BigDecimal amount, String reason) {
-        if (player == null || amount == null || amount.signum() <= 0) return CompletableFuture.completedFuture(false);
+        return withdraw(player, currency, amount, reason, UUID.randomUUID().toString());
+    }
+
+    @Override public CompletableFuture<Boolean> withdraw(UUID player, String currency, BigDecimal amount,
+                                                          String reason, String operationId) {
+        if (player == null || amount == null || amount.signum() <= 0 || operationId == null
+                || operationId.isBlank() || operationId.length() > 80) return CompletableFuture.completedFuture(false);
         final String resolved;
         try { resolved = cur(currency); } catch (RuntimeException e) { return CompletableFuture.completedFuture(false); }
-        return pl.db().tx(tx -> { Ledger.transfer(tx, Acct.player(player), Acct.SYSTEM, resolved, amount, "API_WITHDRAW", reason); return true; })
-                .exceptionally(t -> false);
+        return pl.db().tx(tx -> {
+            Ledger.transferOnce(tx, Acct.player(player), Acct.SYSTEM, resolved, amount,
+                    "API_WITHDRAW", reason, operationId);
+            return true;
+        }).exceptionally(t -> false);
     }
 
     @Override public CompletableFuture<Boolean> transfer(UUID from, UUID to, String currency, BigDecimal amount, String reason) {
-        if (from == null || to == null || from.equals(to) || amount == null || amount.signum() <= 0) {
+        return transfer(from, to, currency, amount, reason, UUID.randomUUID().toString());
+    }
+
+    @Override public CompletableFuture<Boolean> transfer(UUID from, UUID to, String currency, BigDecimal amount,
+                                                          String reason, String operationId) {
+        if (from == null || to == null || from.equals(to) || amount == null || amount.signum() <= 0
+                || operationId == null || operationId.isBlank() || operationId.length() > 80) {
             return CompletableFuture.completedFuture(false);
         }
         final String resolved;
         try { resolved = cur(currency); } catch (RuntimeException e) { return CompletableFuture.completedFuture(false); }
-        return pl.db().tx(tx -> { Ledger.transfer(tx, Acct.player(from), Acct.player(to), resolved, amount, "API_TRANSFER", reason); return true; })
-                .exceptionally(t -> false);
+        return pl.db().tx(tx -> {
+            Ledger.transferOnce(tx, Acct.player(from), Acct.player(to), resolved, amount,
+                    "API_TRANSFER", reason, operationId);
+            return true;
+        }).exceptionally(t -> false);
     }
 }

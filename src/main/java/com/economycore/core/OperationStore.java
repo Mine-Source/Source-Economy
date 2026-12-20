@@ -73,6 +73,24 @@ public final class OperationStore {
                 rs -> rs.getString(1), operationId);
     }
 
+    /** Checks a durable receipt without creating a new pending operation. */
+    public static boolean committed(Tx tx, String operationId, String kind, String fingerprint) throws SQLException {
+        if (tx == null || operationId == null || operationId.isBlank() || operationId.length() > 128
+                || kind == null || !kind.matches("[A-Z0-9_]{1,64}")
+                || fingerprint == null || !fingerprint.matches("[0-9a-f]{64}")) {
+            throw new EcoException("invalid-amount");
+        }
+        Receipt prior = Sql.one(tx,
+                "SELECT kind,fingerprint,state FROM economic_operations WHERE operation_id=?",
+                rs -> new Receipt(rs.getString(1), rs.getString(2), rs.getString(3)), operationId);
+        if (prior == null) return false;
+        if (!kind.equals(prior.kind()) || !fingerprint.equals(prior.fingerprint())) {
+            throw new EcoException("operation-id-conflict");
+        }
+        if (!"COMMITTED".equals(prior.state())) throw new EcoException("operation-incomplete");
+        return true;
+    }
+
     /** Must be the final step of the same transaction that began the operation. */
     public static void complete(Tx tx, String operationId, String result) throws SQLException {
         String safeResult = result == null ? "" : result;

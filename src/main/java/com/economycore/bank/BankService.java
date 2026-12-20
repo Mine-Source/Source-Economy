@@ -6,6 +6,7 @@ import com.economycore.core.EcoException;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Ledger;
 import com.economycore.core.Money;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Players;
 import com.economycore.core.Sql;
 import com.economycore.core.Tx;
@@ -71,37 +72,82 @@ public final class BankService {
     }
 
     public CompletableFuture<Void> deposit(UUID u, String id, BigDecimal amt) {
+        return deposit(u, id, amt, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> deposit(UUID u, String id, BigDecimal amt, String operationId) {
+        if (u == null || id == null || amt == null || amt.signum() <= 0
+                || operationId == null || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("BANK_DEPOSIT", u.toString(), id, amt.stripTrailingZeros().toPlainString());
+            if (!OperationStore.begin(tx, operationId, "BANK_DEPOSIT", fingerprint)) return null;
             Account a = load(tx, id, u, false);
-            Ledger.transfer(tx, Acct.player(u), Acct.bank(id), a.currency(), amt, "BANK_DEPOSIT", a.name());
+            Ledger.transferLinked(tx, Acct.player(u), Acct.bank(id), a.currency(), amt,
+                    "BANK_DEPOSIT", a.name(), operationId);
+            OperationStore.complete(tx, operationId, "deposited");
             return null;
         });
     }
 
     public CompletableFuture<Void> withdraw(UUID u, String id, BigDecimal amt) {
+        return withdraw(u, id, amt, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> withdraw(UUID u, String id, BigDecimal amt, String operationId) {
+        if (u == null || id == null || amt == null || amt.signum() <= 0
+                || operationId == null || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("BANK_WITHDRAW", u.toString(), id, amt.stripTrailingZeros().toPlainString());
+            if (!OperationStore.begin(tx, operationId, "BANK_WITHDRAW", fingerprint)) return null;
             Account a = load(tx, id, u, false);
             if (!a.canWithdraw()) throw new EcoException("bank-no-withdraw");
-            Ledger.transfer(tx, Acct.bank(id), Acct.player(u), a.currency(), amt, "BANK_WITHDRAW", a.name());
+            Ledger.transferLinked(tx, Acct.bank(id), Acct.player(u), a.currency(), amt,
+                    "BANK_WITHDRAW", a.name(), operationId);
+            OperationStore.complete(tx, operationId, "withdrawn");
             return null;
         });
     }
 
     /** target is another bank account id (B1234) or a player name. */
     public CompletableFuture<String> transfer(UUID u, String id, String target, BigDecimal amt) {
+        return transfer(u, id, target, amt, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<String> transfer(UUID u, String id, String target, BigDecimal amt, String operationId) {
+        if (u == null || id == null || target == null || target.isBlank() || amt == null || amt.signum() <= 0
+                || operationId == null || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("BANK_TRANSFER", u.toString(), id,
+                    target.trim(), amt.stripTrailingZeros().toPlainString());
+            if (!OperationStore.begin(tx, operationId, "BANK_TRANSFER", fingerprint)) {
+                String previous = OperationStore.result(tx, operationId);
+                if (previous == null) throw new EcoException("operation-incomplete");
+                return previous;
+            }
             Account a = load(tx, id, u, false);
-            if (!a.canWithdraw()) throw new EcoException("bank-no-withdraw");
+            if (!a.canWithdraw()) throw new EcoException("no-permission");
             Account other = target.matches("(?i)B\\d+") ? Sql.one(tx, SEL + "'' AS role FROM bank_accounts a WHERE a.id=?", BankService::map, target.toUpperCase()) : null;
+            String recipientName;
             if (other != null) {
                 if (!other.currency().equals(a.currency())) throw new EcoException("bank-currency-mismatch");
                 if (other.id().equals(a.id())) throw new EcoException("pay-self");
-                Ledger.transfer(tx, Acct.bank(id), Acct.bank(other.id()), a.currency(), amt, "BANK_TRANSFER", a.name() + " -> " + other.name());
-                return other.name();
+                recipientName = other.name();
+                Ledger.transferLinked(tx, Acct.bank(id), Acct.bank(other.id()), a.currency(), amt,
+                        "BANK_TRANSFER", a.name() + " -> " + other.name(), operationId);
+            } else {
+                Players.Ref r = Players.require(tx, target);
+                recipientName = r.name();
+                Ledger.transferLinked(tx, Acct.bank(id), Acct.player(r.uuid()), a.currency(), amt,
+                        "BANK_TRANSFER", a.name() + " -> " + r.name(), operationId);
             }
-            Players.Ref r = Players.require(tx, target);
-            Ledger.transfer(tx, Acct.bank(id), Acct.player(r.uuid()), a.currency(), amt, "BANK_TRANSFER", a.name() + " -> " + r.name());
-            return r.name();
+            OperationStore.complete(tx, operationId, recipientName);
+            return recipientName;
         });
     }
 

@@ -103,6 +103,17 @@ public final class Ledger {
         return true;
     }
 
+    /** Transfers under an already-pending outer operation receipt. */
+    public static void transferLinked(Tx tx, Acct from, Acct to, String cur, BigDecimal amount,
+                                      String type, String note, String operationId) throws SQLException {
+        if (operationId == null || operationId.isBlank()
+                || Sql.count(tx, "SELECT COUNT(*) FROM economic_operations WHERE operation_id=? AND state='PENDING'", operationId) != 1) {
+            throw new SQLException("Transfer is not linked to an active economic operation.");
+        }
+        BigDecimal scaled = validateTransfer(from, to, cur, amount);
+        transferInternal(tx, from, to, cur, scaled, type, note, operationId);
+    }
+
     private static BigDecimal validateTransfer(Acct from, Acct to, String cur, BigDecimal amount) {
         if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
         if (from == null || to == null || from.equals(to) || amount == null) throw new EcoException("invalid-amount");
