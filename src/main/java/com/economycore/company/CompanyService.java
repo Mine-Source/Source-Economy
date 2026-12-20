@@ -645,13 +645,11 @@ public final class CompanyService {
             BigDecimal amt = Money.scale(c.currency(), perShare.multiply(new BigDecimal(h[1])));
             if (amt.signum() <= 0) continue;
             UUID hu = UUID.fromString(h[0]);
-            if (operationId == null) {
-                Ledger.settle(tx, Acct.company(c.id()), Acct.player(hu), c.currency(), amt,
-                        BigDecimal.ZERO, "INCOME", hu, "DIVIDEND", c.ticker());
-            } else {
-                Ledger.settleOnceResult(tx, Acct.company(c.id()), Acct.player(hu), c.currency(), amt,
-                        BigDecimal.ZERO, "INCOME", hu, "DIVIDEND", c.ticker(), operationId + ":holder:" + hu);
+            if (operationId == null || operationId.isBlank()) {
+                throw new SQLException("Dividend payment requires a durable operation receipt.");
             }
+            Ledger.settleOnceResult(tx, Acct.company(c.id()), Acct.player(hu), c.currency(), amt,
+                    BigDecimal.ZERO, "INCOME", hu, "DIVIDEND", c.ticker(), operationId + ":holder:" + hu);
             n++;
             Notify.to(tx, hu, "dividend-received", Money.fmt(c.currency(), amt), c.ticker());
         }
