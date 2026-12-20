@@ -23,6 +23,7 @@ public final class IntegrityAuditor {
     private record EscrowBalance(String account, String currency, String amount) {}
     private record EscrowFinding(String expected, String actual, int active) {}
     private record IntegrityFinding(String detail, long resolvedAt) {}
+    private record ShareSupply(String company, long total, long ipoRemaining, long holdings, long openSellOrders) {}
 
     /** Run one minute after startup, then hourly; the queries are bounded to active reservations. */
     public static void start(EconomyCore plugin) {
@@ -240,6 +241,40 @@ public final class IntegrityAuditor {
         auditRelation(tx, "economic_operations_pending", "Economic operation receipts left pending",
                 "SELECT COUNT(*) FROM economic_operations WHERE state='PENDING'",
                 "SELECT operation_id FROM economic_operations WHERE state='PENDING' ORDER BY created LIMIT 8", now);
+        auditShareSupply(tx, now);
+        auditRelation(tx, "stock_sell_reservations_invalid", "Open stock SELL orders with impossible quantities",
+                "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' AND side='SELL' "
+                        + "AND (amount<0 OR filled<0 OR filled>amount)",
+                "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' AND side='SELL' "
+                        + "AND (amount<0 OR filled<0 OR filled>amount) ORDER BY id LIMIT 8", now);
+    }
+
+    /**
+     * Share supply must be represented by player holdings, shares committed to
+     * open SELL orders, and unsold IPO inventory. The audit is read-only.
+     */
+    private static void auditShareSupply(Tx tx, long now) throws SQLException {
+        List<ShareSupply> rows = Sql.list(tx,
+                "SELECT c.id,c.total_shares,c.ipo_remaining,"
+                        + "COALESCE((SELECT SUM(h.shares) FROM holdings h WHERE h.company=c.id),0),"
+                        + "COALESCE((SELECT SUM(o.amount-o.filled) FROM stock_orders o "
+                        + "WHERE o.product=c.id AND o.state='OPEN' AND o.side='SELL'),0) "
+                        + "FROM companies c ORDER BY c.id",
+                rs -> new ShareSupply(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5)));
+        for (ShareSupply row : rows) {
+            String key = "stock-share-supply:" + row.company();
+            long represented = row.ipoRemaining() + row.holdings() + row.openSellOrders();
+            if (row.total() == represented && row.total() >= 0 && row.ipoRemaining() >= 0
+                    && row.holdings() >= 0 && row.openSellOrders() >= 0) {
+                resolveFinding(tx, key);
+                continue;
+            }
+            String detail = "Company " + row.company() + ": issued=" + row.total()
+                    + ", holdings=" + row.holdings() + ", open SELL reservations=" + row.openSellOrders()
+                    + ", unsold IPO=" + row.ipoRemaining() + ", represented=" + represented
+                    + ". No shares were created, deleted, or reassigned.";
+            reportFinding(tx, key, "stock-share-supply", detail, now);
+        }
     }
 
     private static void auditRelation(Tx tx, String key, String relationship, String countQuery,
