@@ -412,7 +412,11 @@ public final class CompanyService {
             if (pr.kind().equals("SERVICE") && pr.command() != null && qty > 64) throw new EcoException("invalid-amount");
             Ledger.Settlement st = Ledger.settle(tx, Acct.player(id), Acct.company(c.id()), c.currency(), total, corp, null, null, "COMPANY_SALE", c.name() + ": " + pr.name() + " x" + qty);
             book(tx, c.id(), "SALE", st.net(), pr.name() + " x" + qty + " (" + pname + ")");
-            adjustDistributableProfit(tx, c.id(), st.net());
+            // No cost basis is stored for inventory products or command-backed services yet.
+            // Only pure cash services are automatically eligible for distributable profit.
+            if (!item && (pr.command() == null || pr.command().isBlank())) {
+                adjustDistributableProfit(tx, c.id(), st.net());
+            }
             if (st.tax().add(st.commission()).signum() > 0) book(tx, c.id(), "TAX", st.commission().add(st.tax()).negate(), "impuesto corporativo");
             if (item) {
                 Sql.exec(tx, "UPDATE company_products SET stock=stock-? WHERE id=?", qty, pr.id());

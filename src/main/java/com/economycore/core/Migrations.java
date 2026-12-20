@@ -74,7 +74,7 @@ final class Migrations {
             "CREATE INDEX IF NOT EXISTS idx_psi_shop ON pshop_items(shop_id)",
             "CREATE TABLE IF NOT EXISTS pshop_managers(shop_id INTEGER, uuid TEXT, name TEXT, PRIMARY KEY(shop_id, uuid))",
 
-            "CREATE TABLE IF NOT EXISTS bank_accounts(id TEXT PRIMARY KEY, name TEXT, type TEXT, owner TEXT, currency TEXT, created INTEGER, interest_enabled INTEGER DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS bank_accounts(id TEXT PRIMARY KEY, name TEXT, type TEXT, owner TEXT, currency TEXT, created INTEGER, interest_enabled INTEGER DEFAULT 1)",
             "CREATE TABLE IF NOT EXISTS bank_members(account TEXT, uuid TEXT, name TEXT, role TEXT, PRIMARY KEY(account, uuid))",
             "CREATE INDEX IF NOT EXISTS idx_bm_uuid ON bank_members(uuid)",
 
