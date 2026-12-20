@@ -9,6 +9,7 @@ import com.economycore.core.ItemOperation;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Sql;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
@@ -152,67 +153,103 @@ public final class TraderService {
 
     /** Executes one trade. Cost items are removed first (main thread) and returned if the transaction fails. */
     public CompletableFuture<Void> execute(Player p, long offerId) {
+        return execute(p, offerId, UUID.randomUUID().toString());
+    }
+
+    /** Reuse operationId to safely retry the same trade after an uncertain response. */
+    public CompletableFuture<Void> execute(Player p, long offerId, String operationId) {
+        if (p == null || operationId == null || operationId.isBlank() || operationId.length() > 80) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         UUID id = p.getUniqueId();
         String name = p.getName();
-        return offer(offerId).thenCompose(o -> {
-            if (o == null || !o.enabled()) return CompletableFuture.failedFuture(new EcoException("trade-gone"));
-            CompletableFuture<Void> gate = new CompletableFuture<>();
-            com.economycore.core.Tasks.sync(() -> {
-                if (o.permission() != null && !o.permission().isBlank() && !p.hasPermission(o.permission()) && !p.hasPermission("economycore.trader.admin")) {
-                    gate.completeExceptionally(new EcoException("no-permission"));
-                    return;
-                }
-                ItemStack t1 = has(o.costItem(), o.costItemAmt()) ? Inv.decode(o.costItem()) : null;
-                ItemStack t2 = has(o.costItem2(), o.costItem2Amt()) ? Inv.decode(o.costItem2()) : null;
-                if (has(o.costItem(), o.costItemAmt()) && t1 == null
-                        || has(o.costItem2(), o.costItem2Amt()) && t2 == null) {
-                    gate.completeExceptionally(new EcoException("invalid-amount"));
-                    return;
-                }
-                List<ItemOperation> operations = new ArrayList<>();
-                try {
-                    if (t1 != null && t2 != null && t1.isSimilar(t2)) {
-                        operations.add(Mailbox.prepareRemoval(p, t1, Math.addExact(o.costItemAmt(), o.costItem2Amt()), "trader-cost"));
-                    } else {
-                        if (t1 != null) operations.add(Mailbox.prepareRemoval(p, t1, o.costItemAmt(), "trader-cost"));
-                        if (t2 != null) operations.add(Mailbox.prepareRemoval(p, t2, o.costItem2Amt(), "trader-cost"));
-                    }
-                } catch (RuntimeException | LinkageError reservationError) {
-                    for (ItemOperation operation : operations) Mailbox.refundItemOperation(operation);
-                    gate.completeExceptionally(reservationError);
-                    return;
-                }
-                run(id, name, o, operations).whenComplete((r, t) -> {
-                    if (t != null) {
-                        for (ItemOperation operation : operations) Mailbox.refundItemOperation(operation);
-                        gate.completeExceptionally(Db_unwrap(t));
-                    } else gate.complete(null);
+        String fingerprint = OperationStore.fingerprint("TRADER_EXECUTE", id.toString(), Long.toString(offerId));
+        return pl.db().tx(tx -> OperationStore.committed(tx, operationId, "TRADER_EXECUTE", fingerprint))
+                .thenCompose(alreadyCompleted -> {
+                    if (alreadyCompleted) return CompletableFuture.completedFuture(null);
+                    return offer(offerId).thenCompose(o -> {
+                        if (o == null || !o.enabled()) return CompletableFuture.failedFuture(new EcoException("trade-gone"));
+                        CompletableFuture<Void> gate = new CompletableFuture<>();
+                        com.economycore.core.Tasks.sync(() -> {
+                            if (o.permission() != null && !o.permission().isBlank()
+                                    && !p.hasPermission(o.permission()) && !p.hasPermission("economycore.trader.admin")) {
+                                gate.completeExceptionally(new EcoException("no-permission"));
+                                return;
+                            }
+                            ItemStack t1 = has(o.costItem(), o.costItemAmt()) ? Inv.decode(o.costItem()) : null;
+                            ItemStack t2 = has(o.costItem2(), o.costItem2Amt()) ? Inv.decode(o.costItem2()) : null;
+                            if (has(o.costItem(), o.costItemAmt()) && t1 == null
+                                    || has(o.costItem2(), o.costItem2Amt()) && t2 == null) {
+                                gate.completeExceptionally(new EcoException("item-data-corrupt"));
+                                return;
+                            }
+                            List<ItemOperation> operations = new ArrayList<>();
+                            try {
+                                if (t1 != null && t2 != null && t1.isSimilar(t2)) {
+                                    operations.add(Mailbox.prepareRemoval(p, t1,
+                                            Math.addExact(o.costItemAmt(), o.costItem2Amt()), "trader-cost"));
+                                } else {
+                                    if (t1 != null) operations.add(Mailbox.prepareRemoval(p, t1, o.costItemAmt(), "trader-cost"));
+                                    if (t2 != null) operations.add(Mailbox.prepareRemoval(p, t2, o.costItem2Amt(), "trader-cost"));
+                                }
+                            } catch (RuntimeException | LinkageError reservationError) {
+                                for (ItemOperation operation : operations) Mailbox.refundItemOperation(operation);
+                                gate.completeExceptionally(reservationError);
+                                return;
+                            }
+                            run(id, name, o, operations, operationId).whenComplete((applied, error) -> {
+                                if (error != null || !Boolean.TRUE.equals(applied)) {
+                                    for (ItemOperation operation : operations) Mailbox.refundItemOperation(operation);
+                                }
+                                if (error != null) gate.completeExceptionally(Db_unwrap(error));
+                                else gate.complete(null);
+                            });
+                        });
+                        return gate;
+                    });
                 });
-            });
-            return gate;
-        });
     }
 
     private static Throwable Db_unwrap(Throwable t) { return com.economycore.core.Db.unwrap(t); }
 
-    private CompletableFuture<Void> run(UUID id, String playerName, Offer pre, List<ItemOperation> operations) {
+    private CompletableFuture<Boolean> run(UUID id, String playerName, Offer pre,
+                                           List<ItemOperation> operations, String operationId) {
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("TRADER_EXECUTE", id.toString(), Long.toString(pre.id()));
+            if (!OperationStore.begin(tx, operationId, "TRADER_EXECUTE", fingerprint)) return false;
+
             Offer o = Sql.one(tx, "SELECT * FROM trader_offers WHERE id=?", TraderService::offer, pre.id());
             if (o == null || !o.enabled()) throw new EcoException("trade-gone");
             Trader t = Sql.one(tx, "SELECT * FROM traders WHERE id=?", TraderService::trader, o.trader());
             if (t == null || !t.enabled()) throw new EcoException("trade-gone");
+
             long now = System.currentTimeMillis();
-            long[] use = Sql.one(tx, "SELECT uses,last_use FROM trader_uses WHERE offer_id=? AND player=?", rs -> new long[]{rs.getLong(1), rs.getLong(2)}, o.id(), id.toString());
+            long[] use = Sql.one(tx, "SELECT uses,last_use FROM trader_uses WHERE offer_id=? AND player=?",
+                    rs -> new long[]{rs.getLong(1), rs.getLong(2)}, o.id(), id.toString());
             if (o.maxUses() > 0 && use != null && use[0] >= o.maxUses()) throw new EcoException("trade-limit");
             if (o.cooldownSec() > 0 && use != null && use[1] > 0 && now - use[1] < o.cooldownSec() * 1000L) {
-                throw new EcoException("trade-cooldown", com.economycore.core.Fmt.duration(o.cooldownSec() * 1000L - (now - use[1])));
+                throw new EcoException("trade-cooldown",
+                        com.economycore.core.Fmt.duration(o.cooldownSec() * 1000L - (now - use[1])));
             }
             if (o.globalStock() == 0) throw new EcoException("out-of-stock");
-            if (o.costMoney() != null && o.costMoney().signum() > 0) Ledger.transfer(tx, Acct.player(id), Acct.SYSTEM, o.costCur(), o.costMoney(), "TRADER_COST", "offer " + o.id());
-            if (o.resMoney() != null && o.resMoney().signum() > 0) Ledger.transfer(tx, Acct.SYSTEM, Acct.player(id), o.resCur(), o.resMoney(), "TRADER_REWARD", "offer " + o.id());
-            if (o.resItem() != null && o.resItemAmt() > 0) Mailbox.add(tx, id, o.resItem(), o.resItemAmt(), "trader:" + t.name());
-            Sql.exec(tx, "INSERT INTO trader_uses(offer_id,player,uses,last_use) VALUES(?,?,1,?) ON CONFLICT(offer_id,player) DO UPDATE SET uses=uses+1, last_use=excluded.last_use", o.id(), id.toString(), now);
+
+            if (o.costMoney() != null && o.costMoney().signum() > 0) {
+                Ledger.transferOnce(tx, Acct.player(id), Acct.SYSTEM, o.costCur(), o.costMoney(),
+                        "TRADER_COST", "offer " + o.id(), operationId + ":cost");
+            }
+            if (o.resMoney() != null && o.resMoney().signum() > 0) {
+                Ledger.transferOnce(tx, Acct.SYSTEM, Acct.player(id), o.resCur(), o.resMoney(),
+                        "TRADER_REWARD", "offer " + o.id(), operationId + ":money-reward");
+            }
+            if (o.resItem() != null && o.resItemAmt() > 0) {
+                Mailbox.add(tx, id, o.resItem(), o.resItemAmt(), "trader:" + t.name(), operationId + ":item-reward");
+            }
+
+            Sql.exec(tx, "INSERT INTO trader_uses(offer_id,player,uses,last_use) VALUES(?,?,1,?) "
+                            + "ON CONFLICT(offer_id,player) DO UPDATE SET uses=uses+1, last_use=excluded.last_use",
+                    o.id(), id.toString(), now);
             if (o.globalStock() > 0) Sql.exec(tx, "UPDATE trader_offers SET global_stock=global_stock-1 WHERE id=?", o.id());
+
             if (o.command() != null && !o.command().isBlank()) {
                 final String[] cmds = o.command().split("\\s*\\|\\|\\s*");
                 tx.afterCommit(() -> {
@@ -225,7 +262,8 @@ public final class TraderService {
             }
             for (ItemOperation operation : operations) Mailbox.commitItemOperation(tx, operation);
             Audit.log(tx, playerName, "trader.trade", o.trader(), "offer " + o.id());
-            return null;
+            OperationStore.complete(tx, operationId, "completed");
+            return true;
         });
     }
 
