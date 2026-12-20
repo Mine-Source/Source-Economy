@@ -230,8 +230,10 @@ public final class TradeSession {
         String fingerprint = OperationStore.fingerprint(fingerprintParts.toArray(new String[0]));
         pl.db().tx(tx -> {
             if (!OperationStore.begin(tx, operationId, "PLAYER_TRADE", fingerprint)) return false;
-            if (mA.signum() > 0) Ledger.transfer(tx, Acct.player(idA), Acct.player(idB), cA, mA, "TRADE", nameA + " -> " + nameB);
-            if (mB.signum() > 0) Ledger.transfer(tx, Acct.player(idB), Acct.player(idA), cB, mB, "TRADE", nameB + " -> " + nameA);
+            if (mA.signum() > 0) Ledger.transferOnce(tx, Acct.player(idA), Acct.player(idB), cA, mA,
+                    "TRADE", nameA + " -> " + nameB, operationId + ":money:A");
+            if (mB.signum() > 0) Ledger.transferOnce(tx, Acct.player(idB), Acct.player(idA), cB, mB,
+                    "TRADE", nameB + " -> " + nameA, operationId + ":money:B");
             for (int i = 0; i < operationsA.size(); i++) {
                 ItemOperation operation = operationsA.get(i);
                 Mailbox.add(tx, idB, operation.itemData(), operation.amount(), "trade:" + nameA, operationId + ":A:" + i);

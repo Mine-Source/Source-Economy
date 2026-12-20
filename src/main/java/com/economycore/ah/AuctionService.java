@@ -10,6 +10,7 @@ import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
 import com.economycore.core.Notify;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Msg;
 import com.economycore.core.Sql;
 import com.economycore.core.Tx;
@@ -157,13 +158,25 @@ public final class AuctionService {
         }
         final String serializedItemData = operation.itemData();
         CompletableFuture<Long> f = pl.db().tx(tx -> {
+            String operationId = operation.operationId();
+            String fingerprint = OperationStore.fingerprint("AUCTION_LISTING", id.toString(), name,
+                    serializedItemData, Integer.toString(amount), cat, cur, type, listingPrice.toPlainString(),
+                    buyNowPrice == null ? null : buyNowPrice.toPlainString(), Long.toString(hours));
+            if (!OperationStore.begin(tx, operationId, "AUCTION_LISTING", fingerprint)) {
+                Long previous = Sql.one(tx, "SELECT id FROM auctions WHERE operation_id=?", rs -> rs.getLong(1), operationId);
+                if (previous == null) throw new SQLException("Auction operation receipt exists without its listing: " + operationId);
+                return previous;
+            }
             if (Sql.count(tx, "SELECT COUNT(*) FROM auctions WHERE seller=? AND state='ACTIVE'", id.toString()) >= max) throw new EcoException("ah-limit", max);
             BigDecimal fee = Money.scale(cur, Money.pct(listingPrice, feePct));
-            if (fee.signum() > 0) Ledger.transfer(tx, Acct.player(id), Acct.TREASURY, cur, fee, "AH_LISTING_FEE", "listing");
+            if (fee.signum() > 0) Ledger.transferOnce(tx, Acct.player(id), Acct.TREASURY, cur, fee,
+                    "AH_LISTING_FEE", "listing", operationId + ":fee");
             long now = System.currentTimeMillis();
-            long auctionId = Sql.insert(tx, "INSERT INTO auctions(seller,seller_name,item_data,material,item_name,amount,category,currency,type,start_price,buy_now,created,ends,state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE')",
-                    id, name, serializedItemData, itemType, itemName, amount, cat, cur, type, listingPrice, buyNowPrice, now, now + hours * 3_600_000L);
+            long auctionId = Sql.insert(tx, "INSERT INTO auctions(seller,seller_name,item_data,material,item_name,amount,category,currency,type,start_price,buy_now,created,ends,state,operation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?)",
+                    id, name, serializedItemData, itemType, itemName, amount, cat, cur, type, listingPrice, buyNowPrice,
+                    now, now + hours * 3_600_000L, operationId);
             Mailbox.commitItemOperation(tx, operation);
+            OperationStore.complete(tx, operationId, Long.toString(auctionId));
             return auctionId;
         });
         f.whenComplete((r, t) -> { if (t != null) Mailbox.refundItemOperation(operation); });

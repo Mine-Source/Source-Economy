@@ -141,6 +141,8 @@ final class Migrations {
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_operation_id ON transactions(operation_id) WHERE operation_id IS NOT NULL",
             "ALTER TABLE trade_log ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_trade_log_operation ON trade_log(operation_id) WHERE operation_id IS NOT NULL",
+            "ALTER TABLE auctions ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_auction_operation ON auctions(operation_id) WHERE operation_id IS NOT NULL",
             "ALTER TABLE pending_items ADD COLUMN quarantined INTEGER NOT NULL DEFAULT 0 CHECK(quarantined IN (0,1))",
             "ALTER TABLE pending_items ADD COLUMN quarantine_reason TEXT NOT NULL DEFAULT ''",
             "CREATE INDEX IF NOT EXISTS idx_pending_claimable ON pending_items(owner,quarantined,claim_token,id)",

@@ -24,9 +24,13 @@ public final class OperationStore {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             for (String field : fields) {
-                byte[] bytes = (field == null ? "" : field).getBytes(StandardCharsets.UTF_8);
-                digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
-                digest.update(bytes);
+                if (field == null) {
+                    digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(-1).array());
+                } else {
+                    byte[] bytes = field.getBytes(StandardCharsets.UTF_8);
+                    digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+                    digest.update(bytes);
+                }
             }
             return java.util.HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException impossible) {
@@ -61,6 +65,12 @@ public final class OperationStore {
                         + "VALUES(?,?,?,'PENDING','',?,0)",
                 operationId, kind, fingerprint, System.currentTimeMillis());
         return true;
+    }
+
+    /** Reads a result only after the receipt has committed. */
+    public static String result(Tx tx, String operationId) throws SQLException {
+        return Sql.one(tx, "SELECT result FROM economic_operations WHERE operation_id=? AND state='COMMITTED'",
+                rs -> rs.getString(1), operationId);
     }
 
     /** Must be the final step of the same transaction that began the operation. */

@@ -9,6 +9,7 @@ import com.economycore.core.ItemOperation;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Msg;
 import com.economycore.core.Players;
 import com.economycore.core.Sql;
@@ -134,6 +135,10 @@ public final class PShopService {
         CompletableFuture<Void> f = pl.db().tx(tx -> {
             Shop s = load(tx, shopId);
             if (!canManage(tx, s, id)) throw new EcoException("no-permission");
+            String operationId = operation.operationId();
+            String fingerprint = OperationStore.fingerprint("PSHOP_STOCK", id.toString(), Long.toString(shopId),
+                    operation.itemData(), Integer.toString(qty), Money.scale(s.currency(), price).toPlainString());
+            if (!OperationStore.begin(tx, operationId, "PSHOP_STOCK", fingerprint)) return null;
             Long existing = Sql.one(tx, "SELECT id FROM pshop_items WHERE shop_id=? AND item_data=? AND price=?", rs -> rs.getLong(1), shopId, operation.itemData(), Money.scale(s.currency(), price));
             if (existing != null) Sql.exec(tx, "UPDATE pshop_items SET stock=stock+? WHERE id=?", qty, existing);
             else {
@@ -142,6 +147,7 @@ public final class PShopService {
                         shopId, operation.itemData(), normalized.getType().name(), Inv.name(normalized), Money.scale(s.currency(), price), qty);
             }
             Mailbox.commitItemOperation(tx, operation);
+            OperationStore.complete(tx, operationId, "stock-added");
             return null;
         });
         f.whenComplete((r, t) -> { if (t != null) Mailbox.refundItemOperation(operation); });

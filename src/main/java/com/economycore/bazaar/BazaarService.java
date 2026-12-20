@@ -8,6 +8,7 @@ import com.economycore.core.Inv;
 import com.economycore.core.ItemOperation;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Notify;
 import com.economycore.core.Msg;
 import com.economycore.core.OrderBook;
@@ -151,10 +152,27 @@ public final class BazaarService {
         } else {
             operation = null;
         }
+        final String operationId = operation == null ? UUID.randomUUID().toString() : operation.operationId();
         CompletableFuture<PlaceResult> f = pl.db().tx(tx -> {
             checkProduct(tx, product);
+            String fingerprint = OperationStore.fingerprint("BAZAAR_ORDER", id.toString(), product, side,
+                    price == null ? null : price.toPlainString(), Integer.toString(amount), Boolean.toString(price == null));
+            if (!OperationStore.begin(tx, operationId, "BAZAAR_ORDER", fingerprint)) {
+                String stored = OperationStore.result(tx, operationId);
+                if (stored == null) throw new EcoException("operation-incomplete");
+                String[] parts = stored.split("\\|", 4);
+                if (parts.length != 4) throw new EcoException("operation-incomplete");
+                try {
+                    return new PlaceResult(Long.parseLong(parts[0]), Integer.parseInt(parts[1]),
+                            Integer.parseInt(parts[2]), new BigDecimal(parts[3]));
+                } catch (NumberFormatException invalid) {
+                    throw new EcoException("operation-incomplete");
+                }
+            }
             PlaceResult result = book.place(tx, id, name, product, side, price, amount, price == null);
             if (operation != null) Mailbox.commitItemOperation(tx, operation);
+            String stored = result.orderId() + "|" + result.filled() + "|" + result.remaining() + "|" + result.money().toPlainString();
+            OperationStore.complete(tx, operationId, stored);
             return result;
         });
         if (operation != null) f.whenComplete((r, t) -> { if (t != null) Mailbox.refundItemOperation(operation); });
