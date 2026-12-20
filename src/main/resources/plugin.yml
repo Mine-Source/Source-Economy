@@ -181,7 +181,7 @@ permissions:
   economycore.vault.page.8:
     default: false
   economycore.mailbox.admin:
-    description: Inspect and revalidate quarantined mailbox items
+    description: Inspect, revalidate and replace quarantined mailbox items
     default: op
   economycore.showcase.admin:
     description: Create, edit and remove showcases
