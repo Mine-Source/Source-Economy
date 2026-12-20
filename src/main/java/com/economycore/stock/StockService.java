@@ -178,16 +178,34 @@ public final class StockService {
 
     // ---------- IPO ----------
     public CompletableFuture<BigDecimal> buyIpo(Player p, String company, int qty) {
+        return buyIpo(p, company, qty, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<BigDecimal> buyIpo(Player p, String company, int qty, String operationId) {
+        if (p == null || company == null || operationId == null || operationId.isBlank() || operationId.length() > 64) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("STOCK_IPO_BUY", u.toString(), company, Integer.toString(qty));
+            if (!OperationStore.begin(tx, operationId, "STOCK_IPO_BUY", fingerprint)) {
+                String previous = OperationStore.result(tx, operationId);
+                if (previous == null) throw new EcoException("operation-incomplete");
+                try { return new BigDecimal(previous); }
+                catch (NumberFormatException invalid) { throw new EcoException("operation-incomplete"); }
+            }
             Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
             if (c == null || !c.listed() || c.ipoRemaining() < qty || qty <= 0) throw new EcoException("ipo-unavailable");
             BigDecimal cost = Money.scale(c.currency(), c.ipoPrice().multiply(BigDecimal.valueOf(qty)));
-            Ledger.transfer(tx, Acct.player(u), Acct.company(company), c.currency(), cost, "IPO", c.ticker() + " x" + qty);
+            Ledger.transferLinked(tx, Acct.player(u), Acct.company(company), c.currency(), cost,
+                    "IPO", c.ticker() + " x" + qty, operationId);
             addHolding(tx, u.toString(), company, qty, c.ipoPrice());
             Sql.exec(tx, "UPDATE companies SET ipo_remaining=ipo_remaining-? WHERE id=?", qty, company);
-            Sql.exec(tx, "INSERT INTO stock_trades(ts,company,buyer,seller,price,qty) VALUES(?,?,?,?,?,?)", System.currentTimeMillis(), company, u, "IPO", c.ipoPrice(), qty);
-            Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,'INVEST',?,?)", company, System.currentTimeMillis(), cost, "IPO " + qty + " acciones");
+            Sql.exec(tx, "INSERT INTO stock_trades(ts,company,buyer,seller,price,qty,operation_id) VALUES(?,?,?,?,?,?,?)",
+                    System.currentTimeMillis(), company, u, "IPO", c.ipoPrice(), qty, operationId);
+            Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,'INVEST',?,?)",
+                    company, System.currentTimeMillis(), cost, "IPO " + qty + " acciones");
+            OperationStore.complete(tx, operationId, cost.toPlainString());
             return cost;
         });
     }

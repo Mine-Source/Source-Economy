@@ -12,6 +12,7 @@ import com.economycore.core.ItemOperation;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Notify;
 import com.economycore.core.Msg;
 import com.economycore.core.Players;
@@ -229,26 +230,52 @@ public final class CompanyService {
 
     // ---------- money ----------
     public CompletableFuture<Void> deposit(Player p, String id, BigDecimal amt, boolean admin) {
+        return deposit(p, id, amt, admin, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> deposit(Player p, String id, BigDecimal amt, boolean admin, String operationId) {
+        if (p == null || id == null || amt == null || amt.signum() <= 0
+                || operationId == null || operationId.isBlank() || operationId.length() > 64) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         UUID u = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("COMPANY_DEPOSIT", u.toString(), id,
+                    amt.stripTrailingZeros().toPlainString(), Boolean.toString(admin));
+            if (!OperationStore.begin(tx, operationId, "COMPANY_DEPOSIT", fingerprint)) return null;
             Company c = load(tx, id);
             need(tx, id, u, null, admin);
-            Ledger.transfer(tx, Acct.player(u), Acct.company(id), c.currency(), amt, "COMPANY_DEPOSIT", c.name());
+            Ledger.transferLinked(tx, Acct.player(u), Acct.company(id), c.currency(), amt,
+                    "COMPANY_DEPOSIT", c.name(), operationId);
             book(tx, id, "DEPOSIT", Money.scale(c.currency(), amt), actor);
+            OperationStore.complete(tx, operationId, "deposited");
             return null;
         });
     }
 
     public CompletableFuture<Void> withdraw(Player p, String id, BigDecimal amt, boolean admin) {
+        return withdraw(p, id, amt, admin, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> withdraw(Player p, String id, BigDecimal amt, boolean admin, String operationId) {
+        if (p == null || id == null || amt == null || amt.signum() <= 0
+                || operationId == null || operationId.isBlank() || operationId.length() > 64) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         UUID u = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("COMPANY_WITHDRAW", u.toString(), id,
+                    amt.stripTrailingZeros().toPlainString(), Boolean.toString(admin));
+            if (!OperationStore.begin(tx, operationId, "COMPANY_WITHDRAW", fingerprint)) return null;
             Company c = load(tx, id);
             need(tx, id, u, "FINANCE", admin);
-            Ledger.transfer(tx, Acct.company(id), Acct.player(u), c.currency(), amt, "COMPANY_WITHDRAW", c.name());
+            Ledger.transferLinked(tx, Acct.company(id), Acct.player(u), c.currency(), amt,
+                    "COMPANY_WITHDRAW", c.name(), operationId);
             book(tx, id, "WITHDRAW", Money.scale(c.currency(), amt).negate(), actor);
             consumeDistributableProfit(tx, id, Money.scale(c.currency(), amt));
+            OperationStore.complete(tx, operationId, "withdrawn");
             return null;
         });
     }
@@ -398,10 +425,32 @@ public final class CompanyService {
     public record BuyResult(BigDecimal total, String currency, String name) {}
 
     public CompletableFuture<BuyResult> buy(Player p, long productId, int qty) {
+        return buy(p, productId, qty, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<BuyResult> buy(Player p, long productId, int qty, String operationId) {
+        if (p == null || operationId == null || operationId.isBlank() || operationId.length() > 64) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         UUID id = p.getUniqueId();
         String pname = p.getName();
         BigDecimal corp = Money.dec(pl.getConfig().getString("companies.corporate-tax-percent", "5"), BigDecimal.ZERO);
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("COMPANY_PRODUCT_BUY", id.toString(),
+                    Long.toString(productId), Integer.toString(qty));
+            if (!OperationStore.begin(tx, operationId, "COMPANY_PRODUCT_BUY", fingerprint)) {
+                String stored = OperationStore.result(tx, operationId);
+                if (stored == null) throw new EcoException("operation-incomplete");
+                String[] fields = stored.split("\\|", 3);
+                if (fields.length != 3) throw new EcoException("operation-incomplete");
+                try {
+                    String productName = new String(java.util.Base64.getUrlDecoder().decode(fields[2]),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    return new BuyResult(new BigDecimal(fields[0]), fields[1], productName);
+                } catch (RuntimeException invalid) {
+                    throw new EcoException("operation-incomplete");
+                }
+            }
             if (qty <= 0 || qty > 100000) throw new EcoException("invalid-amount");
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
             if (pr == null || !pr.active()) throw new EcoException("product-gone");
@@ -410,7 +459,9 @@ public final class CompanyService {
             if (item && pr.stock() < qty) throw new EcoException("out-of-stock");
             BigDecimal total = Money.scale(c.currency(), pr.price().multiply(BigDecimal.valueOf(qty)));
             if (pr.kind().equals("SERVICE") && pr.command() != null && qty > 64) throw new EcoException("invalid-amount");
-            Ledger.Settlement st = Ledger.settle(tx, Acct.player(id), Acct.company(c.id()), c.currency(), total, corp, null, null, "COMPANY_SALE", c.name() + ": " + pr.name() + " x" + qty);
+            Ledger.Settlement st = Ledger.settleOnceResult(tx, Acct.player(id), Acct.company(c.id()),
+                    c.currency(), total, corp, null, null, "COMPANY_SALE",
+                    c.name() + ": " + pr.name() + " x" + qty, operationId + ":payment");
             book(tx, c.id(), "SALE", st.net(), pr.name() + " x" + qty + " (" + pname + ")");
             // No cost basis is stored for inventory products or command-backed services yet.
             // Only pure cash services are automatically eligible for distributable profit.
@@ -420,7 +471,8 @@ public final class CompanyService {
             if (st.tax().add(st.commission()).signum() > 0) book(tx, c.id(), "TAX", st.commission().add(st.tax()).negate(), "impuesto corporativo");
             if (item) {
                 Sql.exec(tx, "UPDATE company_products SET stock=stock-? WHERE id=?", qty, pr.id());
-                Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty, "company:" + c.name());
+                Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty,
+                        "company:" + c.name(), operationId + ":item");
             } else if (pr.command() != null && !pr.command().isEmpty()) {
                 tx.afterCommit(() -> {
                     for (int i = 0; i < qty; i++) Bukkit.dispatchCommand(Bukkit.getConsoleSender(), pr.command().replace("%player%", pname));
@@ -430,7 +482,11 @@ public final class CompanyService {
                 UUID ceo = UUID.fromString(c.ceo());
                 Notify.to(tx, ceo, "company-sale", c.name(), pr.name(), qty, Money.fmt(c.currency(), st.net()));
             }
-            return new BuyResult(total, c.currency(), pr.name());
+            BuyResult result = new BuyResult(total, c.currency(), pr.name());
+            String encodedName = java.util.Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(pr.name().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            OperationStore.complete(tx, operationId, total.toPlainString() + "|" + c.currency() + "|" + encodedName);
+            return result;
         });
     }
 
@@ -480,15 +536,38 @@ public final class CompanyService {
     }
 
     public CompletableFuture<BigDecimal> dividend(Player p, String id, BigDecimal perShare, boolean admin) {
+        return dividend(p, id, perShare, admin, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<BigDecimal> dividend(Player p, String id, BigDecimal perShare,
+                                                   boolean admin, String operationId) {
+        if (p == null || id == null || perShare == null || operationId == null
+                || operationId.isBlank() || operationId.length() > 64) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("COMPANY_DIVIDEND", u.toString(), id,
+                    perShare.stripTrailingZeros().toPlainString(), Boolean.toString(admin));
+            if (!OperationStore.begin(tx, operationId, "COMPANY_DIVIDEND", fingerprint)) {
+                String previous = OperationStore.result(tx, operationId);
+                if (previous == null) throw new EcoException("operation-incomplete");
+                try { return new BigDecimal(previous); }
+                catch (NumberFormatException invalid) { throw new EcoException("operation-incomplete"); }
+            }
             Company c = load(tx, id);
             need(tx, id, u, "DIVIDENDS", admin);
-            return dividendTx(tx, c, perShare);
+            BigDecimal total = dividendTx(tx, c, perShare, operationId);
+            OperationStore.complete(tx, operationId, total.toPlainString());
+            return total;
         });
     }
 
     private BigDecimal dividendTx(Tx tx, Company c, BigDecimal perShare) throws SQLException {
+        return dividendTx(tx, c, perShare, null);
+    }
+
+    private BigDecimal dividendTx(Tx tx, Company c, BigDecimal perShare, String operationId) throws SQLException {
         perShare = perShare.setScale(8, RoundingMode.DOWN);
         List<String[]> holders = Sql.list(tx, "SELECT owner, shares FROM holdings WHERE company=? AND shares>0", rs -> new String[]{rs.getString(1), rs.getString(2)}, c.id());
         BigDecimal total = BigDecimal.ZERO;
@@ -504,13 +583,20 @@ public final class CompanyService {
             BigDecimal amt = Money.scale(c.currency(), perShare.multiply(new BigDecimal(h[1])));
             if (amt.signum() <= 0) continue;
             UUID hu = UUID.fromString(h[0]);
-            Ledger.settle(tx, Acct.company(c.id()), Acct.player(hu), c.currency(), amt, BigDecimal.ZERO, "INCOME", hu, "DIVIDEND", c.ticker());
+            if (operationId == null) {
+                Ledger.settle(tx, Acct.company(c.id()), Acct.player(hu), c.currency(), amt,
+                        BigDecimal.ZERO, "INCOME", hu, "DIVIDEND", c.ticker());
+            } else {
+                Ledger.settleOnceResult(tx, Acct.company(c.id()), Acct.player(hu), c.currency(), amt,
+                        BigDecimal.ZERO, "INCOME", hu, "DIVIDEND", c.ticker(), operationId + ":holder:" + hu);
+            }
             n++;
             Notify.to(tx, hu, "dividend-received", Money.fmt(c.currency(), amt), c.ticker());
         }
         book(tx, c.id(), "DIVIDEND", total.negate(), "dividendo " + perShare.stripTrailingZeros().toPlainString() + "/acción");
         adjustDistributableProfit(tx, c.id(), total.negate());
-        Sql.exec(tx, "INSERT INTO dividends(company,ts,per_share,total,holders) VALUES(?,?,?,?,?)", c.id(), System.currentTimeMillis(), perShare, total, n);
+        Sql.exec(tx, "INSERT INTO dividends(company,ts,per_share,total,holders,operation_id) VALUES(?,?,?,?,?,?)",
+                c.id(), System.currentTimeMillis(), perShare, total, n, operationId);
         return total;
     }
 

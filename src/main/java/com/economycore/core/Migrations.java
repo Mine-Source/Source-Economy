@@ -209,7 +209,6 @@ final class Migrations {
             "CREATE TRIGGER IF NOT EXISTS trg_subsidies_budget_parent_update BEFORE UPDATE OF budget_id ON subsidies WHEN NEW.budget_id>0 AND NOT EXISTS(SELECT 1 FROM treasury_budgets WHERE id=NEW.budget_id) BEGIN SELECT RAISE(ABORT,'fk_subsidies_budget'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_treasury_budgets_restrict_delete BEFORE DELETE ON treasury_budgets WHEN EXISTS(SELECT 1 FROM subsidies WHERE budget_id=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_treasury_budgets_restrict'); END"
         
-        }
         },
         {
             "CREATE INDEX IF NOT EXISTS idx_economic_operations_state_created ON economic_operations(state,created)",
@@ -221,11 +220,17 @@ final class Migrations {
             "CREATE INDEX IF NOT EXISTS idx_dividends_company ON dividends(company)",
             "CREATE INDEX IF NOT EXISTS idx_payroll_company ON payroll_log(company)",
             "CREATE INDEX IF NOT EXISTS idx_subsidies_budget ON subsidies(budget_id)"
-        }
         },
         {
             "ALTER TABLE auction_bids ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_auction_bid_operation ON auction_bids(operation_id) WHERE operation_id IS NOT NULL"
+        }
+        },
+        {
+            "ALTER TABLE dividends ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_dividend_operation ON dividends(operation_id) WHERE operation_id IS NOT NULL",
+            "ALTER TABLE stock_trades ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_trade_operation ON stock_trades(operation_id) WHERE operation_id IS NOT NULL"
         }
     };
 
