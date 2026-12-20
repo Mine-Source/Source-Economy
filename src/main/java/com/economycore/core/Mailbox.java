@@ -1041,9 +1041,10 @@ public final class Mailbox implements Listener {
                 row.reason(), row.detectedAt(), row.status(), row.payloadHash());
     }
 
-    public static CompletableFuture<List<QuarantineInfo>> quarantineList(int limit) {
+    public static CompletableFuture<List<QuarantineInfo>> quarantineList(int limit, int offset) {
         int safeLimit = Math.max(1, Math.min(100, limit));
-        return EconomyCore.get().db().tx(tx -> MailboxStore.openQuarantines(tx, safeLimit).stream()
+        int safeOffset = Math.max(0, Math.min(1_000_000, offset));
+        return EconomyCore.get().db().tx(tx -> MailboxStore.openQuarantines(tx, safeLimit, safeOffset).stream()
                 .map(Mailbox::quarantineInfo).toList());
     }
 
