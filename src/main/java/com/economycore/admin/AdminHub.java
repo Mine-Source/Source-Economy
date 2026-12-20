@@ -112,15 +112,22 @@ public final class AdminHub {
 
 
     private void quarantineCmd(CommandSender sender, String[] args) {
-        if (args.length == 2 && args[1].equalsIgnoreCase("list")) {
-            Mailbox.quarantineList(25).whenComplete((rows, error) -> Tasks.sync(() -> {
+        if ((args.length == 2 || args.length == 3) && args[1].equalsIgnoreCase("list")) {
+            int page = 1;
+            if (args.length == 3) {
+                try { page = Integer.parseInt(args[2]); }
+                catch (NumberFormatException invalid) { Msg.send(sender, "invalid-amount"); return; }
+            }
+            if (page < 1 || page > 40_001) { Msg.send(sender, "invalid-amount"); return; }
+            final int selectedPage = page;
+            Mailbox.quarantineList(25, (page - 1) * 25).whenComplete((rows, error) -> Tasks.sync(() -> {
                 if (error != null) { Msg.error(sender, error); return; }
                 if (rows == null || rows.isEmpty()) { Msg.send(sender, "mailbox-quarantine-empty"); return; }
-                Msg.send(sender, "mailbox-quarantine-header", rows.size());
+                Msg.send(sender, "mailbox-quarantine-header", selectedPage, rows.size());
                 for (Mailbox.QuarantineInfo row : rows) {
                     Msg.send(sender, "mailbox-quarantine-line", row.id(), row.owner(), row.amount(), row.source(), row.reason());
                 }
-                if (rows.size() == 25) Msg.send(sender, "mailbox-quarantine-more");
+                if (rows.size() == 25) Msg.send(sender, "mailbox-quarantine-more", selectedPage + 1);
             }));
             return;
         }
