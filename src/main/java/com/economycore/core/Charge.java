@@ -23,6 +23,13 @@ public final class Charge {
 
     private static String key(UUID u, String cur) { return Acct.player(u).key(cur); }
 
+    private static void releasePending(String pendingKey, BigDecimal amount) {
+        PENDING.compute(pendingKey, (k, current) -> {
+            BigDecimal remaining = (current == null ? BigDecimal.ZERO : current).subtract(amount);
+            return remaining.signum() <= 0 ? null : remaining;
+        });
+    }
+
     public static BigDecimal available(UUID u, String cur) {
         String key = key(u, cur);
         return Ledger.cached(u, cur).subtract(PENDING.getOrDefault(key, BigDecimal.ZERO));
@@ -46,6 +53,7 @@ public final class Charge {
         });
         if (!reserved[0]) return false;
 
+        boolean releaseImmediately = true;
         try {
             Db.CancellableTransaction<Void> operation = pl.db().txCancellable(tx -> {
                 Ledger.transfer(tx, Acct.player(u), dest, cur, a, type, note);
@@ -62,8 +70,10 @@ public final class Charge {
                     operation.future().get(COMMIT_SETTLE_BUDGET_MS, TimeUnit.MILLISECONDS);
                     return true;
                 } catch (TimeoutException unresolved) {
+                    releaseImmediately = false;
+                    operation.future().whenComplete((result, error) -> releasePending(pendingKey, a));
                     pl.getLogger().severe("Charge commit did not resolve within the bounded settle window; action denied. "
-                            + "Review database/storage health before enabling anvil fees.");
+                            + "The player's charge reservation remains active until SQLite reports commit or rollback.");
                     return false;
                 }
             } catch (InterruptedException interrupted) {
@@ -74,7 +84,12 @@ public final class Charge {
                 try {
                     operation.future().get(COMMIT_SETTLE_BUDGET_MS, TimeUnit.MILLISECONDS);
                     return true;
-                } catch (Exception unresolved) {
+                } catch (TimeoutException unresolved) {
+                    releaseImmediately = false;
+                    operation.future().whenComplete((result, error) -> releasePending(pendingKey, a));
+                    pl.getLogger().severe("Interrupted Charge commit did not settle in time; reservation retained until outcome.");
+                    return false;
+                } catch (Exception failure) {
                     return false;
                 } finally {
                     Thread.currentThread().interrupt();
@@ -83,10 +98,7 @@ public final class Charge {
                 return false;
             }
         } finally {
-            PENDING.compute(pendingKey, (k, current) -> {
-                BigDecimal remaining = (current == null ? BigDecimal.ZERO : current).subtract(a);
-                return remaining.signum() <= 0 ? null : remaining;
-            });
+            if (releaseImmediately) releasePending(pendingKey, a);
         }
     }
 }
