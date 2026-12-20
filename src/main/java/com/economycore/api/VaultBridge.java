@@ -35,6 +35,9 @@ public final class VaultBridge implements InvocationHandler {
     private Class<Object> svc;
     private Object proxy;
     private final Map<String, String> banks = new ConcurrentHashMap<>();   // lower(name) -> id
+    private final Map<String, BankBalance> bankBalances = new ConcurrentHashMap<>();
+    private final Map<String, String> bankOwners = new ConcurrentHashMap<>();
+    private final Map<String, java.util.Set<String>> bankMembers = new ConcurrentHashMap<>();
     private final java.util.Set<String> warnedProviders = ConcurrentHashMap.newKeySet();
 
     private VaultBridge(EconomyCore pl) { this.pl = pl; }
@@ -76,7 +79,7 @@ public final class VaultBridge implements InvocationHandler {
                 b.enforce();
             }
             b.refreshBanks();
-            pl.track(Tasks.timer(1200L, 1200L, b::refreshBanks));
+            pl.track(Tasks.timer(100L, 100L, b::refreshBanks));
             pl.getLogger().info("Vault detectado: Source-Economy registrado como proveedor de economía (prioridad " + (force ? "máxima, force-priority=true" : "normal") + ").");
         } catch (Throwable t) {
             pl.getLogger().log(Level.WARNING, "No se pudo registrar el puente de Vault", t);
@@ -138,7 +141,8 @@ public final class VaultBridge implements InvocationHandler {
             try {
                 uuid = UUID.fromString(name);
             } catch (IllegalArgumentException notUuid) {
-                Players.Ref ref = pl.db().tx(tx -> Players.find(tx, name)).get(main() ? 750 : 5000, TimeUnit.MILLISECONDS);
+                if (main()) return null;
+                Players.Ref ref = pl.db().tx(tx -> Players.find(tx, name)).get(5000, TimeUnit.MILLISECONDS);
                 if (ref == null) return null;
                 uuid = ref.uuid();
             }
@@ -193,48 +197,45 @@ public final class VaultBridge implements InvocationHandler {
     }
 
     /**
-     * Returns only a committed result. A queued operation is cancelled on timeout; once the
-     * SQLite writer has started, wait for its actual commit/rollback so Vault never receives
-     * FAILURE for a transaction that may later debit or credit the account.
+     * Returns only a committed result. If a synchronous Vault caller times out before
+     * commit begins, the queued/running transaction is cancelled and rolled back.
+     * Once commit starts, its actual result is awaited for a bounded settle window.
      */
     @SuppressWarnings("unchecked")
     private <T> Out<T> confirmed(com.economycore.core.SqlFn<T> fn) {
-        java.util.concurrent.atomic.AtomicInteger state = new java.util.concurrent.atomic.AtomicInteger(0); // 0 queued, 1 running, 2 abandoned
-        java.util.concurrent.CompletableFuture<T> future = pl.db().tx(tx -> {
-            if (!state.compareAndSet(0, 1)) throw new com.economycore.core.EcoException("vault-timeout");
-            return fn.apply(tx);
-        });
+        Db.CancellableTransaction<T> operation = pl.db().txCancellable(fn);
+        long budget = main() ? 300L : 5000L;
         try {
-            return new Out<>(future.get(main() ? 1500 : 5000, TimeUnit.MILLISECONDS), null);
+            return new Out<>(operation.future().get(budget, TimeUnit.MILLISECONDS), null);
         } catch (java.util.concurrent.TimeoutException timeout) {
-            if (state.compareAndSet(0, 2)) return new Out<>(null, "Base de datos ocupada, operación cancelada");
-            return awaitOutcome(future);
+            if (operation.cancelBeforeCommit()) {
+                return new Out<>(null, "Base de datos ocupada; operación cancelada antes del commit");
+            }
+            try {
+                return new Out<>(operation.future().get(2000, TimeUnit.MILLISECONDS), null);
+            } catch (java.util.concurrent.TimeoutException unresolved) {
+                pl.getLogger().severe("Vault transaction crossed its commit boundary but did not resolve within 2 seconds. "
+                        + "The caller received FAILURE; inspect SQLite/storage health immediately.");
+                return new Out<>(null, "No se pudo confirmar el resultado de la operación");
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return new Out<>(null, "Operación interrumpida");
+            } catch (Throwable error) {
+                return (Out<T>) failure(error);
+            }
         } catch (InterruptedException interrupted) {
-            if (state.compareAndSet(0, 2)) {
+            if (operation.cancelBeforeCommit()) {
                 Thread.currentThread().interrupt();
                 return new Out<>(null, "Operación interrumpida antes de comenzar");
             }
-            return awaitOutcome(future);
+            try {
+                return new Out<>(operation.future().get(2000, TimeUnit.MILLISECONDS), null);
+            } catch (Throwable error) {
+                Thread.currentThread().interrupt();
+                return (Out<T>) failure(error);
+            }
         } catch (Throwable error) {
             return (Out<T>) failure(error);
-        }
-    }
-
-    @SuppressWarnings("unchecked")
-    private <T> Out<T> awaitOutcome(java.util.concurrent.CompletableFuture<T> future) {
-        boolean interrupted = false;
-        try {
-            while (true) {
-                try {
-                    return new Out<>(future.get(), null);
-                } catch (InterruptedException e) {
-                    interrupted = true;
-                } catch (Throwable error) {
-                    return (Out<T>) failure(error);
-                }
-            }
-        } finally {
-            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 
@@ -243,8 +244,9 @@ public final class VaultBridge implements InvocationHandler {
         String c = cur();
         BigDecimal cached = Ledger.CACHE.get(Acct.player(u).key(c));
         if (cached != null) return cached;
+        if (main()) return null;
         try {
-            return pl.db().tx(tx -> Ledger.bal(tx, Acct.player(u), c)).get(main() ? 750 : 5000, TimeUnit.MILLISECONDS);
+            return pl.db().tx(tx -> Ledger.bal(tx, Acct.player(u), c)).get(5000, TimeUnit.MILLISECONDS);
         } catch (Throwable t) {
             if (com.economycore.core.Db.unwrap(t) instanceof InterruptedException) Thread.currentThread().interrupt();
             pl.getLogger().warning("Vault: saldo de " + u + " aún no disponible (" + com.economycore.core.Db.unwrap(t).getClass().getSimpleName() + ")");
@@ -256,10 +258,11 @@ public final class VaultBridge implements InvocationHandler {
     private boolean hasAccount(OfflinePlayer p) {
         if (p == null) return false;
         String c = cur();
+        if (main()) return Ledger.CACHE.containsKey(Acct.player(p.getUniqueId()).key(c));
         try {
             return pl.db().tx(tx -> Sql.count(tx,
                     "SELECT COUNT(*) FROM balances WHERE owner_type='PLAYER' AND owner_id=? AND currency=?",
-                    p.getUniqueId().toString(), c) > 0).get(main() ? 750 : 5000, TimeUnit.MILLISECONDS);
+                    p.getUniqueId().toString(), c) > 0).get(5000, TimeUnit.MILLISECONDS);
         } catch (Throwable t) {
             if (com.economycore.core.Db.unwrap(t) instanceof InterruptedException) Thread.currentThread().interrupt();
             return false;
@@ -331,23 +334,53 @@ public final class VaultBridge implements InvocationHandler {
 
     private void refreshBanks() {
         pl.db().tx(tx -> {
-            Map<String, String> n = new java.util.HashMap<>();
-            for (String[] r : Sql.list(tx, "SELECT id,name FROM bank_accounts", rs -> new String[]{rs.getString(1), rs.getString(2)})) {
-                n.put(r[1].toLowerCase(), r[0]);
+            Map<String, String> nextBanks = new java.util.HashMap<>();
+            Map<String, BankBalance> nextBalances = new java.util.HashMap<>();
+            Map<String, String> nextOwners = new java.util.HashMap<>();
+            Map<String, java.util.Set<String>> nextMembers = new java.util.HashMap<>();
+            for (String[] row : Sql.list(tx,
+                    "SELECT id,name,currency,owner FROM bank_accounts",
+                    rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)})) {
+                String key = row[1].toLowerCase(java.util.Locale.ROOT);
+                nextBanks.put(key, row[0]);
+                nextOwners.put(key, row[3]);
+                nextBalances.put(key, new BankBalance(row[2], Ledger.bal(tx, Acct.bank(row[0]), row[2])));
+                nextMembers.put(key, new java.util.HashSet<>());
             }
-            banks.keySet().retainAll(n.keySet()); banks.putAll(n);
+            for (String[] row : Sql.list(tx,
+                    "SELECT a.name,m.uuid FROM bank_members m JOIN bank_accounts a ON a.id=m.account",
+                    rs -> new String[]{rs.getString(1), rs.getString(2)})) {
+                String key = row[0].toLowerCase(java.util.Locale.ROOT);
+                nextMembers.computeIfAbsent(key, ignored -> new java.util.HashSet<>()).add(row[1]);
+            }
+            banks.clear();
+            banks.putAll(nextBanks);
+            bankBalances.clear();
+            bankBalances.putAll(nextBalances);
+            bankOwners.clear();
+            bankOwners.putAll(nextOwners);
+            bankMembers.clear();
+            bankMembers.putAll(nextMembers);
             return null;
         });
     }
 
     private <T> T block(java.util.concurrent.CompletableFuture<T> f) {
-        try { return f.get(main() ? 1500 : 5000, TimeUnit.MILLISECONDS); } catch (Throwable t) { return null; }
+        if (main()) return null;
+        try { return f.get(5000, TimeUnit.MILLISECONDS); } catch (Throwable t) { return null; }
     }
 
     private record BankBalance(String currency, BigDecimal amount) {}
 
     /** Reads the live account row as well as its balance; a stale cache must never resurrect a deleted bank. */
     private java.util.Optional<BankBalance> bankSnapshot(String name) {
+        if (name == null || name.isBlank()) return java.util.Optional.empty();
+        String key = name.toLowerCase(java.util.Locale.ROOT);
+        if (main()) {
+            if (!banks.containsKey(key)) return java.util.Optional.empty();
+            BankBalance cached = bankBalances.get(key);
+            return cached == null ? null : java.util.Optional.of(cached);
+        }
         return block(pl.db().tx(tx -> {
             String[] row = Sql.one(tx, "SELECT id,currency FROM bank_accounts WHERE LOWER(name)=LOWER(?)",
                     rs -> new String[]{rs.getString(1), rs.getString(2)}, name);
@@ -372,7 +405,11 @@ public final class VaultBridge implements InvocationHandler {
             return nid;
         });
         if (!o.ok()) return resp(0, 0, "FAILURE", "bank-exists".equals(o.err()) ? "Ya existe un banco con ese nombre" : o.err());
-        banks.put(name.toLowerCase(), o.val());
+        String key = name.toLowerCase(java.util.Locale.ROOT);
+        banks.put(key, o.val());
+        bankBalances.put(key, new BankBalance(c, BigDecimal.ZERO));
+        bankOwners.put(key, ownerId.toString());
+        bankMembers.put(key, new java.util.HashSet<>(java.util.Set.of(ownerId.toString())));
         return resp(0, 0, "SUCCESS", null);
     }
 
@@ -390,7 +427,11 @@ public final class VaultBridge implements InvocationHandler {
             return true;
         });
         if (!o.ok()) return resp(0, 0, "FAILURE", o.err());
-        banks.remove(name.toLowerCase());
+        String key = name.toLowerCase(java.util.Locale.ROOT);
+        banks.remove(key);
+        bankBalances.remove(key);
+        bankOwners.remove(key);
+        bankMembers.remove(key);
         return resp(0, 0, "SUCCESS", null);
     }
 
@@ -429,11 +470,25 @@ public final class VaultBridge implements InvocationHandler {
             }
             return Ledger.bal(tx, Acct.bank(id), currency);
         });
-        return o.ok() ? resp(d, o.val().doubleValue(), "SUCCESS", null) : resp(0, 0, "FAILURE", o.err());
+        if (!o.ok()) return resp(0, 0, "FAILURE", o.err());
+        String key = name.toLowerCase(java.util.Locale.ROOT);
+        BankBalance previous = bankBalances.get(key);
+        if (previous != null) bankBalances.put(key, new BankBalance(previous.currency(), o.val()));
+        return resp(d, o.val().doubleValue(), "SUCCESS", null);
     }
 
     private Object bankRole(String name, OfflinePlayer p, boolean ownerOnly) {
         if (name == null || name.isBlank() || p == null) return resp(0, 0, "FAILURE", "Banco o jugador no encontrado");
+        String key = name.toLowerCase(java.util.Locale.ROOT);
+        if (main()) {
+            if (!banks.containsKey(key)) return resp(0, 0, "FAILURE", null);
+            java.util.Set<String> members = bankMembers.get(key);
+            if (members == null) return resp(0, 0, "FAILURE", PENDING_MSG);
+            boolean member = members.contains(p.getUniqueId().toString());
+            boolean owner = p.getUniqueId().toString().equals(bankOwners.get(key));
+            return resp(0, 0, ownerOnly ? (owner ? "SUCCESS" : "FAILURE")
+                    : (member ? "SUCCESS" : "FAILURE"), null);
+        }
         Long n = block(pl.db().tx(tx -> {
             String id = Sql.one(tx, "SELECT id FROM bank_accounts WHERE LOWER(name)=LOWER(?)", rs -> rs.getString(1), name);
             if (id == null) return 0L;
@@ -441,7 +496,7 @@ public final class VaultBridge implements InvocationHandler {
                     ? "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=? AND role='OWNER'"
                     : "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=?", id, p.getUniqueId().toString());
         }));
-        return resp(0, 0, n != null && n > 0 ? "SUCCESS" : "FAILURE", null);
+        return resp(0, 0, n != null && n > 0 ? "SUCCESS" : "FAILURE", n == null ? PENDING_MSG : null);
     }
 
     @Override

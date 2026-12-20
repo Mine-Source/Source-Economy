@@ -53,7 +53,6 @@ public final class StockService {
             @Override public void refund(Tx tx, UUID owner, String product, int qty) throws SQLException { addHolding(tx, owner.toString(), product, qty, null); }
 
             @Override public void onFill(Tx tx, String product, UUID buyer, UUID seller, BigDecimal price, int qty) throws SQLException {
-                Sql.exec(tx, "UPDATE companies SET prev_price=price, price=? WHERE id=?", price, product);
                 Sql.exec(tx, "INSERT INTO stock_trades(ts,company,buyer,seller,price,qty) VALUES(?,?,?,?,?,?)", System.currentTimeMillis(), product, buyer, seller, price, qty);
                 String cur = companies.cur(product);
                 Notify.to(tx, buyer, "stock-fill-buy", qty, product.toUpperCase(), Money.fmt(cur, price));
@@ -187,31 +186,58 @@ public final class StockService {
     }
 
     // ---------- periodic ----------
-    /** Supply/demand price discovery from the open order book. */
+    /**
+     * Marks listed companies from executed secondary-market trades only.
+     * Resting orders affect displayed depth, never the market quote.
+     */
     public void tick() {
         pl.db().tx(tx -> {
-            BigDecimal sens = Money.dec(pl.getConfig().getString("stocks.sensitivity", "0.02"), new BigDecimal("0.02"));
-            BigDecimal maxStep = Money.dec(pl.getConfig().getString("stocks.max-step", "0.05"), new BigDecimal("0.05"));
-            BigDecimal maxMult = Money.dec(pl.getConfig().getString("stocks.max-price-multiplier", "100"), BigDecimal.valueOf(100));
+            int windowMinutes = Math.max(1, pl.getConfig().getInt("stocks.price-window-minutes", 60));
+            int maxTrades = Math.max(10, Math.min(5000, pl.getConfig().getInt("stocks.price-max-trades", 500)));
+            BigDecimal smoothing = Money.dec(pl.getConfig().getString("stocks.price-smoothing", "0.35"),
+                    new BigDecimal("0.35")).max(BigDecimal.ZERO).min(BigDecimal.ONE);
+            BigDecimal maxStep = Money.dec(pl.getConfig().getString("stocks.max-step", "0.05"),
+                    new BigDecimal("0.05")).max(BigDecimal.ZERO).min(BigDecimal.ONE);
+            BigDecimal maxMult = Money.dec(pl.getConfig().getString("stocks.max-price-multiplier", "100"),
+                    BigDecimal.valueOf(100)).max(BigDecimal.ONE);
+            long cutoff = System.currentTimeMillis() - windowMinutes * 60_000L;
+
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE listed=1 AND active=1", CompanyModels::company)) {
-                Long d = Sql.one(tx, "SELECT SUM(amount-filled) FROM stock_orders WHERE product=? AND state='OPEN' AND side='BUY'", rs -> rs.getLong(1), c.id());
-                Long s = Sql.one(tx, "SELECT SUM(amount-filled) FROM stock_orders WHERE product=? AND state='OPEN' AND side='SELL'", rs -> rs.getLong(1), c.id());
-                double demand = d == null ? 0 : d, supply = s == null ? 0 : s;
-                if (demand + supply <= 0) continue;
-                double imb = (demand - supply) / (demand + supply + Math.max(1, c.totalShares() * 0.01));
-                double drift = Math.max(-maxStep.doubleValue(), Math.min(maxStep.doubleValue(), imb * sens.doubleValue()));
-                BigDecimal np = Money.scale(c.currency(), c.price().multiply(BigDecimal.valueOf(1 + drift)));
-                List<Level> asks = book.levels(tx, c.id(), "SELL", 1), bids = book.levels(tx, c.id(), "BUY", 1);
-                if (drift > 0 && !asks.isEmpty() && np.compareTo(asks.get(0).price()) > 0) np = asks.get(0).price();
-                if (drift < 0 && !bids.isEmpty() && np.compareTo(bids.get(0).price()) < 0) np = bids.get(0).price();
+                List<String[]> trades = Sql.list(tx,
+                        "SELECT price,qty FROM stock_trades WHERE company=? AND seller<>'IPO' AND ts>? ORDER BY id DESC LIMIT ?",
+                        rs -> new String[]{rs.getString(1), rs.getString(2)}, c.id(), cutoff, maxTrades);
+                if (trades.isEmpty()) continue;
+
+                BigDecimal tradedValue = BigDecimal.ZERO;
+                long tradedVolume = 0L;
+                for (String[] trade : trades) {
+                    BigDecimal tradePrice = new BigDecimal(trade[0]);
+                    long qty = Long.parseLong(trade[1]);
+                    if (tradePrice.signum() <= 0 || qty <= 0) continue;
+                    tradedValue = tradedValue.add(tradePrice.multiply(BigDecimal.valueOf(qty)));
+                    tradedVolume += qty;
+                }
+                if (tradedVolume <= 0) continue;
+
+                int scale = Math.max(2, pl.currencies().getOrDefault(c.currency()).decimals() + 4);
+                BigDecimal vwap = tradedValue.divide(BigDecimal.valueOf(tradedVolume), scale, RoundingMode.HALF_UP);
+                BigDecimal targetDelta = vwap.subtract(c.price()).multiply(smoothing);
+                BigDecimal maxDelta = c.price().multiply(maxStep);
+                BigDecimal boundedDelta = targetDelta.max(maxDelta.negate()).min(maxDelta);
                 BigDecimal unit = BigDecimal.ONE.movePointLeft(pl.currencies().getOrDefault(c.currency()).decimals());
-                if (np.compareTo(unit) < 0) np = unit;
-                if (np.compareTo(c.ipoPrice().multiply(maxMult)) > 0) np = c.ipoPrice().multiply(maxMult);
-                if (np.compareTo(c.price()) != 0) Sql.exec(tx, "UPDATE companies SET prev_price=price, price=? WHERE id=?", np, c.id());
+                BigDecimal next = Money.scale(c.currency(), c.price().add(boundedDelta));
+                if (next.compareTo(unit) < 0) next = unit;
+                BigDecimal ceiling = c.ipoPrice().multiply(maxMult);
+                if (next.compareTo(ceiling) > 0) next = ceiling;
+
+                if (next.compareTo(c.price()) != 0) {
+                    Sql.exec(tx, "UPDATE companies SET prev_price=price, price=? WHERE id=?", next, c.id());
+                }
             }
             return null;
         });
     }
+
 
     private static String meta(Tx tx, String k) throws SQLException {
         return Sql.one(tx, "SELECT value FROM meta WHERE key=?", rs -> rs.getString(1), k);

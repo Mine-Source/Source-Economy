@@ -97,6 +97,30 @@ public final class CompanyService {
         Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,?,?,?)", company, System.currentTimeMillis(), kind, amount, note);
     }
 
+    private static void adjustDistributableProfit(Tx tx, String company, BigDecimal delta) throws SQLException {
+        if (delta == null || delta.signum() == 0) return;
+        String current = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
+                rs -> rs.getString(1), company);
+        if (current == null) throw new SQLException("Company profit account is missing: " + company);
+        BigDecimal next = new BigDecimal(current).add(delta);
+        Sql.exec(tx, "UPDATE companies SET distributable_profit=? WHERE id=?", next.toPlainString(), company);
+    }
+
+    /** Owner withdrawals consume retained distributable profit before returning capital. */
+    private static void consumeDistributableProfit(Tx tx, String company, BigDecimal amount) throws SQLException {
+        if (amount == null || amount.signum() <= 0) return;
+        String current = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
+                rs -> rs.getString(1), company);
+        if (current == null) throw new SQLException("Company profit account is missing: " + company);
+        BigDecimal next = new BigDecimal(current).subtract(amount).max(BigDecimal.ZERO);
+        Sql.exec(tx, "UPDATE companies SET distributable_profit=? WHERE id=?", next.toPlainString(), company);
+    }
+
+    /** Records a real cash operating expense, not a shareholder withdrawal or capital movement. */
+    public static void recordOperatingExpense(Tx tx, String company, BigDecimal amount) throws SQLException {
+        if (amount != null && amount.signum() > 0) adjustDistributableProfit(tx, company, amount.negate());
+    }
+
     // ---------- permissions ----------
     private Member need(Tx tx, String company, UUID actor, String flag, boolean admin) throws SQLException {
         Member m = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, company, actor.toString());
@@ -224,6 +248,7 @@ public final class CompanyService {
             need(tx, id, u, "FINANCE", admin);
             Ledger.transfer(tx, Acct.company(id), Acct.player(u), c.currency(), amt, "COMPANY_WITHDRAW", c.name());
             book(tx, id, "WITHDRAW", Money.scale(c.currency(), amt).negate(), actor);
+            consumeDistributableProfit(tx, id, Money.scale(c.currency(), amt));
             return null;
         });
     }
@@ -387,6 +412,7 @@ public final class CompanyService {
             if (pr.kind().equals("SERVICE") && pr.command() != null && qty > 64) throw new EcoException("invalid-amount");
             Ledger.Settlement st = Ledger.settle(tx, Acct.player(id), Acct.company(c.id()), c.currency(), total, corp, null, null, "COMPANY_SALE", c.name() + ": " + pr.name() + " x" + qty);
             book(tx, c.id(), "SALE", st.net(), pr.name() + " x" + qty + " (" + pname + ")");
+            adjustDistributableProfit(tx, c.id(), st.net());
             if (st.tax().add(st.commission()).signum() > 0) book(tx, c.id(), "TAX", st.commission().add(st.tax()).negate(), "impuesto corporativo");
             if (item) {
                 Sql.exec(tx, "UPDATE company_products SET stock=stock-? WHERE id=?", qty, pr.id());
@@ -434,6 +460,7 @@ public final class CompanyService {
                         UUID mu = UUID.fromString(m.uuid());
                         Ledger.settle(tx, Acct.company(c.id()), Acct.player(mu), c.currency(), m.salary(), BigDecimal.ZERO, "INCOME", mu, "SALARY", c.name());
                         book(tx, c.id(), "SALARY", m.salary().negate(), m.name());
+                        adjustDistributableProfit(tx, c.id(), m.salary().negate());
                         paid = paid.add(m.salary());
                         Notify.to(tx, mu, "company-salary", Money.fmt(c.currency(), m.salary()), c.name());
                     } else unpaid = unpaid.add(m.salary());
@@ -463,6 +490,10 @@ public final class CompanyService {
         BigDecimal total = BigDecimal.ZERO;
         for (String[] h : holders) total = total.add(Money.scale(c.currency(), perShare.multiply(new BigDecimal(h[1]))));
         if (total.signum() <= 0) throw new EcoException("dividend-zero");
+        String profitRaw = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
+                rs -> rs.getString(1), c.id());
+        BigDecimal distributableProfit = profitRaw == null ? BigDecimal.ZERO : new BigDecimal(profitRaw);
+        if (distributableProfit.compareTo(total) < 0) throw new EcoException("company-insufficient");
         if (Ledger.bal(tx, Acct.company(c.id()), c.currency()).compareTo(total) < 0) throw new EcoException("company-insufficient");
         int n = 0;
         for (String[] h : holders) {
@@ -474,6 +505,7 @@ public final class CompanyService {
             Notify.to(tx, hu, "dividend-received", Money.fmt(c.currency(), amt), c.ticker());
         }
         book(tx, c.id(), "DIVIDEND", total.negate(), "dividendo " + perShare.stripTrailingZeros().toPlainString() + "/acción");
+        adjustDistributableProfit(tx, c.id(), total.negate());
         Sql.exec(tx, "INSERT INTO dividends(company,ts,per_share,total,holders) VALUES(?,?,?,?,?)", c.id(), System.currentTimeMillis(), perShare, total, n);
         return total;
     }
@@ -483,7 +515,11 @@ public final class CompanyService {
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1 AND CAST(auto_div_pct AS REAL)>0", CompanyModels::company)) {
                 Long held = Sql.one(tx, "SELECT SUM(shares) FROM holdings WHERE company=?", rs -> rs.getLong(1), c.id());
                 if (held == null || held <= 0) continue;
-                BigDecimal pool = Money.pct(Ledger.bal(tx, Acct.company(c.id()), c.currency()), c.autoDivPct());
+                String profitRaw = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
+                        rs -> rs.getString(1), c.id());
+                BigDecimal profit = profitRaw == null ? BigDecimal.ZERO : new BigDecimal(profitRaw);
+                if (profit.signum() <= 0) continue;
+                BigDecimal pool = Money.pct(profit, c.autoDivPct());
                 BigDecimal per = pool.divide(BigDecimal.valueOf(held), pl.currencies().getOrDefault(c.currency()).decimals(), RoundingMode.DOWN);
                 if (per.signum() <= 0) continue;
                 Tx.Mark mk = tx.savepoint("autodiv");

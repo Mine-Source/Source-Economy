@@ -74,7 +74,7 @@ final class Migrations {
             "CREATE INDEX IF NOT EXISTS idx_psi_shop ON pshop_items(shop_id)",
             "CREATE TABLE IF NOT EXISTS pshop_managers(shop_id INTEGER, uuid TEXT, name TEXT, PRIMARY KEY(shop_id, uuid))",
 
-            "CREATE TABLE IF NOT EXISTS bank_accounts(id TEXT PRIMARY KEY, name TEXT, type TEXT, owner TEXT, currency TEXT, created INTEGER, interest_enabled INTEGER DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS bank_accounts(id TEXT PRIMARY KEY, name TEXT, type TEXT, owner TEXT, currency TEXT, created INTEGER, interest_enabled INTEGER DEFAULT 0)",
             "CREATE TABLE IF NOT EXISTS bank_members(account TEXT, uuid TEXT, name TEXT, role TEXT, PRIMARY KEY(account, uuid))",
             "CREATE INDEX IF NOT EXISTS idx_bm_uuid ON bank_members(uuid)",
 
@@ -128,6 +128,12 @@ final class Migrations {
         {
             "CREATE TABLE IF NOT EXISTS item_operations(operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, amount INTEGER NOT NULL, baseline INTEGER NOT NULL, source TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL)",
             "CREATE INDEX IF NOT EXISTS idx_item_operations_owner_state ON item_operations(owner,state)"
+        },
+        {
+            "ALTER TABLE companies ADD COLUMN distributable_profit TEXT NOT NULL DEFAULT '0'",
+            "UPDATE bank_accounts SET interest_enabled=0",
+            "CREATE TABLE IF NOT EXISTS bank_interest_runs(account TEXT NOT NULL, period_key INTEGER NOT NULL, currency TEXT NOT NULL, amount TEXT NOT NULL DEFAULT '0', ts INTEGER NOT NULL, PRIMARY KEY(account, period_key))",
+            "CREATE INDEX IF NOT EXISTS idx_bank_interest_runs_period ON bank_interest_runs(period_key)"
         }
     };
 

@@ -10,6 +10,7 @@ import com.economycore.core.Msg;
 import com.economycore.core.Notify;
 import com.economycore.core.Sql;
 import com.economycore.core.Tasks;
+import com.economycore.company.CompanyService;
 import com.economycore.gui.Btn;
 import com.economycore.gui.ButtonMenu;
 import com.economycore.gui.Items;
@@ -100,23 +101,61 @@ public final class SinksModule extends Module implements Listener {
             if (compFee.signum() > 0) {
                 for (String[] c : Sql.list(tx, "SELECT id,name,currency,ceo FROM companies WHERE kind='PLAYER' AND active=1", rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)})) {
                     try {
-                        Ledger.transfer(tx, Acct.company(c[0]), dest, c[2], Money.scale(c[2], compFee), "SINK_COMPANY_UPKEEP", c[1]);
+                        BigDecimal fee = Money.scale(c[2], compFee);
+                        Ledger.transfer(tx, Acct.company(c[0]), dest, c[2], fee, "SINK_COMPANY_UPKEEP", c[1]);
+                        CompanyService.recordOperatingExpense(tx, c[0], fee);
                     } catch (EcoException ex) {
                         if (c[3] != null && !c[3].isEmpty()) Notify.to(tx, UUID.fromString(c[3]), "sink-company-unpaid", c[1]);
                     }
                 }
             }
             if (decayPct.signum() > 0) {
-                List<String[]> rows = Sql.list(tx, "SELECT b.owner_id,b.currency,b.amount FROM balances b JOIN players p ON p.uuid=b.owner_id WHERE b.owner_type='PLAYER' AND p.last_seen<? LIMIT 5000",
-                        rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)}, cutoff);
-                for (String[] r : new ArrayList<>(rows)) {
-                    if (online.contains(r[0])) continue;
-                    BigDecimal bal = new BigDecimal(r[2]);
-                    BigDecimal base = bal.subtract(exempt);
-                    if (base.signum() <= 0) continue;
-                    BigDecimal d = Money.scale(r[1], base.multiply(decayPct).divide(BigDecimal.valueOf(100), 8, RoundingMode.DOWN));
-                    if (d.signum() <= 0) continue;
-                    Ledger.transfer(tx, Acct.player(r[0]), dest, r[1], d, "SINK_INACTIVITY", "inactividad");
+                int batchSize = Math.max(100, Math.min(10000, pl.getConfig().getInt("sinks.inactivity.batch-size", 5000)));
+                String cursorOwner = Sql.one(tx, "SELECT value FROM meta WHERE key='sinks.inactivity.cursor.owner'", rs -> rs.getString(1));
+                String cursorCurrency = Sql.one(tx, "SELECT value FROM meta WHERE key='sinks.inactivity.cursor.currency'", rs -> rs.getString(1));
+                cursorOwner = cursorOwner == null ? "" : cursorOwner;
+                cursorCurrency = cursorCurrency == null ? "" : cursorCurrency;
+
+                List<String[]> rows = Sql.list(tx,
+                        "SELECT b.owner_id,b.currency,b.amount FROM balances b "
+                                + "JOIN players p ON p.uuid=b.owner_id "
+                                + "WHERE b.owner_type='PLAYER' AND p.last_seen<? "
+                                + "AND (p.uuid>? OR (p.uuid=? AND b.currency>?)) "
+                                + "ORDER BY p.uuid ASC,b.currency ASC LIMIT ?",
+                        rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)},
+                        cutoff, cursorOwner, cursorOwner, cursorCurrency, batchSize);
+
+                if (rows.isEmpty() && !cursorOwner.isEmpty()) {
+                    cursorOwner = "";
+                    cursorCurrency = "";
+                    rows = Sql.list(tx,
+                            "SELECT b.owner_id,b.currency,b.amount FROM balances b "
+                                    + "JOIN players p ON p.uuid=b.owner_id "
+                                    + "WHERE b.owner_type='PLAYER' AND p.last_seen<? "
+                                    + "AND (p.uuid>? OR (p.uuid=? AND b.currency>?)) "
+                                    + "ORDER BY p.uuid ASC,b.currency ASC LIMIT ?",
+                            rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)},
+                            cutoff, cursorOwner, cursorOwner, cursorCurrency, batchSize);
+                }
+
+                if (!rows.isEmpty()) {
+                    String[] last = rows.get(rows.size() - 1);
+                    Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.owner',?)", last[0]);
+                    Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.currency',?)", last[1]);
+
+                    for (String[] r : rows) {
+                        if (online.contains(r[0])) continue;
+                        BigDecimal bal = new BigDecimal(r[2]);
+                        BigDecimal base = bal.subtract(exempt);
+                        if (base.signum() <= 0) continue;
+                        BigDecimal decay = Money.scale(r[1], base.multiply(decayPct)
+                                .divide(BigDecimal.valueOf(100), 8, RoundingMode.DOWN));
+                        if (decay.signum() <= 0) continue;
+                        Ledger.transfer(tx, Acct.player(r[0]), dest, r[1], decay, "SINK_INACTIVITY", "inactividad");
+                    }
+                } else {
+                    Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.owner','')");
+                    Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.currency','')");
                 }
             }
             return null;

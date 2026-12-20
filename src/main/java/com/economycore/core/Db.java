@@ -19,6 +19,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 
@@ -83,28 +85,80 @@ public final class Db {
     /** Blocking access to the raw connection; only valid during startup before async use begins. */
     public Connection raw() { return conn; }
 
+    /**
+     * A transaction that can be abandoned while queued or executing SQL, but not after
+     * it crosses the commit boundary. Synchronous Bukkit adapters can fail fast without
+     * leaving a queued debit that executes after its caller has cancelled.
+     */
+    public static final class CancellableTransaction<T> {
+        private static final int QUEUED = 0;
+        private static final int RUNNING = 1;
+        private static final int CANCELLED = 2;
+        private static final int COMMITTING = 3;
+        private static final int DONE = 4;
+
+        private final CompletableFuture<T> future = new CompletableFuture<>();
+        private final AtomicInteger state = new AtomicInteger(QUEUED);
+
+        public CompletableFuture<T> future() { return future; }
+
+        /** Returns true only when commit has not started and is now prevented. */
+        public boolean cancelBeforeCommit() {
+            for (;;) {
+                int current = state.get();
+                if (current != QUEUED && current != RUNNING) return false;
+                if (state.compareAndSet(current, CANCELLED)) return true;
+            }
+        }
+    }
+
     public <T> CompletableFuture<T> tx(SqlFn<T> fn) {
         CompletableFuture<T> f = new CompletableFuture<>();
         try {
-            exec.execute(() -> runTx(fn, f));
+            exec.execute(() -> runTx(fn, f, null));
         } catch (RejectedExecutionException e) {
             f.completeExceptionally(e);
         }
         return f;
     }
 
-    private <T> void runTx(SqlFn<T> fn, CompletableFuture<T> f) {
+    public <T> CancellableTransaction<T> txCancellable(SqlFn<T> fn) {
+        CancellableTransaction<T> operation = new CancellableTransaction<>();
+        try {
+            exec.execute(() -> runTx(fn, operation.future, operation.state));
+        } catch (RejectedExecutionException e) {
+            operation.state.set(CancellableTransaction.DONE);
+            operation.future.completeExceptionally(e);
+        }
+        return operation;
+    }
+
+    private <T> void runTx(SqlFn<T> fn, CompletableFuture<T> f, AtomicInteger control) {
+        if (control != null && !control.compareAndSet(
+                CancellableTransaction.QUEUED, CancellableTransaction.RUNNING)) {
+            control.set(CancellableTransaction.DONE);
+            f.completeExceptionally(new CancellationException("Transaction cancelled before execution"));
+            return;
+        }
+
         Connection c = conn;
         if (c == null) {
+            if (control != null) control.set(CancellableTransaction.DONE);
             f.completeExceptionally(new IllegalStateException("La base de datos no está abierta"));
             return;
         }
+
         Tx tx = new Tx(c);
         T r;
         try {
             c.setAutoCommit(false);
             r = fn.apply(tx);
+            if (control != null && !control.compareAndSet(
+                    CancellableTransaction.RUNNING, CancellableTransaction.COMMITTING)) {
+                throw new CancellationException("Transaction cancelled before commit");
+            }
             c.commit();
+            if (control != null) control.set(CancellableTransaction.DONE);
         } catch (Throwable t) {
             try {
                 c.rollback();
@@ -112,14 +166,22 @@ public final class Db {
                 plugin.getLogger().log(Level.SEVERE, "Rollback failed", rollbackFailure);
                 rethrowError(rollbackFailure);
             }
-            if (!(t instanceof EcoException)) plugin.getLogger().log(Level.SEVERE, "Database error", t);
-            try { c.setAutoCommit(true); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e); }
+            if (!(t instanceof EcoException) && !(t instanceof CancellationException)) {
+                plugin.getLogger().log(Level.SEVERE, "Database error", t);
+            }
+            try { c.setAutoCommit(true); } catch (SQLException e) {
+                plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e);
+            }
+            if (control != null) control.set(CancellableTransaction.DONE);
             f.completeExceptionally(t);
             rethrowError(t);
             return;
         }
-        try { c.setAutoCommit(true); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e); }
-        // The commit already happened: a failure in the post-commit hooks must never be reported as a failed transaction.
+
+        try { c.setAutoCommit(true); } catch (SQLException e) {
+            plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e);
+        }
+        // The commit already happened: a failure in post-commit hooks must never be reported as a failed transaction.
         try {
             tx.finish();
         } catch (Throwable t) {

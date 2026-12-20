@@ -167,23 +167,55 @@ public final class BankService {
                 rs -> new Line(rs.getLong(1), rs.getString(2), !(rs.getString(3).equals("BANK") && rs.getString(4).equals(id)), new BigDecimal(rs.getString(5)), rs.getString(6)), id, id));
     }
 
-    /** Periodic interest. Source is the system (mint) or the treasury, per config. */
+    /**
+     * Pays optional, treasury-funded interest at most once per persisted interval.
+     * SYSTEM is never used as a source: interest must not mint currency.
+     */
     public void payInterest() {
+        if (!pl.getConfig().getBoolean("bank.interest.enabled", false)) return;
+
+        long intervalMinutes = Math.max(60L, pl.getConfig().getLong("bank.interest.interval-minutes", 1440L));
+        long intervalMillis = intervalMinutes * 60_000L;
+        long now = System.currentTimeMillis();
+        long periodKey = Math.floorDiv(now, intervalMillis);
+
+        BigDecimal personalRate = Money.dec(pl.getConfig().getString("bank.interest.personal-percent", "0.02"), BigDecimal.ZERO)
+                .max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
+        BigDecimal sharedRate = Money.dec(pl.getConfig().getString("bank.interest.shared-percent", "0.01"), BigDecimal.ZERO)
+                .max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
+        BigDecimal principalCap = Money.dec(pl.getConfig().getString("bank.interest.max-balance", "1000000"), BigDecimal.ZERO)
+                .max(BigDecimal.ZERO);
+        BigDecimal payoutCap = Money.dec(pl.getConfig().getString("bank.interest.max-payout-per-account", "1000"), BigDecimal.ZERO)
+                .max(BigDecimal.ZERO);
+
+        if (principalCap.signum() <= 0 || payoutCap.signum() <= 0
+                || (personalRate.signum() <= 0 && sharedRate.signum() <= 0)) return;
+
         pl.db().tx(tx -> {
-            BigDecimal pp = Money.dec(pl.getConfig().getString("bank.interest.personal-percent", "0.5"), BigDecimal.ZERO).max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
-            BigDecimal sp = Money.dec(pl.getConfig().getString("bank.interest.shared-percent", "0.25"), BigDecimal.ZERO).max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
-            BigDecimal cap = Money.dec(pl.getConfig().getString("bank.interest.max-balance", "1000000"), null);
-            boolean treasury = pl.getConfig().getString("bank.interest.source", "SYSTEM").equalsIgnoreCase("TREASURY");
-            for (Account a : Sql.list(tx, SEL + "'' AS role FROM bank_accounts a WHERE a.interest_enabled=1", BankService::map)) {
-                if (a.balance().signum() <= 0) continue;
-                BigDecimal base = cap != null ? a.balance().min(cap) : a.balance();
-                BigDecimal interest = Money.scale(a.currency(), Money.pct(base, a.type().equals("SHARED") ? sp : pp));
-                if (interest.signum() <= 0) continue;
-                Acct src = treasury ? Acct.TREASURY : Acct.SYSTEM;
-                if (treasury && Ledger.bal(tx, src, a.currency()).compareTo(interest) < 0) continue;
-                Ledger.transfer(tx, src, Acct.bank(a.id()), a.currency(), interest, "BANK_INTEREST", a.name());
+            for (Account account : Sql.list(tx, SEL + "'' AS role FROM bank_accounts a WHERE a.interest_enabled=1", BankService::map)) {
+                if (account.balance().signum() <= 0) continue;
+
+                int claimed = Sql.exec(tx,
+                        "INSERT OR IGNORE INTO bank_interest_runs(account,period_key,currency,amount,ts) VALUES(?,?,?,'0',?)",
+                        account.id(), periodKey, account.currency(), now);
+                if (claimed == 0) continue;
+
+                BigDecimal rate = account.type().equals("SHARED") ? sharedRate : personalRate;
+                BigDecimal principal = account.balance().min(principalCap);
+                BigDecimal requested = Money.scale(account.currency(), Money.pct(principal, rate)).min(payoutCap);
+                if (requested.signum() <= 0) continue;
+
+                BigDecimal treasuryFunds = Ledger.bal(tx, Acct.TREASURY, account.currency()).max(BigDecimal.ZERO);
+                BigDecimal paid = requested.min(treasuryFunds);
+                if (paid.signum() <= 0) continue;
+
+                Ledger.transfer(tx, Acct.TREASURY, Acct.bank(account.id()), account.currency(),
+                        paid, "BANK_INTEREST", "interés financiado por tesorería");
+                Sql.exec(tx, "UPDATE bank_interest_runs SET amount=? WHERE account=? AND period_key=?",
+                        paid, account.id(), periodKey);
             }
             return null;
         });
+    }
     }
 }

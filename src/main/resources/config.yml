@@ -75,11 +75,13 @@ bank:
   max-accounts: 5
   creation-fee: "0"
   interest:
-    personal-percent: "0.5"
-    shared-percent: "0.25"
+    enabled: false                 # Debe activarse explícitamente; nunca crea dinero desde SYSTEM.
+    personal-percent: "0.02"       # Por intervalo, financiado exclusivamente por tesorería.
+    shared-percent: "0.01"
     max-balance: "1000000"
-    source: SYSTEM
-    interval-minutes: 60
+    max-payout-per-account: "1000"
+    source: TREASURY
+    interval-minutes: 1440
 
 companies:
   creation-cost: "5000"
@@ -134,9 +136,12 @@ companies:
 stocks:
   commission-percent: "0.5"
   max-orders: 20
-  sensitivity: "0.02"
+  sensitivity: "0.02"             # Se conserva para compatibilidad; la cotización ya no usa órdenes pendientes.
   max-step: "0.05"
   max-price-multiplier: "100"
+  price-window-minutes: 60
+  price-max-trades: 500
+  price-smoothing: "0.35"
   tick-seconds: 30
   snapshot-minutes: 10
 
@@ -217,6 +222,7 @@ sinks:
     days: 30
     percent-per-day: "1"
     exempt-below: "1000"
+    batch-size: 5000
   destination: BURN
 
 placeholders:
