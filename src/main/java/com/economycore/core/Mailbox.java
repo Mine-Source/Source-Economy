@@ -1115,6 +1115,7 @@ public final class Mailbox implements Listener {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
         final String replacementData;
+        final String replacementType = template.getType().name();
         try { replacementData = Inv.encode(template.clone()); }
         catch (RuntimeException | LinkageError invalidItem) {
             return CompletableFuture.failedFuture(new EcoException("item-data-corrupt"));
@@ -1129,7 +1130,7 @@ public final class Mailbox implements Listener {
                 boolean replaced = MailboxStore.replaceQuarantine(tx, entry, replacementData, amount);
                 if (replaced) {
                     Audit.log(tx, actor, "mailbox.quarantine.replace", Long.toString(id),
-                            template.getType().name() + " x" + amount);
+                            replacementType + " x" + amount);
                     tx.afterCommit(() -> {
                         Player owner = Bukkit.getPlayer(UUID.fromString(entry.owner()));
                         if (owner != null) deliver(owner);
