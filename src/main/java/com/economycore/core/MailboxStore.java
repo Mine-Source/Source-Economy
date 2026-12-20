@@ -182,6 +182,35 @@ final class MailboxStore {
         return true;
     }
 
+    /**
+     * Issues an explicitly approved replacement while retaining the original quarantined row
+     * and its payload hash as evidence. The deterministic receipt prevents duplicate grants.
+     */
+    static boolean replaceQuarantine(Tx tx, QuarantineRecord expected, String replacementData,
+                                     int replacementAmount) throws SQLException {
+        if (tx == null || expected == null || !"OPEN".equals(expected.status())
+                || expected.itemData() == null || expected.amount() <= 0
+                || replacementData == null || replacementData.isBlank()
+                || replacementAmount <= 0 || replacementAmount > 1_000_000) return false;
+        if (!expected.payloadHash().equals(sha256(expected.itemData()))) return false;
+        UUID owner;
+        try { owner = UUID.fromString(expected.owner()); }
+        catch (IllegalArgumentException invalidOwner) { return false; }
+        long matches = Sql.count(tx,
+                "SELECT COUNT(*) FROM pending_items WHERE id=? AND owner=? AND item_data=? AND amount=? AND quarantined=1",
+                expected.pendingItemId(), expected.owner(), expected.itemData(), expected.amount());
+        if (matches != 1) return false;
+        String operationId = "quarantine-replacement:" + expected.id();
+        String source = operationId;
+        add(tx, owner, replacementData, replacementAmount, source, operationId);
+        int closed = Sql.exec(tx,
+                "UPDATE mailbox_quarantine SET status='REPLACED',resolved_at=? "
+                        + "WHERE id=? AND pending_item_id=? AND payload_hash=? AND status='OPEN'",
+                System.currentTimeMillis(), expected.id(), expected.pendingItemId(), expected.payloadHash());
+        if (closed != 1) throw new SQLException("Mailbox quarantine receipt changed while replacing row " + expected.id());
+        return true;
+    }
+
     /** Returns -1 when the persisted marker cannot be reconciled safely. */
     static int recoveredDelivery(Claim claim, int markerAmount) {
         int delivered = markerAmount - claim.baseline();
