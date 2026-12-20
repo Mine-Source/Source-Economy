@@ -784,9 +784,27 @@ public final class Mailbox implements Listener {
         Row row = rows.get(index);
         ItemStack template = Inv.decode(row.itemData());
         if (template == null) {
-            EconomyCore.get().getLogger().severe("Mailbox item could not be decoded; durable row retained. owner="
-                    + owner + " row=" + row.id() + " source=" + row.source());
-            step(p, rows, index + 1, given);
+            EconomyCore pl = EconomyCore.get();
+            pl.db().tx(tx -> MailboxStore.quarantine(tx, row, owner, "item-payload-invalid-or-unsupported"))
+                    .whenComplete((quarantined, error) -> Tasks.sync(() -> {
+                        if (!p.isOnline()) {
+                            BUSY.remove(owner);
+                            LOCKED.remove(owner);
+                            return;
+                        }
+                        if (error != null) {
+                            pl.getLogger().log(java.util.logging.Level.SEVERE,
+                                    "Mailbox item is undecodable and could not be quarantined; original row remains untouched. owner="
+                                            + owner + " row=" + row.id(), error);
+                        } else if (!Boolean.TRUE.equals(quarantined)) {
+                            pl.getLogger().severe("Mailbox item quarantine could not be confirmed; original row remains untouched. owner="
+                                    + owner + " row=" + row.id());
+                        } else {
+                            pl.getLogger().severe("Mailbox item payload quarantined and excluded from delivery. owner="
+                                    + owner + " row=" + row.id() + " source=" + row.source());
+                        }
+                        step(p, rows, index + 1, given);
+                    }));
             return;
         }
 

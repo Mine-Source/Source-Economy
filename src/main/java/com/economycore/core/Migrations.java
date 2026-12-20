@@ -134,6 +134,18 @@ final class Migrations {
             "UPDATE bank_accounts SET interest_enabled=0",
             "CREATE TABLE IF NOT EXISTS bank_interest_runs(account TEXT NOT NULL, period_key INTEGER NOT NULL, currency TEXT NOT NULL, amount TEXT NOT NULL DEFAULT '0', ts INTEGER NOT NULL, PRIMARY KEY(account, period_key))",
             "CREATE INDEX IF NOT EXISTS idx_bank_interest_runs_period ON bank_interest_runs(period_key)"
+        },
+        {
+            "CREATE TABLE IF NOT EXISTS economic_operations(operation_id TEXT PRIMARY KEY, kind TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('PENDING','COMMITTED')), result TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, completed_at INTEGER NOT NULL DEFAULT 0)",
+            "ALTER TABLE transactions ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_operation_id ON transactions(operation_id) WHERE operation_id IS NOT NULL",
+            "ALTER TABLE trade_log ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_trade_log_operation ON trade_log(operation_id) WHERE operation_id IS NOT NULL",
+            "ALTER TABLE pending_items ADD COLUMN quarantined INTEGER NOT NULL DEFAULT 0 CHECK(quarantined IN (0,1))",
+            "ALTER TABLE pending_items ADD COLUMN quarantine_reason TEXT NOT NULL DEFAULT ''",
+            "CREATE INDEX IF NOT EXISTS idx_pending_claimable ON pending_items(owner,quarantined,claim_token,id)",
+            "CREATE TABLE IF NOT EXISTS mailbox_quarantine(id INTEGER PRIMARY KEY AUTOINCREMENT, pending_item_id INTEGER NOT NULL UNIQUE, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, source TEXT NOT NULL, reason TEXT NOT NULL, detected_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN', resolved_at INTEGER, FOREIGN KEY(pending_item_id) REFERENCES pending_items(id) ON DELETE RESTRICT)",
+            "CREATE INDEX IF NOT EXISTS idx_mailbox_quarantine_status ON mailbox_quarantine(status,detected_at)"
         }
     };
 

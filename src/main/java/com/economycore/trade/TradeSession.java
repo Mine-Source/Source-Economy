@@ -7,6 +7,7 @@ import com.economycore.core.ItemOperation;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Msg;
 import com.economycore.core.Sql;
 import com.economycore.core.Tasks;
@@ -17,6 +18,7 @@ import com.economycore.gui.Prompt;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -46,6 +48,7 @@ public final class TradeSession {
     long lockedAt;
     final long created = System.currentTimeMillis();
     private final TradeMenu menuA, menuB;
+    private final String operationId = UUID.randomUUID().toString();
 
     TradeSession(EconomyCore pl, TradeModule mod, Player a, Player b) {
         this.pl = pl;
@@ -200,20 +203,50 @@ public final class TradeSession {
         var idB = b.getUniqueId();
         a.closeInventory();
         b.closeInventory();
+        List<String> fingerprintParts = new ArrayList<>();
+        fingerprintParts.add("PLAYER_TRADE");
+        fingerprintParts.add(idA.toString());
+        fingerprintParts.add(idB.toString());
+        fingerprintParts.add(cA);
+        fingerprintParts.add(mA.toPlainString());
+        fingerprintParts.add(cB);
+        fingerprintParts.add(mB.toPlainString());
+        for (ItemOperation operation : operationsA) {
+            fingerprintParts.add("A");
+            fingerprintParts.add(operation.operationId());
+            fingerprintParts.add(operation.owner().toString());
+            fingerprintParts.add(operation.itemData());
+            fingerprintParts.add(Integer.toString(operation.amount()));
+            fingerprintParts.add(operation.source());
+        }
+        for (ItemOperation operation : operationsB) {
+            fingerprintParts.add("B");
+            fingerprintParts.add(operation.operationId());
+            fingerprintParts.add(operation.owner().toString());
+            fingerprintParts.add(operation.itemData());
+            fingerprintParts.add(Integer.toString(operation.amount()));
+            fingerprintParts.add(operation.source());
+        }
+        String fingerprint = OperationStore.fingerprint(fingerprintParts.toArray(new String[0]));
         pl.db().tx(tx -> {
+            if (!OperationStore.begin(tx, operationId, "PLAYER_TRADE", fingerprint)) return false;
             if (mA.signum() > 0) Ledger.transfer(tx, Acct.player(idA), Acct.player(idB), cA, mA, "TRADE", nameA + " -> " + nameB);
             if (mB.signum() > 0) Ledger.transfer(tx, Acct.player(idB), Acct.player(idA), cB, mB, "TRADE", nameB + " -> " + nameA);
-            for (ItemOperation operation : operationsA) {
-                Mailbox.add(tx, idB, operation.itemData(), operation.amount(), "trade:" + nameA);
+            for (int i = 0; i < operationsA.size(); i++) {
+                ItemOperation operation = operationsA.get(i);
+                Mailbox.add(tx, idB, operation.itemData(), operation.amount(), "trade:" + nameA, operationId + ":A:" + i);
                 Mailbox.commitItemOperation(tx, operation);
             }
-            for (ItemOperation operation : operationsB) {
-                Mailbox.add(tx, idA, operation.itemData(), operation.amount(), "trade:" + nameB);
+            for (int i = 0; i < operationsB.size(); i++) {
+                ItemOperation operation = operationsB.get(i);
+                Mailbox.add(tx, idA, operation.itemData(), operation.amount(), "trade:" + nameB, operationId + ":B:" + i);
                 Mailbox.commitItemOperation(tx, operation);
             }
-            Sql.exec(tx, "INSERT INTO trade_log(ts,a,a_name,b,b_name,a_items,b_items,a_money,b_money,currency,status) VALUES(?,?,?,?,?,?,?,?,?,?,'COMPLETED')",
-                    System.currentTimeMillis(), idA, nameA, idB, nameB, summary(ia), summary(ib), mA, mB, cA + "/" + cB);
-            return null;
+            Sql.exec(tx, "INSERT INTO trade_log(ts,a,a_name,b,b_name,a_items,b_items,a_money,b_money,currency,operation_id,status) "
+                            + "VALUES(?,?,?,?,?,?,?,?,?,?,?,'COMPLETED')",
+                    System.currentTimeMillis(), idA, nameA, idB, nameB, summary(ia), summary(ib), mA, mB, cA + "/" + cB, operationId);
+            OperationStore.complete(tx, operationId, "trade_log");
+            return true;
         }).whenComplete((r, t) -> Tasks.sync(() -> {
             if (t != null) {
                 for (ItemOperation operation : operationsA) Mailbox.refundItemOperation(operation);

@@ -2,7 +2,12 @@ package com.economycore.core;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.Locale;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -11,61 +16,130 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.util.io.BukkitObjectInputStream;
 import org.bukkit.util.io.BukkitObjectOutputStream;
 
-/** Inventory helpers (main thread) and portable item serialisation. */
+/**
+ * Inventory helpers and application-owned, versioned item serialization.
+ * New payloads use Paper's data-version-aware NBT codec when it exists. Spigot
+ * installations without that API use the legacy Bukkit object stream inside the
+ * same checksummed envelope. Unprefixed payloads remain readable for old databases.
+ */
 public final class Inv {
     private static final int MAX_ITEM_BYTES = 1_048_576;
+    private static final String CODEC_PREFIX = "SEI:";
     private Inv() {}
+
+    private record Encoded(String backend, byte[] bytes) {}
 
     /** Serialises a template (amount normalised to 1). */
     public static String encode(ItemStack it) {
-        try {
-            ItemStack c = it.clone();
-            c.setAmount(1);
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            try (BukkitObjectOutputStream out = new BukkitObjectOutputStream(bos)) {
-                out.writeObject(c);
-            }
-            if (bos.size() > MAX_ITEM_BYTES) throw new IllegalArgumentException("Serialized item exceeds 1 MiB");
-            return Base64.getEncoder().encodeToString(bos.toByteArray());
-        } catch (Exception e) {
-            throw new IllegalStateException("Cannot serialise item", e);
-        }
+        if (it == null || it.getType().isAir()) throw new IllegalArgumentException("Cannot serialise an empty item");
+        ItemStack copy = it.clone();
+        copy.setAmount(1);
+        return encodePayload(copy);
     }
 
     /** Serialises an item keeping its amount (vault pages). */
     public static String encodeFull(ItemStack it) {
+        if (it == null || it.getType().isAir()) throw new IllegalArgumentException("Cannot serialise an empty item");
+        return encodePayload(it.clone());
+    }
+
+    private static String encodePayload(ItemStack item) {
         try {
+            Encoded encoded = encodeBytes(item);
+            byte[] bytes = encoded.bytes();
+            if (bytes.length <= 0 || bytes.length > MAX_ITEM_BYTES) {
+                throw new IllegalArgumentException("Serialized item exceeds 1 MiB");
+            }
+            String checksum = sha256(bytes);
+            return CODEC_PREFIX + "1:" + encoded.backend() + ":" + checksum + ":"
+                    + Base64.getEncoder().encodeToString(bytes);
+        } catch (Exception | LinkageError error) {
+            if (error instanceof IllegalArgumentException invalid) throw invalid;
+            throw new IllegalStateException("Cannot serialise item", error);
+        }
+    }
+
+    private static Encoded encodeBytes(ItemStack item) throws Exception {
+        try {
+            Method serialize = ItemStack.class.getMethod("serializeAsBytes");
+            Object result = serialize.invoke(item);
+            if (!(result instanceof byte[] bytes)) throw new IllegalStateException("ItemStack byte serializer returned an invalid value");
+            return new Encoded("P", bytes);
+        } catch (NoSuchMethodException unavailableOnSpigot) {
             ByteArrayOutputStream bos = new ByteArrayOutputStream();
             try (BukkitObjectOutputStream out = new BukkitObjectOutputStream(bos)) {
-                out.writeObject(it.clone());
+                out.writeObject(item);
             }
-            if (bos.size() > MAX_ITEM_BYTES) throw new IllegalArgumentException("Serialized item exceeds 1 MiB");
-            return Base64.getEncoder().encodeToString(bos.toByteArray());
-        } catch (Exception e) {
-            throw new IllegalStateException("Cannot serialise item", e);
+            return new Encoded("B", bos.toByteArray());
         }
     }
 
     public static ItemStack decode(String data) {
         if (data == null || data.isEmpty()) return null;
-        if (data.length() > (MAX_ITEM_BYTES * 4L / 3L) + 8L) return null;
+        if (data.length() > (MAX_ITEM_BYTES * 4L / 3L) + 128L) return null;
         try {
-            byte[] bytes = Base64.getDecoder().decode(data);
-            if (bytes.length > MAX_ITEM_BYTES) return null;
-            try (BukkitObjectInputStream in = new BukkitObjectInputStream(new ByteArrayInputStream(bytes))) {
-                Object decoded = in.readObject();
-                return decoded instanceof ItemStack item ? item : null;
-            }
-        } catch (Exception e) {
+            if (data.startsWith(CODEC_PREFIX)) return decodeEnvelope(data);
+            // Legacy unversioned BukkitObjectOutputStream payload.
+            byte[] legacy = Base64.getDecoder().decode(data);
+            if (legacy.length <= 0 || legacy.length > MAX_ITEM_BYTES) return null;
+            return decodeLegacy(legacy);
+        } catch (Exception | LinkageError ignored) {
             return null;
         }
     }
 
+    private static ItemStack decodeEnvelope(String data) throws Exception {
+        String[] parts = data.split(":", 5);
+        if (parts.length != 5 || !"SEI".equals(parts[0]) || !"1".equals(parts[1])) return null;
+        String backend = parts[2];
+        String expected = parts[3];
+        if (!expected.matches("[0-9a-f]{64}")) return null;
+        byte[] bytes = Base64.getDecoder().decode(parts[4]);
+        if (bytes.length <= 0 || bytes.length > MAX_ITEM_BYTES || !expected.equals(sha256(bytes))) return null;
+
+        if ("B".equals(backend)) return decodeLegacy(bytes);
+        if (!"P".equals(backend)) return null;
+        try {
+            Method deserialize = ItemStack.class.getMethod("deserializeBytes", byte[].class);
+            Object decoded = deserialize.invoke(null, (Object) bytes);
+            return decoded instanceof ItemStack item && !item.getType().isAir() ? item : null;
+        } catch (NoSuchMethodException unavailableOnSpigot) {
+            // A Paper NBT payload cannot be decoded safely on an API without the
+            // corresponding data converter. Keep it quarantinable instead of guessing.
+            return null;
+        }
+    }
+
+    private static ItemStack decodeLegacy(byte[] bytes) {
+        try (BukkitObjectInputStream in = new BukkitObjectInputStream(new ByteArrayInputStream(bytes))) {
+            Object decoded = in.readObject();
+            return decoded instanceof ItemStack item && !item.getType().isAir() ? item : null;
+        } catch (Exception error) {
+            return null;
+        }
+    }
+
+    private static String sha256(byte[] value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
+    }
+
+    /**
+     * Old rows that stored only a material remain supported. A non-empty but invalid
+     * payload is not replaced with a Barrier item: it is a data-integrity error.
+     */
     public static ItemStack decodeOr(String data, String material) {
-        ItemStack it = decode(data);
-        if (it != null) return it;
-        Material m = material == null ? null : Material.matchMaterial(material);
-        return new ItemStack(m == null ? Material.BARRIER : m);
+        if (data != null && !data.isBlank()) {
+            ItemStack item = decode(data);
+            if (item == null) throw new EcoException("item-data-corrupt");
+            return item;
+        }
+        Material type = material == null ? null : Material.matchMaterial(material);
+        if (type == null || !type.isItem()) throw new EcoException("item-data-corrupt");
+        return new ItemStack(type);
     }
 
     public static String pretty(Material m) {
@@ -130,7 +204,6 @@ public final class Inv {
             int requested = Math.min(max, left);
             ItemStack stack = tmpl.clone();
             stack.setAmount(requested);
-            // Some implementations mutate the input stack; the leftovers map is the authoritative result.
             java.util.Map<Integer, ItemStack> rest = p.getInventory().addItem(stack);
             int remaining = 0;
             for (ItemStack leftover : rest.values()) remaining += leftover.getAmount();

@@ -59,8 +59,13 @@ public final class Ledger {
     }
 
     public static void record(Tx tx, String type, Acct from, Acct to, String cur, BigDecimal amt, BigDecimal fee, BigDecimal tax, String note) throws SQLException {
-        Sql.exec(tx, "INSERT INTO transactions(ts,type,from_type,from_id,to_type,to_id,currency,amount,fee,tax,note) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                System.currentTimeMillis(), type, from.type(), from.id(), to.type(), to.id(), cur, amt, fee, tax, note);
+        record(tx, type, from, to, cur, amt, fee, tax, note, null);
+    }
+
+    private static void record(Tx tx, String type, Acct from, Acct to, String cur, BigDecimal amt,
+                               BigDecimal fee, BigDecimal tax, String note, String operationId) throws SQLException {
+        Sql.exec(tx, "INSERT INTO transactions(ts,type,from_type,from_id,to_type,to_id,currency,amount,fee,tax,note,operation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                System.currentTimeMillis(), type, from.type(), from.id(), to.type(), to.id(), cur, amt, fee, tax, note, operationId);
         BigDecimal th = Money.dec(EconomyCore.get().getConfig().getString("analytics.alerts.large-transfer", "1000000"), null);
         if (th != null && amt.compareTo(th) >= 0 && !from.isSystem() && !to.isSystem()) {
             Alerts.raise(tx, "WARN", "large-transfer", type + ": " + Money.plain(cur, amt) + " " + from.type() + ":" + shortId(from) + " -> " + to.type() + ":" + shortId(to));
@@ -70,13 +75,39 @@ public final class Ledger {
     private static String shortId(Acct a) { return a.id().length() > 8 ? a.id().substring(0, 8) : a.id(); }
 
     public static void transfer(Tx tx, Acct from, Acct to, String cur, BigDecimal amt, String type, String note) throws SQLException {
+        transferInternal(tx, from, to, cur, amt, type, note, null);
+    }
+
+    /**
+     * Executes a transfer at most once for a stable caller-supplied key. The receipt,
+     * balance changes, and ledger row commit or roll back together. Returns false when
+     * the same request was already committed.
+     */
+    public static boolean transferOnce(Tx tx, Acct from, Acct to, String cur, BigDecimal amt,
+                                       String type, String note, String operationId) throws SQLException {
+        BigDecimal scaled = validateTransfer(from, to, cur, amt);
+        String fingerprint = OperationStore.fingerprint("TRANSFER", from.type(), from.id(), to.type(), to.id(),
+                cur, scaled.toPlainString(), type, note);
+        if (!OperationStore.begin(tx, operationId, "LEDGER_TRANSFER", fingerprint)) return false;
+        transferInternal(tx, from, to, cur, scaled, type, note, operationId);
+        OperationStore.complete(tx, operationId, "LEDGER_TRANSFER");
+        return true;
+    }
+
+    private static BigDecimal validateTransfer(Acct from, Acct to, String cur, BigDecimal amount) {
         if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
-        if (from == null || to == null || from.equals(to) || amt == null) throw new EcoException("invalid-amount");
-        amt = Money.scale(cur, amt);
-        if (amt.signum() <= 0) throw new EcoException("invalid-amount");
-        add(tx, from, cur, amt.negate());
-        add(tx, to, cur, amt);
-        record(tx, type, from, to, cur, amt, BigDecimal.ZERO, BigDecimal.ZERO, note);
+        if (from == null || to == null || from.equals(to) || amount == null) throw new EcoException("invalid-amount");
+        BigDecimal scaled = Money.scale(cur, amount);
+        if (scaled.signum() <= 0) throw new EcoException("invalid-amount");
+        return scaled;
+    }
+
+    private static void transferInternal(Tx tx, Acct from, Acct to, String cur, BigDecimal amount,
+                                         String type, String note, String operationId) throws SQLException {
+        BigDecimal scaled = validateTransfer(from, to, cur, amount);
+        add(tx, from, cur, scaled.negate());
+        add(tx, to, cur, scaled);
+        record(tx, type, from, to, cur, scaled, BigDecimal.ZERO, BigDecimal.ZERO, note, operationId);
     }
 
     /**
@@ -85,6 +116,31 @@ public final class Ledger {
      */
     public static Settlement settle(Tx tx, Acct payer, Acct payee, String cur, BigDecimal gross, BigDecimal commissionPct,
                                     String taxKind, UUID taxSubject, String type, String note) throws SQLException {
+        return settleInternal(tx, payer, payee, cur, gross, commissionPct, taxKind, taxSubject, type, note, null);
+    }
+
+    /** Idempotent settlement counterpart of transferOnce. */
+    public static boolean settleOnce(Tx tx, Acct payer, Acct payee, String cur, BigDecimal gross,
+                                     BigDecimal commissionPct, String taxKind, UUID taxSubject,
+                                     String type, String note, String operationId) throws SQLException {
+        if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
+        if (payer == null || payee == null || payer.equals(payee) || gross == null) throw new EcoException("invalid-amount");
+        BigDecimal scaled = Money.scale(cur, gross);
+        if (scaled.signum() <= 0) throw new EcoException("invalid-amount");
+        BigDecimal rate = commissionPct == null ? BigDecimal.ZERO : commissionPct;
+        if (rate.signum() < 0 || rate.compareTo(BigDecimal.valueOf(100)) > 0) throw new EcoException("invalid-number");
+        String fingerprint = OperationStore.fingerprint("SETTLEMENT", payer.type(), payer.id(), payee.type(), payee.id(),
+                cur, scaled.toPlainString(), rate.toPlainString(), taxKind, taxSubject == null ? "" : taxSubject.toString(),
+                type, note);
+        if (!OperationStore.begin(tx, operationId, "LEDGER_SETTLEMENT", fingerprint)) return false;
+        settleInternal(tx, payer, payee, cur, scaled, rate, taxKind, taxSubject, type, note, operationId);
+        OperationStore.complete(tx, operationId, "LEDGER_SETTLEMENT");
+        return true;
+    }
+
+    private static Settlement settleInternal(Tx tx, Acct payer, Acct payee, String cur, BigDecimal gross,
+                                              BigDecimal commissionPct, String taxKind, UUID taxSubject,
+                                              String type, String note, String operationId) throws SQLException {
         if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
         if (payer == null || payee == null || payer.equals(payee) || gross == null) throw new EcoException("invalid-amount");
         gross = Money.scale(cur, gross);
@@ -102,7 +158,7 @@ public final class Ledger {
         if (net.signum() > 0) add(tx, payee, cur, net);
         BigDecimal totalFees = commission.add(tax);
         if (totalFees.signum() > 0) add(tx, Acct.TREASURY, cur, totalFees);
-        record(tx, type, payer, payee, cur, gross, commission, tax, note);
+        record(tx, type, payer, payee, cur, gross, commission, tax, note, operationId);
         return new Settlement(gross, commission, tax, net);
     }
 }

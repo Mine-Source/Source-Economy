@@ -112,8 +112,34 @@ final class MailboxStore {
 
     static List<Mailbox.Row> claimable(Tx tx, UUID owner, int limit) throws SQLException {
         return Sql.list(tx, "SELECT id,item_data,amount,source,ts FROM pending_items "
-                        + "WHERE owner=? AND claim_token IS NULL AND amount>0 ORDER BY id LIMIT ?",
+                        + "WHERE owner=? AND claim_token IS NULL AND amount>0 AND quarantined=0 ORDER BY id LIMIT ?",
                 rs -> new Mailbox.Row(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getString(4), rs.getLong(5)), owner, limit);
+    }
+
+    /**
+     * Permanently removes an undecodable payload from automatic delivery without
+     * deleting or replacing the original row. The quarantine record references the
+     * retained pending item, so a manual repair can preserve the original evidence.
+     */
+    static boolean quarantine(Tx tx, Mailbox.Row row, UUID owner, String reason) throws SQLException {
+        if (tx == null || row == null || owner == null || row.id() <= 0 || row.itemData() == null
+                || reason == null || reason.isBlank() || reason.length() > 256) return false;
+
+        int changed = Sql.exec(tx,
+                "UPDATE pending_items SET quarantined=1,quarantine_reason=? "
+                        + "WHERE id=? AND owner=? AND item_data=? AND amount=? AND claim_token IS NULL AND quarantined=0",
+                reason, row.id(), owner, row.itemData(), row.amount());
+        if (changed == 0) {
+            Integer prior = Sql.one(tx, "SELECT quarantined FROM pending_items WHERE id=? AND owner=?",
+                    rs -> rs.getInt(1), row.id(), owner);
+            return prior != null && prior == 1;
+        }
+
+        Sql.exec(tx, "INSERT INTO mailbox_quarantine(pending_item_id,owner,payload_hash,source,reason,detected_at,status) "
+                        + "VALUES(?,?,?,?,?,?,'OPEN') ON CONFLICT(pending_item_id) DO NOTHING",
+                row.id(), owner, sha256(row.itemData()), row.source() == null ? "" : row.source(),
+                reason, System.currentTimeMillis());
+        return true;
     }
 
     /** Returns -1 when the persisted marker cannot be reconciled safely. */
