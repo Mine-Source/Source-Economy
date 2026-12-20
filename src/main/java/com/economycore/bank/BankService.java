@@ -67,8 +67,8 @@ public final class BankService {
             return CompletableFuture.failedFuture(new EcoException("invalid-number"));
         }
         return pl.db().tx(tx -> {
-            String fingerprint = OperationStore.fingerprint("BANK_CREATE", owner.toString(), ownerName,
-                    name, type, currency, fee.stripTrailingZeros().toPlainString());
+            String fingerprint = OperationStore.fingerprint("BANK_CREATE", owner.toString(),
+                    name, type, currency);
             if (!OperationStore.begin(tx, operationId, "BANK_CREATE", fingerprint)) {
                 String previous = OperationStore.result(tx, operationId);
                 if (previous == null || previous.isBlank()) throw new EcoException("operation-incomplete");

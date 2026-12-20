@@ -104,8 +104,7 @@ public final class PShopService {
         BigDecimal cost = Money.dec(pl.getConfig().getString("playershops.creation-cost", "0"), BigDecimal.ZERO);
         return pl.db().tx(tx -> {
             String cur = pl.currencies().defId();
-            String fingerprint = OperationStore.fingerprint("PSHOP_CREATE", id.toString(),
-                    name.trim(), cur, cost.stripTrailingZeros().toPlainString());
+            String fingerprint = OperationStore.fingerprint("PSHOP_CREATE", id.toString(), name.trim());
             if (!OperationStore.begin(tx, operationId, "PSHOP_CREATE", fingerprint)) {
                 String previous = OperationStore.result(tx, operationId);
                 if (previous == null) throw new EcoException("operation-incomplete");
