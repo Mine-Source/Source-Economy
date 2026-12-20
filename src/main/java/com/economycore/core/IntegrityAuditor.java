@@ -2,7 +2,6 @@ package com.economycore.core;
 
 import java.math.BigDecimal;
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -170,6 +169,69 @@ public final class IntegrityAuditor {
                 "SELECT COUNT(*) FROM trader_uses u LEFT JOIN trader_offers o ON o.id=u.offer_id WHERE o.id IS NULL",
                 "SELECT CAST(u.offer_id AS TEXT) FROM trader_uses u LEFT JOIN trader_offers o ON o.id=u.offer_id "
                         + "WHERE o.id IS NULL ORDER BY u.offer_id LIMIT 8", now);
+        auditRelation(tx, "bank_members_account", "Bank members without an account",
+                "SELECT COUNT(*) FROM bank_members m LEFT JOIN bank_accounts a ON a.id=m.account WHERE a.id IS NULL",
+                "SELECT m.account || '/' || m.uuid FROM bank_members m LEFT JOIN bank_accounts a ON a.id=m.account "
+                        + "WHERE a.id IS NULL ORDER BY m.account,m.uuid LIMIT 8", now);
+        auditRelation(tx, "trader_bindings_trader", "NPC bindings without a trader",
+                "SELECT COUNT(*) FROM trader_bindings b LEFT JOIN traders t ON t.id=b.trader WHERE t.id IS NULL",
+                "SELECT b.npc_key FROM trader_bindings b LEFT JOIN traders t ON t.id=b.trader "
+                        + "WHERE t.id IS NULL ORDER BY b.npc_key LIMIT 8", now);
+        auditRelation(tx, "trader_offers_trader", "Trader offers without a trader",
+                "SELECT COUNT(*) FROM trader_offers o LEFT JOIN traders t ON t.id=o.trader WHERE t.id IS NULL",
+                "SELECT CAST(o.id AS TEXT) FROM trader_offers o LEFT JOIN traders t ON t.id=o.trader "
+                        + "WHERE t.id IS NULL ORDER BY o.id LIMIT 8", now);
+        auditRelation(tx, "company_members_company", "Company members without a company",
+                "SELECT COUNT(*) FROM company_members m LEFT JOIN companies c ON c.id=m.company WHERE c.id IS NULL",
+                "SELECT m.company || '/' || m.uuid FROM company_members m LEFT JOIN companies c ON c.id=m.company "
+                        + "WHERE c.id IS NULL ORDER BY m.company,m.uuid LIMIT 8", now);
+        auditRelation(tx, "company_products_company", "Company products without a company",
+                "SELECT COUNT(*) FROM company_products p LEFT JOIN companies c ON c.id=p.company WHERE c.id IS NULL",
+                "SELECT CAST(p.id AS TEXT) FROM company_products p LEFT JOIN companies c ON c.id=p.company "
+                        + "WHERE c.id IS NULL ORDER BY p.id LIMIT 8", now);
+        auditRelation(tx, "company_ledger_company", "Company ledger rows without a company",
+                "SELECT COUNT(*) FROM company_ledger l LEFT JOIN companies c ON c.id=l.company WHERE c.id IS NULL",
+                "SELECT CAST(l.id AS TEXT) FROM company_ledger l LEFT JOIN companies c ON c.id=l.company "
+                        + "WHERE c.id IS NULL ORDER BY l.id LIMIT 8", now);
+        auditRelation(tx, "holdings_company", "Share holdings without a company",
+                "SELECT COUNT(*) FROM holdings h LEFT JOIN companies c ON c.id=h.company WHERE c.id IS NULL",
+                "SELECT h.owner || '/' || h.company FROM holdings h LEFT JOIN companies c ON c.id=h.company "
+                        + "WHERE c.id IS NULL ORDER BY h.company,h.owner LIMIT 8", now);
+        auditRelation(tx, "stock_trades_company", "Stock trades without a company",
+                "SELECT COUNT(*) FROM stock_trades t LEFT JOIN companies c ON c.id=t.company WHERE c.id IS NULL",
+                "SELECT CAST(t.id AS TEXT) FROM stock_trades t LEFT JOIN companies c ON c.id=t.company "
+                        + "WHERE c.id IS NULL ORDER BY t.id LIMIT 8", now);
+        auditRelation(tx, "stock_history_company", "Stock history without a company",
+                "SELECT COUNT(*) FROM stock_history h LEFT JOIN companies c ON c.id=h.company WHERE c.id IS NULL",
+                "SELECT h.company FROM stock_history h LEFT JOIN companies c ON c.id=h.company "
+                        + "WHERE c.id IS NULL ORDER BY h.company LIMIT 8", now);
+        auditRelation(tx, "dividends_company", "Dividend records without a company",
+                "SELECT COUNT(*) FROM dividends d LEFT JOIN companies c ON c.id=d.company WHERE c.id IS NULL",
+                "SELECT CAST(d.id AS TEXT) FROM dividends d LEFT JOIN companies c ON c.id=d.company "
+                        + "WHERE c.id IS NULL ORDER BY d.id LIMIT 8", now);
+        auditRelation(tx, "payroll_log_company", "Payroll records without a company",
+                "SELECT COUNT(*) FROM payroll_log p LEFT JOIN companies c ON c.id=p.company WHERE c.id IS NULL",
+                "SELECT CAST(p.id AS TEXT) FROM payroll_log p LEFT JOIN companies c ON c.id=p.company "
+                        + "WHERE c.id IS NULL ORDER BY p.id LIMIT 8", now);
+        auditRelation(tx, "reward_cooldowns_reward", "Reward cooldowns without a reward",
+                "SELECT COUNT(*) FROM reward_cooldowns c LEFT JOIN rewards r ON r.id=c.reward_id WHERE r.id IS NULL",
+                "SELECT CAST(c.reward_id AS TEXT) FROM reward_cooldowns c LEFT JOIN rewards r ON r.id=c.reward_id "
+                        + "WHERE r.id IS NULL ORDER BY c.reward_id LIMIT 8", now);
+        auditRelation(tx, "treasury_votes_project", "Treasury votes without a project",
+                "SELECT COUNT(*) FROM treasury_votes v LEFT JOIN treasury_projects p ON p.id=v.project_id WHERE p.id IS NULL",
+                "SELECT CAST(v.project_id AS TEXT) FROM treasury_votes v LEFT JOIN treasury_projects p ON p.id=v.project_id "
+                        + "WHERE p.id IS NULL ORDER BY v.project_id LIMIT 8", now);
+        auditRelation(tx, "subsidies_budget", "Subsidies with missing budget references",
+                "SELECT COUNT(*) FROM subsidies s LEFT JOIN treasury_budgets b ON b.id=s.budget_id "
+                        + "WHERE s.budget_id>0 AND b.id IS NULL",
+                "SELECT CAST(s.id AS TEXT) FROM subsidies s LEFT JOIN treasury_budgets b ON b.id=s.budget_id "
+                        + "WHERE s.budget_id>0 AND b.id IS NULL ORDER BY s.id LIMIT 8", now);
+        auditRelation(tx, "mailbox_quarantine_open", "Mailbox payloads awaiting manual recovery",
+                "SELECT COUNT(*) FROM mailbox_quarantine WHERE status='OPEN'",
+                "SELECT CAST(id AS TEXT) FROM mailbox_quarantine WHERE status='OPEN' ORDER BY detected_at LIMIT 8", now);
+        auditRelation(tx, "economic_operations_pending", "Economic operation receipts left pending",
+                "SELECT COUNT(*) FROM economic_operations WHERE state='PENDING'",
+                "SELECT operation_id FROM economic_operations WHERE state='PENDING' ORDER BY created LIMIT 8", now);
     }
 
     private static void auditRelation(Tx tx, String key, String relationship, String countQuery,

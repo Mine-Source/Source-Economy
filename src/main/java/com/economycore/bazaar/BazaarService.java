@@ -107,8 +107,17 @@ public final class BazaarService {
 
     public CompletableFuture<Void> addProduct(String actor, Material m, String currency) {
         String id = m.name();
+        if (m == null || !m.isItem() || currency == null || !pl.currencies().exists(currency)) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         return pl.db().tx(tx -> {
-            if (Sql.count(tx, "SELECT COUNT(*) FROM bazaar_products WHERE id=?", id) > 0) {
+            String existingCurrency = Sql.one(tx, "SELECT currency FROM bazaar_products WHERE id=?", rs -> rs.getString(1), id);
+            if (existingCurrency != null) {
+                boolean hasOpenOrders = Sql.count(tx,
+                        "SELECT COUNT(*) FROM bazaar_orders WHERE product=? AND state='OPEN'", id) > 0;
+                if (hasOpenOrders && !currency.equals(existingCurrency)) {
+                    throw new EcoException("bazaar-open-orders");
+                }
                 Sql.exec(tx, "UPDATE bazaar_products SET active=1, currency=? WHERE id=?", currency, id);
             } else {
                 Sql.exec(tx, "INSERT INTO bazaar_products(id,name,material,category,currency,active) VALUES(?,?,?,?,?,1)", id, Inv.pretty(m), id, "misc", currency);
