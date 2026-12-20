@@ -128,6 +128,18 @@ public final class Ledger {
         return settleInternal(tx, payer, payee, cur, gross, commissionPct, taxKind, taxSubject, type, note, null);
     }
 
+    public static Settlement settleLinked(Tx tx, Acct payer, Acct payee, String cur, BigDecimal gross,
+                                           BigDecimal commissionPct, String taxKind, UUID taxSubject,
+                                           String type, String note, String operationId) throws SQLException {
+        if (operationId == null || operationId.isBlank()
+                || Sql.count(tx, "SELECT COUNT(*) FROM economic_operations WHERE operation_id=? AND state='PENDING'", operationId) != 1) {
+            throw new SQLException("Settlement is not linked to an active economic operation.");
+        }
+        return settleInternal(tx, payer, payee, cur, gross, commissionPct, taxKind, taxSubject, type, note, operationId);
+    }
+
+
+
     /** Idempotent settlement counterpart of transferOnce. */
     public record OnceSettlement(Settlement settlement, boolean applied) {}
 

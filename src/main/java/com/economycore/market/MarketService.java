@@ -195,7 +195,8 @@ public final class MarketService {
         });
     }
 
-    private SellResult sellTx(Tx tx, UUID id, UUID taxSub, boolean bypass, Product given, int qty) throws SQLException {
+    private SellResult sellTx(Tx tx, UUID id, UUID taxSub, boolean bypass, Product given, int qty,
+                              String operationId) throws SQLException {
         Product pr = Sql.one(tx, "SELECT * FROM market_products WHERE id=?", MarketModels::product, given.id());
         if (pr == null) throw new EcoException("product-gone");
         Market m = loadMarket(tx, pr.market(), bypass);
@@ -204,7 +205,9 @@ public final class MarketService {
         pr = applyRestock(tx, pr);
         if (pr.maxStock() > 0 && pr.stock() >= 0 && (long) pr.stock() + qty > pr.maxStock()) throw new EcoException("market-full");
         BigDecimal gross = Money.scale(m.currency(), pr.sell().multiply(BigDecimal.valueOf(qty)));
-        Ledger.Settlement st = Ledger.settle(tx, Acct.SYSTEM, Acct.player(id), m.currency(), gross, m.commissionPct(), "INCOME", taxSub, "MARKET_SELL", m.id() + ":" + pr.material() + "x" + qty);
+        Ledger.Settlement st = Ledger.settleLinked(tx, Acct.SYSTEM, Acct.player(id), m.currency(), gross,
+                m.commissionPct(), "INCOME", taxSub, "MARKET_SELL",
+                m.id() + ":" + pr.material() + "x" + qty, operationId);
         if (pr.stock() >= 0) Sql.exec(tx, "UPDATE market_products SET stock=stock+? WHERE id=?", qty, pr.id());
         return new SellResult(gross, st.net(), st.commission().add(st.tax()), qty, m.currency());
     }
@@ -237,7 +240,7 @@ public final class MarketService {
                     throw new EcoException("operation-incomplete");
                 }
             }
-            SellResult result = sellTx(tx, id, taxSub, bypass, prod, qty);
+            SellResult result = sellTx(tx, id, taxSub, bypass, prod, qty, operationId);
             Mailbox.commitItemOperation(tx, operation);
             OperationStore.complete(tx, operationId, result.gross().toPlainString() + "|"
                     + result.net().toPlainString() + "|" + result.fee().toPlainString() + "|"
@@ -313,7 +316,7 @@ public final class MarketService {
 
                 SellResult result = null;
                 try {
-                    result = sellTx(tx, id, taxSub, bypass, product, operation.amount());
+                    result = sellTx(tx, id, taxSub, bypass, product, operation.amount(), operationId);
                     tx.release(mark);
                 } catch (EcoException rejected) {
                     tx.rollbackTo(mark);

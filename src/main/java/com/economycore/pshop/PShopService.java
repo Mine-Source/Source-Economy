@@ -238,7 +238,6 @@ public final class PShopService {
                     s.name() + ": " + i.itemName() + " x" + qty, operationId + ":payment");
             Sql.exec(tx, "UPDATE pshop_items SET stock=stock-?, sold=sold+? WHERE id=?", qty, qty, itemId);
             Mailbox.add(tx, id, Inv.decodeOr(i.itemData(), i.material()), qty, "pshop:" + s.name(), operationId + ":item");
-            BigDecimal net = Money.scale(s.currency(), total.subtract(Money.scale(s.currency(), Money.pct(total, comm))));
             tx.afterCommit(() -> {
                 Player op = Bukkit.getPlayer(owner);
                 if (op != null) Msg.send(op, "pshop-sale", qty, i.itemName(), Money.fmt(s.currency(), settlement.net()), name);
