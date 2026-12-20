@@ -13,6 +13,7 @@ import com.economycore.core.Money;
 import com.economycore.core.Notify;
 import com.economycore.core.Msg;
 import com.economycore.core.OrderBook;
+import com.economycore.core.OperationStore;
 import com.economycore.core.OrderBook.Level;
 import com.economycore.core.OrderBook.Order;
 import com.economycore.core.OrderBook.PlaceResult;
@@ -126,12 +127,38 @@ public final class StockService {
     }
 
     public CompletableFuture<PlaceResult> place(Player p, String company, String side, BigDecimal price, int qty) {
+        return place(p, company, side, price, qty, UUID.randomUUID().toString());
+    }
+
+    /** Stable operationId overload for callers that may retry an order submission. */
+    public CompletableFuture<PlaceResult> place(Player p, String company, String side, BigDecimal price,
+                                                int qty, String operationId) {
         UUID u = p.getUniqueId();
         String name = p.getName();
+        if (operationId == null || operationId.isBlank() || operationId.length() > 128) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         return pl.db().tx(tx -> {
             Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
             if (c == null || !c.active() || !c.listed()) throw new EcoException("stock-not-listed");
-            return book.place(tx, u, name, company, side, price, qty, price == null);
+            String fingerprint = OperationStore.fingerprint("STOCK_ORDER", u.toString(), company, side,
+                    price == null ? null : price.toPlainString(), Integer.toString(qty));
+            if (!OperationStore.begin(tx, operationId, "STOCK_ORDER", fingerprint)) {
+                String stored = OperationStore.result(tx, operationId);
+                if (stored == null) throw new EcoException("operation-incomplete");
+                String[] parts = stored.split("\\|", 4);
+                if (parts.length != 4) throw new EcoException("operation-incomplete");
+                try {
+                    return new PlaceResult(Long.parseLong(parts[0]), Integer.parseInt(parts[1]),
+                            Integer.parseInt(parts[2]), new BigDecimal(parts[3]));
+                } catch (NumberFormatException invalid) {
+                    throw new EcoException("operation-incomplete");
+                }
+            }
+            PlaceResult result = book.place(tx, u, name, company, side, price, qty, price == null);
+            String stored = result.orderId() + "|" + result.filled() + "|" + result.remaining() + "|" + result.money().toPlainString();
+            OperationStore.complete(tx, operationId, stored);
+            return result;
         });
     }
 

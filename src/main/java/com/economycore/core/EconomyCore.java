@@ -174,6 +174,7 @@ public final class EconomyCore extends JavaPlugin {
         com.economycore.api.VaultBridge.tryRegister(this);
         com.economycore.api.Placeholders.tryRegister(this);
         joinListener.prepareAll();
+        IntegrityAuditor.start(this);
 
         if (getConfig().getBoolean("database.backup.enabled", true)) {
             long hours = Math.max(1, getConfig().getLong("database.backup.interval-hours", 6));
