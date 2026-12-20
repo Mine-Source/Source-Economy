@@ -4,6 +4,7 @@ import com.economycore.core.Cmds;
 import com.economycore.core.Currency;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Ledger;
+import com.economycore.core.Mailbox;
 import com.economycore.core.Module;
 import com.economycore.core.Money;
 import com.economycore.core.Msg;
@@ -32,6 +33,7 @@ public final class AdminHub {
             if (a.length == 1) {
                 List<String> o = new ArrayList<>();
                 if (s.hasPermission("economycore.admin")) o.addAll(Arrays.asList("give", "take", "set", "currency", "menus", "reload", "backup", "restore"));
+                if (s.hasPermission("economycore.mailbox.admin")) o.add("quarantine");
                 if (s instanceof Player) o.addAll(List.of("menu", "open"));
                 return Cmds.filter(o, a[0]);
             }
@@ -47,6 +49,10 @@ public final class AdminHub {
             }
             if (a.length == 2 && a[0].equalsIgnoreCase("menu") && s instanceof Player) {
                 return Cmds.filter(new ArrayList<>(com.economycore.gui.MenuCfg.customIds()), a[1]);
+            }
+            if (a[0].equalsIgnoreCase("quarantine") && s.hasPermission("economycore.mailbox.admin")) {
+                if (a.length == 2) return Cmds.filter(Arrays.asList("list", "inspect", "release"), a[1]);
+                return List.of();
             }
             if (!s.hasPermission("economycore.admin")) return List.of();
             boolean bal = a[0].equals("give") || a[0].equals("take") || a[0].equals("set");
@@ -85,6 +91,11 @@ public final class AdminHub {
             m.open(p, () -> open(p));
             return;
         }
+        if (sub.equals("quarantine")) {
+            if (!s.hasPermission("economycore.mailbox.admin")) { Msg.send(s, "no-permission"); return; }
+            quarantineCmd(s, a);
+            return;
+        }
         if (!s.hasPermission("economycore.admin")) { Msg.send(s, "no-permission"); return; }
         switch (sub) {
             case "reload" -> { pl.reloadAll(); Msg.send(s, "reloaded"); }
@@ -99,6 +110,43 @@ public final class AdminHub {
         }
     }
 
+
+    private void quarantineCmd(CommandSender sender, String[] args) {
+        if (args.length == 2 && args[1].equalsIgnoreCase("list")) {
+            Mailbox.quarantineList(25).whenComplete((rows, error) -> Tasks.sync(() -> {
+                if (error != null) { Msg.error(sender, error); return; }
+                if (rows == null || rows.isEmpty()) { Msg.send(sender, "mailbox-quarantine-empty"); return; }
+                Msg.send(sender, "mailbox-quarantine-header", rows.size());
+                for (Mailbox.QuarantineInfo row : rows) {
+                    Msg.send(sender, "mailbox-quarantine-line", row.id(), row.owner(), row.amount(), row.source(), row.reason());
+                }
+                if (rows.size() == 25) Msg.send(sender, "mailbox-quarantine-more");
+            }));
+            return;
+        }
+        if ((args.length == 3) && (args[1].equalsIgnoreCase("inspect") || args[1].equalsIgnoreCase("release"))) {
+            final long id;
+            try { id = Long.parseLong(args[2]); }
+            catch (NumberFormatException invalid) { Msg.send(sender, "invalid-amount"); return; }
+            if (id <= 0) { Msg.send(sender, "invalid-amount"); return; }
+            if (args[1].equalsIgnoreCase("inspect")) {
+                Mailbox.quarantineInfo(id).whenComplete((row, error) -> Tasks.sync(() -> {
+                    if (error != null) { Msg.error(sender, error); return; }
+                    if (row == null) { Msg.send(sender, "mailbox-quarantine-missing", id); return; }
+                    Msg.send(sender, "mailbox-quarantine-inspect", row.id(), row.status(), row.owner(), row.amount(),
+                            row.source(), row.reason(), java.time.Instant.ofEpochMilli(row.detectedAt()).toString(), row.payloadHash());
+                }));
+            } else {
+                Mailbox.releaseQuarantine(id, sender.getName()).whenComplete((released, error) -> Tasks.sync(() -> {
+                    if (error != null) { Msg.error(sender, error); return; }
+                    if (!Boolean.TRUE.equals(released)) Msg.send(sender, "mailbox-quarantine-missing", id);
+                    else Msg.send(sender, "mailbox-quarantine-released", id);
+                }));
+            }
+            return;
+        }
+        Msg.send(sender, "usage-eco-quarantine");
+    }
 
     /**
      * Restores a verified snapshot by restarting this plugin against the selected database.
