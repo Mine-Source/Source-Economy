@@ -173,8 +173,7 @@ final class Migrations {
             "CREATE TRIGGER IF NOT EXISTS trg_markets_restrict_delete BEFORE DELETE ON markets WHEN EXISTS(SELECT 1 FROM market_products WHERE market=OLD.id) OR EXISTS(SELECT 1 FROM market_categories WHERE market=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_markets_restrict'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_market_products_restrict_delete BEFORE DELETE ON market_products WHEN EXISTS(SELECT 1 FROM market_limits WHERE product_id=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_market_products_restrict'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_pshops_restrict_delete BEFORE DELETE ON pshops WHEN EXISTS(SELECT 1 FROM pshop_items WHERE shop_id=OLD.id) OR EXISTS(SELECT 1 FROM pshop_managers WHERE shop_id=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_pshops_restrict'); END",
-            "CREATE TRIGGER IF NOT EXISTS trg_trader_offers_restrict_delete BEFORE DELETE ON trader_offers WHEN EXISTS(SELECT 1 FROM trader_uses WHERE offer_id=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_trader_offers_restrict'); END"
-        ,
+            "CREATE TRIGGER IF NOT EXISTS trg_trader_offers_restrict_delete BEFORE DELETE ON trader_offers WHEN EXISTS(SELECT 1 FROM trader_uses WHERE offer_id=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_trader_offers_restrict'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_bank_members_parent_insert BEFORE INSERT ON bank_members WHEN NOT EXISTS(SELECT 1 FROM bank_accounts WHERE id=NEW.account) BEGIN SELECT RAISE(ABORT,'fk_bank_members_account'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_bank_members_parent_update BEFORE UPDATE OF account ON bank_members WHEN NOT EXISTS(SELECT 1 FROM bank_accounts WHERE id=NEW.account) BEGIN SELECT RAISE(ABORT,'fk_bank_members_account'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_bank_accounts_restrict_delete BEFORE DELETE ON bank_accounts WHEN EXISTS(SELECT 1 FROM bank_members WHERE account=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_bank_accounts_restrict'); END",
@@ -224,7 +223,6 @@ final class Migrations {
         {
             "ALTER TABLE auction_bids ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_auction_bid_operation ON auction_bids(operation_id) WHERE operation_id IS NOT NULL"
-        }
         },
         {
             "ALTER TABLE dividends ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
