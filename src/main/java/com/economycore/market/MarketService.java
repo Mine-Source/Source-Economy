@@ -9,6 +9,7 @@ import com.economycore.core.ItemOperation;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
 import com.economycore.core.Money;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Sql;
 import com.economycore.core.Taxes;
 import com.economycore.core.Tx;
@@ -128,10 +129,32 @@ public final class MarketService {
 
     // ---------- trading ----------
     public CompletableFuture<BuyResult> buy(Player p, long productId, int qty) {
+        return buy(p, productId, qty, UUID.randomUUID().toString());
+    }
+
+    /** Stable operation key overload for callers that retry a purchase after a lost response. */
+    public CompletableFuture<BuyResult> buy(Player p, long productId, int qty, String operationId) {
         UUID id = p.getUniqueId();
         boolean bypass = p.hasPermission("economycore.market.admin");
         UUID taxSub = Taxes.subject(p);
+        if (operationId == null || operationId.isBlank() || operationId.length() > 96) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("MARKET_BUY", id.toString(), Long.toString(productId),
+                    Integer.toString(qty), taxSub == null ? null : taxSub.toString(), Boolean.toString(bypass));
+            if (!OperationStore.begin(tx, operationId, "MARKET_BUY", fingerprint)) {
+                String stored = OperationStore.result(tx, operationId);
+                if (stored == null) throw new EcoException("operation-incomplete");
+                String[] fields = stored.split("\\|", 5);
+                if (fields.length != 5) throw new EcoException("operation-incomplete");
+                try {
+                    return new BuyResult(new BigDecimal(fields[0]), new BigDecimal(fields[1]),
+                            new BigDecimal(fields[2]), Integer.parseInt(fields[3]), fields[4]);
+                } catch (RuntimeException invalid) {
+                    throw new EcoException("operation-incomplete");
+                }
+            }
             if (qty <= 0 || qty > 100_000) throw new EcoException("invalid-amount");
             Product pr = Sql.one(tx, "SELECT * FROM market_products WHERE id=?", MarketModels::product, productId);
             if (pr == null) throw new EcoException("product-gone");
@@ -161,10 +184,14 @@ public final class MarketService {
             Ledger.add(tx, Acct.player(id), cur, total.add(tax).negate());
             if (total.signum() > 0) Ledger.add(tx, Acct.SYSTEM, cur, total);
             if (tax.signum() > 0) Ledger.add(tx, Acct.TREASURY, cur, tax);
-            Ledger.record(tx, "MARKET_BUY", Acct.player(id), Acct.SYSTEM, cur, total, BigDecimal.ZERO, tax, m.id() + ":" + pr.material() + "x" + qty);
+            Ledger.recordLinked(tx, "MARKET_BUY", Acct.player(id), Acct.SYSTEM, cur, total, BigDecimal.ZERO, tax,
+                    m.id() + ":" + pr.material() + "x" + qty, operationId);
             if (pr.stock() >= 0) Sql.exec(tx, "UPDATE market_products SET stock=stock-? WHERE id=?", qty, pr.id());
-            Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty, "market:" + m.name());
-            return new BuyResult(unit, total, tax, qty, cur);
+            Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty, "market:" + m.name(), operationId + ":item");
+            BuyResult result = new BuyResult(unit, total, tax, qty, cur);
+            OperationStore.complete(tx, operationId, unit.toPlainString() + "|" + total.toPlainString() + "|"
+                    + tax.toPlainString() + "|" + qty + "|" + cur);
+            return result;
         });
     }
 
@@ -195,8 +222,26 @@ public final class MarketService {
         boolean bypass = p.hasPermission("economycore.market.admin");
         UUID taxSub = Taxes.subject(p);
         CompletableFuture<SellResult> f = pl.db().tx(tx -> {
+            String operationId = operation.operationId();
+            String fingerprint = OperationStore.fingerprint("MARKET_SELL", id.toString(), Long.toString(prod.id()),
+                    Integer.toString(qty), operation.itemData(), operation.source());
+            if (!OperationStore.begin(tx, operationId, "MARKET_SELL", fingerprint)) {
+                String stored = OperationStore.result(tx, operationId);
+                if (stored == null) throw new EcoException("operation-incomplete");
+                String[] fields = stored.split("\\|", 5);
+                if (fields.length != 5) throw new EcoException("operation-incomplete");
+                try {
+                    return new SellResult(new BigDecimal(fields[0]), new BigDecimal(fields[1]),
+                            new BigDecimal(fields[2]), Integer.parseInt(fields[3]), fields[4]);
+                } catch (RuntimeException invalid) {
+                    throw new EcoException("operation-incomplete");
+                }
+            }
             SellResult result = sellTx(tx, id, taxSub, bypass, prod, qty);
             Mailbox.commitItemOperation(tx, operation);
+            OperationStore.complete(tx, operationId, result.gross().toPlainString() + "|"
+                    + result.net().toPlainString() + "|" + result.fee().toPlainString() + "|"
+                    + result.qty() + "|" + result.currency());
             return result;
         });
         f.whenComplete((r, t) -> { if (t != null) Mailbox.refundItemOperation(operation); });

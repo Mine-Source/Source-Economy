@@ -155,17 +155,29 @@ public final class PShopService {
     }
 
     public CompletableFuture<Void> withdrawStock(Player p, long itemId, int qty, boolean removeEntry) {
+        return withdrawStock(p, itemId, qty, removeEntry, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> withdrawStock(Player p, long itemId, int qty, boolean removeEntry, String operationId) {
         UUID id = p.getUniqueId();
+        if (operationId == null || operationId.isBlank() || operationId.length() > 96) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         return pl.db().tx(tx -> {
             Item i = Sql.one(tx, "SELECT * FROM pshop_items WHERE id=?", PShopService::item, itemId);
             if (i == null) throw new EcoException("pshop-gone");
             Shop s = load(tx, i.shopId());
             if (!canManage(tx, s, id)) throw new EcoException("no-permission");
+            String fingerprint = OperationStore.fingerprint("PSHOP_WITHDRAW", id.toString(),
+                    Long.toString(itemId), Integer.toString(qty), Boolean.toString(removeEntry));
+            if (!OperationStore.begin(tx, operationId, "PSHOP_WITHDRAW", fingerprint)) return null;
             int q = removeEntry ? i.stock() : qty;
             if (q < 0 || q > i.stock()) throw new EcoException("out-of-stock");
-            if (q > 0) Mailbox.add(tx, id, Inv.decodeOr(i.itemData(), i.material()), q, "pshop-withdraw");
+            if (q > 0) Mailbox.add(tx, id, Inv.decodeOr(i.itemData(), i.material()), q,
+                    "pshop-withdraw", operationId + ":item");
             if (removeEntry) Sql.exec(tx, "DELETE FROM pshop_items WHERE id=?", itemId);
             else Sql.exec(tx, "UPDATE pshop_items SET stock=stock-? WHERE id=?", q, itemId);
+            OperationStore.complete(tx, operationId, "stock-withdrawn");
             return null;
         });
     }
@@ -186,9 +198,31 @@ public final class PShopService {
     public record BuyResult(BigDecimal total, String currency, String itemName) {}
 
     public CompletableFuture<BuyResult> buy(Player p, long itemId, int qty) {
+        return buy(p, itemId, qty, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<BuyResult> buy(Player p, long itemId, int qty, String operationId) {
         UUID id = p.getUniqueId();
         String name = p.getName();
+        if (operationId == null || operationId.isBlank() || operationId.length() > 96) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("PSHOP_BUY", id.toString(),
+                    Long.toString(itemId), Integer.toString(qty));
+            if (!OperationStore.begin(tx, operationId, "PSHOP_BUY", fingerprint)) {
+                String stored = OperationStore.result(tx, operationId);
+                if (stored == null) throw new EcoException("operation-incomplete");
+                String[] fields = stored.split("\\|", 3);
+                if (fields.length != 3) throw new EcoException("operation-incomplete");
+                try {
+                    String itemName = new String(java.util.Base64.getUrlDecoder().decode(fields[2]),
+                            java.nio.charset.StandardCharsets.UTF_8);
+                    return new BuyResult(new BigDecimal(fields[0]), fields[1], itemName);
+                } catch (RuntimeException invalid) {
+                    throw new EcoException("operation-incomplete");
+                }
+            }
             if (qty <= 0 || qty > 100_000) throw new EcoException("invalid-amount");
             Item i = Sql.one(tx, "SELECT * FROM pshop_items WHERE id=?", PShopService::item, itemId);
             if (i == null) throw new EcoException("pshop-gone");
@@ -199,14 +233,21 @@ public final class PShopService {
             if (i.stock() < qty) throw new EcoException("out-of-stock");
             BigDecimal total = Money.scale(s.currency(), i.price().multiply(BigDecimal.valueOf(qty)));
             BigDecimal comm = Money.dec(pl.getConfig().getString("playershops.commission-percent", "2"), BigDecimal.ZERO);
-            Ledger.Settlement st = Ledger.settle(tx, Acct.player(id), Acct.player(owner), s.currency(), total, comm, "INCOME", owner, "PSHOP_SALE", s.name() + ": " + i.itemName() + " x" + qty);
+            Ledger.settleOnce(tx, Acct.player(id), Acct.player(owner), s.currency(), total, comm,
+                    "INCOME", owner, "PSHOP_SALE", s.name() + ": " + i.itemName() + " x" + qty,
+                    operationId + ":payment");
             Sql.exec(tx, "UPDATE pshop_items SET stock=stock-?, sold=sold+? WHERE id=?", qty, qty, itemId);
-            Mailbox.add(tx, id, Inv.decodeOr(i.itemData(), i.material()), qty, "pshop:" + s.name());
+            Mailbox.add(tx, id, Inv.decodeOr(i.itemData(), i.material()), qty, "pshop:" + s.name(), operationId + ":item");
+            BigDecimal net = Money.scale(s.currency(), total.subtract(Money.scale(s.currency(), Money.pct(total, comm))));
             tx.afterCommit(() -> {
                 Player op = Bukkit.getPlayer(owner);
-                if (op != null) Msg.send(op, "pshop-sale", qty, i.itemName(), Money.fmt(s.currency(), st.net()), name);
+                if (op != null) Msg.send(op, "pshop-sale", qty, i.itemName(), Money.fmt(s.currency(), net), name);
             });
-            return new BuyResult(total, s.currency(), i.itemName());
+            BuyResult result = new BuyResult(total, s.currency(), i.itemName());
+            String encodedName = java.util.Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(i.itemName().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            OperationStore.complete(tx, operationId, total.toPlainString() + "|" + s.currency() + "|" + encodedName);
+            return result;
         });
     }
 

@@ -72,6 +72,15 @@ public final class Ledger {
         }
     }
 
+    public static void recordLinked(Tx tx, String type, Acct from, Acct to, String cur, BigDecimal amt,
+                                    BigDecimal fee, BigDecimal tax, String note, String operationId) throws SQLException {
+        if (operationId == null || operationId.isBlank()
+                || Sql.count(tx, "SELECT COUNT(*) FROM economic_operations WHERE operation_id=? AND state='PENDING'", operationId) != 1) {
+            throw new SQLException("Ledger transaction is not linked to an active economic operation.");
+        }
+        record(tx, type, from, to, cur, amt, fee, tax, note, operationId);
+    }
+
     private static String shortId(Acct a) { return a.id().length() > 8 ? a.id().substring(0, 8) : a.id(); }
 
     public static void transfer(Tx tx, Acct from, Acct to, String cur, BigDecimal amt, String type, String note) throws SQLException {
