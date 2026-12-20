@@ -510,25 +510,42 @@ public final class CompanyService {
     }
 
     public void payroll() {
+        long intervalMinutes = Math.max(1L, pl.getConfig().getLong("companies.payroll-interval-minutes", 60L));
+        long periodKey = Math.floorDiv(System.currentTimeMillis(), intervalMinutes * 60_000L);
         pl.db().tx(tx -> {
+            long now = System.currentTimeMillis();
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1", CompanyModels::company)) {
-                List<Member> ms = Sql.list(tx, "SELECT * FROM company_members WHERE company=? AND CAST(salary AS REAL)>0", CompanyModels::member, c.id());
-                if (ms.isEmpty()) continue;
+                String operationId = "company-payroll:" + periodKey + ":" + c.id();
+                String fingerprint = OperationStore.fingerprint("COMPANY_PAYROLL", Long.toString(periodKey), c.id());
+                if (!OperationStore.begin(tx, operationId, "COMPANY_PAYROLL", fingerprint)) continue;
+
+                List<Member> ms = Sql.list(tx,
+                        "SELECT * FROM company_members WHERE company=? AND CAST(salary AS REAL)>0",
+                        CompanyModels::member, c.id());
                 BigDecimal paid = BigDecimal.ZERO, unpaid = BigDecimal.ZERO;
                 for (Member m : ms) {
+                    UUID employee = UUID.fromString(m.uuid());
                     if (Ledger.bal(tx, Acct.company(c.id()), c.currency()).compareTo(m.salary()) >= 0) {
-                        UUID mu = UUID.fromString(m.uuid());
-                        Ledger.settle(tx, Acct.company(c.id()), Acct.player(mu), c.currency(), m.salary(), BigDecimal.ZERO, "INCOME", mu, "SALARY", c.name());
+                        Ledger.settleOnceResult(tx, Acct.company(c.id()), Acct.player(employee), c.currency(),
+                                m.salary(), BigDecimal.ZERO, "INCOME", employee, "SALARY", c.name(),
+                                operationId + ":employee:" + employee);
                         book(tx, c.id(), "SALARY", m.salary().negate(), m.name());
                         adjustDistributableProfit(tx, c.id(), m.salary().negate());
                         paid = paid.add(m.salary());
-                        Notify.to(tx, mu, "company-salary", Money.fmt(c.currency(), m.salary()), c.name());
-                    } else unpaid = unpaid.add(m.salary());
+                        Notify.to(tx, employee, "company-salary", Money.fmt(c.currency(), m.salary()), c.name());
+                    } else {
+                        unpaid = unpaid.add(m.salary());
+                    }
                 }
-                Sql.exec(tx, "INSERT INTO payroll_log(company,ts,paid,unpaid,employees) VALUES(?,?,?,?,?)", c.id(), System.currentTimeMillis(), paid, unpaid, ms.size());
+                Sql.exec(tx, "INSERT INTO payroll_log(company,ts,paid,unpaid,employees,operation_id) VALUES(?,?,?,?,?,?)",
+                        c.id(), now, paid, unpaid, ms.size(), operationId);
+                OperationStore.complete(tx, operationId, paid.toPlainString() + "|" + unpaid.toPlainString());
                 if (unpaid.signum() > 0 && !c.ceo().isEmpty()) {
                     UUID ceo = UUID.fromString(c.ceo());
-                    tx.afterCommit(() -> { Player cp = Bukkit.getPlayer(ceo); if (cp != null) Msg.send(cp, "company-payroll-short", c.name()); });
+                    tx.afterCommit(() -> {
+                        Player cp = Bukkit.getPlayer(ceo);
+                        if (cp != null) Msg.send(cp, "company-payroll-short", c.name());
+                    });
                 }
             }
             return null;
@@ -601,26 +618,43 @@ public final class CompanyService {
     }
 
     public void autoDividends() {
+        long intervalHours = Math.max(1L, pl.getConfig().getLong("companies.dividend-interval-hours", 24L));
+        long periodKey = Math.floorDiv(System.currentTimeMillis(), intervalHours * 3_600_000L);
         pl.db().tx(tx -> {
-            for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1 AND CAST(auto_div_pct AS REAL)>0", CompanyModels::company)) {
-                Long held = Sql.one(tx, "SELECT SUM(shares) FROM holdings WHERE company=?", rs -> rs.getLong(1), c.id());
+            for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1 AND CAST(auto_div_pct AS REAL)>0",
+                    CompanyModels::company)) {
+                Long held = Sql.one(tx, "SELECT SUM(shares) FROM holdings WHERE company=?",
+                        rs -> rs.getLong(1), c.id());
                 if (held == null || held <= 0) continue;
                 String profitRaw = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
                         rs -> rs.getString(1), c.id());
                 BigDecimal profit = profitRaw == null ? BigDecimal.ZERO : new BigDecimal(profitRaw);
                 if (profit.signum() <= 0) continue;
                 BigDecimal pool = Money.pct(profit, c.autoDivPct());
-                BigDecimal per = pool.divide(BigDecimal.valueOf(held), pl.currencies().getOrDefault(c.currency()).decimals(), RoundingMode.DOWN);
+                BigDecimal per = pool.divide(BigDecimal.valueOf(held),
+                        pl.currencies().getOrDefault(c.currency()).decimals(), RoundingMode.DOWN);
                 if (per.signum() <= 0) continue;
-                Tx.Mark mk = tx.savepoint("autodiv");
-                try { dividendTx(tx, c, per); tx.release(mk); }
-                catch (EcoException e) { tx.rollbackTo(mk); } // all-or-nothing per company: no partial dividends
+
+                String operationId = "company-auto-dividend:" + periodKey + ":" + c.id();
+                String fingerprint = OperationStore.fingerprint("COMPANY_AUTO_DIVIDEND",
+                        Long.toString(periodKey), c.id(), per.toPlainString());
+                Tx.Mark mark = tx.savepoint("autodiv");
+                try {
+                    if (!OperationStore.begin(tx, operationId, "COMPANY_AUTO_DIVIDEND", fingerprint)) {
+                        tx.release(mark);
+                        continue;
+                    }
+                    BigDecimal paid = dividendTx(tx, c, per, operationId);
+                    OperationStore.complete(tx, operationId, paid.toPlainString());
+                    tx.release(mark);
+                } catch (EcoException e) {
+                    tx.rollbackTo(mark);
+                }
             }
             return null;
         });
     }
 
-    // ---------- extra management ----------
     public CompletableFuture<Void> setAutoDiv(Player p, String id, BigDecimal pct, boolean admin) {
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
