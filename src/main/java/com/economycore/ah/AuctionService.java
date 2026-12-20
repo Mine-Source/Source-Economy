@@ -185,8 +185,6 @@ public final class AuctionService {
 
     public record BidResult(BigDecimal amount, boolean bought, long endsAt) {}
 
-    public record BidResult(BigDecimal amount, boolean bought, long endsAt) {}
-
     private static String encodeBidResult(BidResult result) {
         return result.amount().toPlainString() + "|" + result.bought() + "|" + result.endsAt();
     }

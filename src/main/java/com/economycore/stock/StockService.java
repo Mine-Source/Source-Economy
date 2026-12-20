@@ -149,12 +149,10 @@ public final class StockService {
                                                 int qty, String operationId) {
         UUID u = p.getUniqueId();
         String name = p.getName();
-        if (operationId == null || operationId.isBlank() || operationId.length() > 128) {
+        if (operationId == null || operationId.isBlank() || operationId.length() > 80) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
         return pl.db().tx(tx -> {
-            Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
-            if (c == null || !c.active() || !c.listed()) throw new EcoException("stock-not-listed");
             String fingerprint = OperationStore.fingerprint("STOCK_ORDER", u.toString(), company, side,
                     price == null ? null : price.toPlainString(), Integer.toString(qty));
             if (!OperationStore.begin(tx, operationId, "STOCK_ORDER", fingerprint)) {
@@ -169,6 +167,8 @@ public final class StockService {
                     throw new EcoException("operation-incomplete");
                 }
             }
+            Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
+            if (c == null || !c.active() || !c.listed()) throw new EcoException("stock-not-listed");
             PlaceResult result = book.place(tx, u, name, company, side, price, qty, price == null, operationId);
             String stored = result.orderId() + "|" + result.filled() + "|" + result.remaining() + "|" + result.money().toPlainString();
             OperationStore.complete(tx, operationId, stored);

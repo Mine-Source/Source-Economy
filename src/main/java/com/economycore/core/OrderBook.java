@@ -105,7 +105,7 @@ public final class OrderBook {
                 if (fillOperationId == null) {
                     Ledger.settle(tx, Acct.player(owner), Acct.player(resting), cur, cost, comm, "INCOME", resting, type, product + " x" + qty);
                 } else {
-                    Ledger.settleLinked(tx, Acct.player(owner), Acct.player(resting), cur, cost, comm,
+                    Ledger.settleOnceResult(tx, Acct.player(owner), Acct.player(resting), cur, cost, comm,
                             "INCOME", resting, type, product + " x" + qty, fillOperationId);
                 }
                 assets.deliver(tx, owner, product, qty, r.price());
@@ -114,7 +114,7 @@ public final class OrderBook {
             } else {
                 Ledger.Settlement st = fillOperationId == null
                         ? Ledger.settle(tx, escrow, Acct.player(owner), cur, cost, comm, "INCOME", owner, type, product + " x" + qty)
-                        : Ledger.settleLinked(tx, escrow, Acct.player(owner), cur, cost, comm,
+                        : Ledger.settleOnceResult(tx, escrow, Acct.player(owner), cur, cost, comm,
                                 "INCOME", owner, type, product + " x" + qty, fillOperationId);
                 assets.deliver(tx, resting, product, qty, r.price());
                 money = money.add(st.net());

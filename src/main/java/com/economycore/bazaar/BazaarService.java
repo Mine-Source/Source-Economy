@@ -163,6 +163,9 @@ public final class BazaarService {
         UUID id = p.getUniqueId();
         String name = p.getName();
         boolean sell = "SELL".equals(side);
+        if (!sell && requestId != null && (requestId.isBlank() || requestId.length() > 80)) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         ItemStack tmpl = new ItemStack(mat(product));
         final ItemOperation operation;
         if (sell) {
@@ -174,14 +177,10 @@ public final class BazaarService {
         } else {
             operation = null;
         }
-        if (!sell && requestId != null && (requestId.isBlank() || requestId.length() > 80)) {
-            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        }
         final String operationId = operation == null
                 ? (requestId == null ? UUID.randomUUID().toString() : requestId)
                 : operation.operationId();
         CompletableFuture<PlaceResult> f = pl.db().tx(tx -> {
-            checkProduct(tx, product);
             String fingerprint = OperationStore.fingerprint("BAZAAR_ORDER", id.toString(), product, side,
                     price == null ? null : price.toPlainString(), Integer.toString(amount), Boolean.toString(price == null));
             if (!OperationStore.begin(tx, operationId, "BAZAAR_ORDER", fingerprint)) {
@@ -196,6 +195,7 @@ public final class BazaarService {
                     throw new EcoException("operation-incomplete");
                 }
             }
+            checkProduct(tx, product);
             PlaceResult result = book.place(tx, id, name, product, side, price, amount, price == null, operationId);
             if (operation != null) Mailbox.commitItemOperation(tx, operation);
             String stored = result.orderId() + "|" + result.filled() + "|" + result.remaining() + "|" + result.money().toPlainString();
