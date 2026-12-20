@@ -429,7 +429,7 @@ public final class TreasuryService {
 
                     String operationId = "wealth-tax:" + periodKey + ":" + u + ":" + c.id();
                     String fingerprint = OperationStore.fingerprint("WEALTH_TAX", Long.toString(periodKey),
-                            u.toString(), c.id(), tax.toPlainString());
+                            u.toString(), c.id());
                     if (!OperationStore.begin(tx, operationId, "WEALTH_TAX", fingerprint)) continue;
 
                     Ledger.add(tx, Acct.player(u), c.id(), tax.negate());

@@ -637,7 +637,7 @@ public final class CompanyService {
 
                 String operationId = "company-auto-dividend:" + periodKey + ":" + c.id();
                 String fingerprint = OperationStore.fingerprint("COMPANY_AUTO_DIVIDEND",
-                        Long.toString(periodKey), c.id(), per.toPlainString());
+                        Long.toString(periodKey), c.id());
                 Tx.Mark mark = tx.savepoint("autodiv");
                 try {
                     if (!OperationStore.begin(tx, operationId, "COMPANY_AUTO_DIVIDEND", fingerprint)) {

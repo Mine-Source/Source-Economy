@@ -7,6 +7,7 @@ import com.economycore.core.Ledger;
 import com.economycore.core.Module;
 import com.economycore.core.Money;
 import com.economycore.core.OperationStore;
+import com.economycore.core.OperationStore;
 import com.economycore.core.Msg;
 import com.economycore.core.Notify;
 import com.economycore.core.Sql;
@@ -90,6 +91,10 @@ public final class SinksModule extends Module implements Listener {
         BigDecimal exempt = set.dec("inactivity.exempt-below");
         Acct dest = dest();
         pl.db().tx(tx -> {
+            String periodOperationId = "sinks-period:" + intervalMin + ":" + periodKey;
+            String periodFingerprint = OperationStore.fingerprint("SINKS_PERIOD",
+                    Long.toString(intervalMin), Long.toString(periodKey));
+            if (!OperationStore.begin(tx, periodOperationId, "SINKS_PERIOD", periodFingerprint)) return null;
             if (shopFee.signum() > 0) {
                 for (String[] s : Sql.list(tx, "SELECT id,owner,name,currency FROM pshops WHERE open=1", rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)})) {
                     UUID owner = UUID.fromString(s[1]);
@@ -170,6 +175,7 @@ public final class SinksModule extends Module implements Listener {
                     Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.currency','')");
                 }
             }
+            OperationStore.complete(tx, periodOperationId, "completed");
             return null;
         });
     }
