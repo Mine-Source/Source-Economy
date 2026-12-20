@@ -229,7 +229,6 @@ final class Migrations {
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_dividend_operation ON dividends(operation_id) WHERE operation_id IS NOT NULL",
             "ALTER TABLE stock_trades ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_trade_operation ON stock_trades(operation_id) WHERE operation_id IS NOT NULL"
-        }
         },
         {
             "ALTER TABLE payroll_log ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
