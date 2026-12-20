@@ -1100,6 +1100,46 @@ public final class Mailbox implements Listener {
         return result;
     }
 
+    /**
+     * Creates an audited replacement delivery for a corrupt item. The administrator must
+     * provide a template from the main hand; the original quarantined row is never deleted.
+     * A replacementAmount of zero preserves the original pending amount.
+     */
+    public static CompletableFuture<Boolean> replaceQuarantine(long id, ItemStack template,
+                                                                 int replacementAmount, String actor) {
+        if (!Bukkit.isPrimaryThread()) {
+            return CompletableFuture.failedFuture(new IllegalStateException("Mailbox replacement must be initiated on the server thread"));
+        }
+        if (id <= 0 || template == null || template.getType().isAir() || replacementAmount < 0
+                || replacementAmount > 1_000_000 || actor == null || actor.isBlank()) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        final String replacementData;
+        try { replacementData = Inv.encode(template.clone()); }
+        catch (RuntimeException | LinkageError invalidItem) {
+            return CompletableFuture.failedFuture(new EcoException("item-data-corrupt"));
+        }
+        EconomyCore plugin = EconomyCore.get();
+        return plugin.db().tx(tx -> MailboxStore.quarantine(tx, id)).thenCompose(entry -> {
+            if (entry == null || !"OPEN".equals(entry.status()) || entry.amount() <= 0) {
+                return CompletableFuture.completedFuture(false);
+            }
+            int amount = replacementAmount == 0 ? entry.amount() : replacementAmount;
+            return plugin.db().tx(tx -> {
+                boolean replaced = MailboxStore.replaceQuarantine(tx, entry, replacementData, amount);
+                if (replaced) {
+                    Audit.log(tx, actor, "mailbox.quarantine.replace", Long.toString(id),
+                            template.getType().name() + " x" + amount);
+                    tx.afterCommit(() -> {
+                        Player owner = Bukkit.getPlayer(UUID.fromString(entry.owner()));
+                        if (owner != null) deliver(owner);
+                    });
+                }
+                return replaced;
+            });
+        });
+    }
+
     /** Clears a quarantined recovery state after an administrator has reconciled the claim. */
     public static void retryRecovery(UUID owner) {
         if (owner == null) return;
