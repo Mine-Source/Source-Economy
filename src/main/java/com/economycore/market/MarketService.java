@@ -284,20 +284,52 @@ public final class MarketService {
             for (SellOperationLine line : lines) {
                 Product product = line.product();
                 ItemOperation operation = line.operation();
+                String operationId = operation.operationId();
+                String fingerprint = OperationStore.fingerprint("MARKET_SELL_ALL_LINE", id.toString(),
+                        Long.toString(product.id()), Integer.toString(operation.amount()),
+                        operation.itemData(), operation.source());
                 Tx.Mark mark = tx.savepoint("sell_line");
-                try {
-                    SellResult result = sellTx(tx, id, taxSub, bypass, product, operation.amount());
+                if (!OperationStore.begin(tx, operationId, "MARKET_SELL_ALL_LINE", fingerprint)) {
+                    String stored = OperationStore.result(tx, operationId);
+                    if (stored == null) throw new EcoException("operation-incomplete");
+                    String[] fields = stored.split("\\|", 3);
+                    if (fields.length < 2) throw new EcoException("operation-incomplete");
+                    try {
+                        if ("SOLD".equals(fields[0]) && fields.length == 3) {
+                            net = net.add(new BigDecimal(fields[1]));
+                            cur = fields[2];
+                            sold += operation.amount();
+                        } else if ("RETURNED".equals(fields[0])) {
+                            returned += operation.amount();
+                        } else {
+                            throw new EcoException("operation-incomplete");
+                        }
+                    } catch (NumberFormatException invalid) {
+                        throw new EcoException("operation-incomplete");
+                    }
                     tx.release(mark);
-                    net = net.add(result.net());
-                    cur = result.currency();
+                    continue;
+                }
+
+                SellResult result = null;
+                try {
+                    result = sellTx(tx, id, taxSub, bypass, product, operation.amount());
+                    tx.release(mark);
                 } catch (EcoException rejected) {
                     tx.rollbackTo(mark);
-                    Mailbox.add(tx, id, operation.itemData(), operation.amount(), "sellall-return");
+                    Mailbox.add(tx, id, operation.itemData(), operation.amount(), "sellall-return", operationId + ":return");
+                    Mailbox.commitItemOperation(tx, operation);
+                    OperationStore.begin(tx, operationId, "MARKET_SELL_ALL_LINE", fingerprint);
+                    OperationStore.complete(tx, operationId, "RETURNED|" + operation.amount());
                     returned += operation.amount();
+                    continue;
                 }
                 Mailbox.commitItemOperation(tx, operation);
+                OperationStore.complete(tx, operationId, "SOLD|" + result.net().toPlainString() + "|" + result.currency());
+                net = net.add(result.net());
+                cur = result.currency();
+                sold += operation.amount();
             }
-            sold = lines.stream().mapToInt(line -> line.operation().amount()).sum() - returned;
             return new SellAllResult(net, sold, returned, cur);
         }).whenComplete((r, t) -> {
             if (t != null) for (SellOperationLine line : lines) Mailbox.refundItemOperation(line.operation());

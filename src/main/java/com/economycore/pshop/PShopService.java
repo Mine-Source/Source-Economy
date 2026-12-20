@@ -164,13 +164,13 @@ public final class PShopService {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("PSHOP_WITHDRAW", id.toString(),
+                    Long.toString(itemId), Integer.toString(qty), Boolean.toString(removeEntry));
+            if (!OperationStore.begin(tx, operationId, "PSHOP_WITHDRAW", fingerprint)) return null;
             Item i = Sql.one(tx, "SELECT * FROM pshop_items WHERE id=?", PShopService::item, itemId);
             if (i == null) throw new EcoException("pshop-gone");
             Shop s = load(tx, i.shopId());
             if (!canManage(tx, s, id)) throw new EcoException("no-permission");
-            String fingerprint = OperationStore.fingerprint("PSHOP_WITHDRAW", id.toString(),
-                    Long.toString(itemId), Integer.toString(qty), Boolean.toString(removeEntry));
-            if (!OperationStore.begin(tx, operationId, "PSHOP_WITHDRAW", fingerprint)) return null;
             int q = removeEntry ? i.stock() : qty;
             if (q < 0 || q > i.stock()) throw new EcoException("out-of-stock");
             if (q > 0) Mailbox.add(tx, id, Inv.decodeOr(i.itemData(), i.material()), q,
@@ -233,15 +233,15 @@ public final class PShopService {
             if (i.stock() < qty) throw new EcoException("out-of-stock");
             BigDecimal total = Money.scale(s.currency(), i.price().multiply(BigDecimal.valueOf(qty)));
             BigDecimal comm = Money.dec(pl.getConfig().getString("playershops.commission-percent", "2"), BigDecimal.ZERO);
-            Ledger.settleOnce(tx, Acct.player(id), Acct.player(owner), s.currency(), total, comm,
-                    "INCOME", owner, "PSHOP_SALE", s.name() + ": " + i.itemName() + " x" + qty,
-                    operationId + ":payment");
+            Ledger.Settlement settlement = Ledger.settleOnceResult(tx, Acct.player(id), Acct.player(owner),
+                    s.currency(), total, comm, "INCOME", owner, "PSHOP_SALE",
+                    s.name() + ": " + i.itemName() + " x" + qty, operationId + ":payment");
             Sql.exec(tx, "UPDATE pshop_items SET stock=stock-?, sold=sold+? WHERE id=?", qty, qty, itemId);
             Mailbox.add(tx, id, Inv.decodeOr(i.itemData(), i.material()), qty, "pshop:" + s.name(), operationId + ":item");
             BigDecimal net = Money.scale(s.currency(), total.subtract(Money.scale(s.currency(), Money.pct(total, comm))));
             tx.afterCommit(() -> {
                 Player op = Bukkit.getPlayer(owner);
-                if (op != null) Msg.send(op, "pshop-sale", qty, i.itemName(), Money.fmt(s.currency(), net), name);
+                if (op != null) Msg.send(op, "pshop-sale", qty, i.itemName(), Money.fmt(s.currency(), settlement.net()), name);
             });
             BuyResult result = new BuyResult(total, s.currency(), i.itemName());
             String encodedName = java.util.Base64.getUrlEncoder().withoutPadding()

@@ -129,9 +129,25 @@ public final class Ledger {
     }
 
     /** Idempotent settlement counterpart of transferOnce. */
+    public record OnceSettlement(Settlement settlement, boolean applied) {}
+
     public static boolean settleOnce(Tx tx, Acct payer, Acct payee, String cur, BigDecimal gross,
                                      BigDecimal commissionPct, String taxKind, UUID taxSubject,
                                      String type, String note, String operationId) throws SQLException {
+        return settleOnceDetailed(tx, payer, payee, cur, gross, commissionPct, taxKind, taxSubject,
+                type, note, operationId).applied();
+    }
+
+    public static Settlement settleOnceResult(Tx tx, Acct payer, Acct payee, String cur, BigDecimal gross,
+                                              BigDecimal commissionPct, String taxKind, UUID taxSubject,
+                                              String type, String note, String operationId) throws SQLException {
+        return settleOnceDetailed(tx, payer, payee, cur, gross, commissionPct, taxKind, taxSubject,
+                type, note, operationId).settlement();
+    }
+
+    private static OnceSettlement settleOnceDetailed(Tx tx, Acct payer, Acct payee, String cur, BigDecimal gross,
+                                                      BigDecimal commissionPct, String taxKind, UUID taxSubject,
+                                                      String type, String note, String operationId) throws SQLException {
         if (cur == null || !EconomyCore.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
         if (payer == null || payee == null || payer.equals(payee) || gross == null) throw new EcoException("invalid-amount");
         BigDecimal scaled = Money.scale(cur, gross);
@@ -141,10 +157,24 @@ public final class Ledger {
         String fingerprint = OperationStore.fingerprint("SETTLEMENT", payer.type(), payer.id(), payee.type(), payee.id(),
                 cur, scaled.toPlainString(), rate.toPlainString(), taxKind, taxSubject == null ? "" : taxSubject.toString(),
                 type, note);
-        if (!OperationStore.begin(tx, operationId, "LEDGER_SETTLEMENT", fingerprint)) return false;
-        settleInternal(tx, payer, payee, cur, scaled, rate, taxKind, taxSubject, type, note, operationId);
-        OperationStore.complete(tx, operationId, "LEDGER_SETTLEMENT");
-        return true;
+        if (!OperationStore.begin(tx, operationId, "LEDGER_SETTLEMENT", fingerprint)) {
+            String stored = OperationStore.result(tx, operationId);
+            if (stored == null) throw new EcoException("operation-incomplete");
+            String[] fields = stored.split("\\|", 4);
+            if (fields.length != 4) throw new EcoException("operation-incomplete");
+            try {
+                Settlement prior = new Settlement(new BigDecimal(fields[0]), new BigDecimal(fields[1]),
+                        new BigDecimal(fields[2]), new BigDecimal(fields[3]));
+                return new OnceSettlement(prior, false);
+            } catch (NumberFormatException invalid) {
+                throw new EcoException("operation-incomplete");
+            }
+        }
+        Settlement settlement = settleInternal(tx, payer, payee, cur, scaled, rate, taxKind, taxSubject, type, note, operationId);
+        OperationStore.complete(tx, operationId, settlement.gross().toPlainString() + "|"
+                + settlement.commission().toPlainString() + "|" + settlement.tax().toPlainString() + "|"
+                + settlement.net().toPlainString());
+        return new OnceSettlement(settlement, true);
     }
 
     private static Settlement settleInternal(Tx tx, Acct payer, Acct payee, String cur, BigDecimal gross,
