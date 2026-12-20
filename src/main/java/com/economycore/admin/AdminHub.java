@@ -5,6 +5,7 @@ import com.economycore.core.Currency;
 import com.economycore.core.EconomyCore;
 import com.economycore.core.Ledger;
 import com.economycore.core.Mailbox;
+import com.economycore.core.Inv;
 import com.economycore.core.Module;
 import com.economycore.core.Money;
 import com.economycore.core.Msg;
@@ -51,7 +52,7 @@ public final class AdminHub {
                 return Cmds.filter(new ArrayList<>(com.economycore.gui.MenuCfg.customIds()), a[1]);
             }
             if (a[0].equalsIgnoreCase("quarantine") && s.hasPermission("economycore.mailbox.admin")) {
-                if (a.length == 2) return Cmds.filter(Arrays.asList("list", "inspect", "release"), a[1]);
+                if (a.length == 2) return Cmds.filter(Arrays.asList("list", "inspect", "release", "replace"), a[1]);
                 return List.of();
             }
             if (!s.hasPermission("economycore.admin")) return List.of();
@@ -128,6 +129,24 @@ public final class AdminHub {
                     Msg.send(sender, "mailbox-quarantine-line", row.id(), row.owner(), row.amount(), row.source(), row.reason());
                 }
                 if (rows.size() == 25) Msg.send(sender, "mailbox-quarantine-more", selectedPage + 1);
+            }));
+            return;
+        }
+        if ((args.length == 3 || args.length == 4) && args[1].equalsIgnoreCase("replace")) {
+            if (!(sender instanceof Player player)) { Msg.send(sender, "players-only"); return; }
+            final long id;
+            final int amount;
+            try {
+                id = Long.parseLong(args[2]);
+                amount = args.length == 4 ? Integer.parseInt(args[3]) : 0;
+            } catch (NumberFormatException invalid) { Msg.send(sender, "invalid-amount"); return; }
+            if (id <= 0 || amount < 0 || amount > 1_000_000) { Msg.send(sender, "invalid-amount"); return; }
+            var template = Inv.hand(player);
+            if (template == null) { Msg.send(sender, "hold-item"); return; }
+            Mailbox.replaceQuarantine(id, template, amount, sender.getName()).whenComplete((replaced, error) -> Tasks.sync(() -> {
+                if (error != null) { Msg.error(sender, error); return; }
+                if (!Boolean.TRUE.equals(replaced)) Msg.send(sender, "mailbox-quarantine-missing", id);
+                else Msg.send(sender, "mailbox-quarantine-replaced", id, amount == 0 ? "original" : amount);
             }));
             return;
         }
