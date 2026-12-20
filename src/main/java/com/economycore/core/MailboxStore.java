@@ -14,6 +14,8 @@ final class MailboxStore {
     record Claim(long id, String token, int claimAmount, int baseline, int amount) {}
     private record Receipt(String owner, String payloadHash, int amount, String source) {}
     record ItemState(String owner, String payloadHash, int amount, int baseline, String source, String state) {}
+    record QuarantineRecord(long id, long pendingItemId, String owner, int amount, String source,
+                            String reason, long detectedAt, String status, String payloadHash, String itemData) {}
 
     static void add(Tx tx, UUID owner, String itemData, int amount, String source, String operationId) throws SQLException {
         if (amount <= 0) return;
@@ -139,6 +141,44 @@ final class MailboxStore {
                         + "VALUES(?,?,?,?,?,?,'OPEN') ON CONFLICT(pending_item_id) DO NOTHING",
                 row.id(), owner, sha256(row.itemData()), row.source() == null ? "" : row.source(),
                 reason, System.currentTimeMillis());
+        return true;
+    }
+
+    static List<QuarantineRecord> openQuarantines(Tx tx, int limit) throws SQLException {
+        return Sql.list(tx, "SELECT q.id,q.pending_item_id,q.owner,COALESCE(p.amount,0),q.source,q.reason,"
+                        + "q.detected_at,q.status,q.payload_hash,p.item_data FROM mailbox_quarantine q "
+                        + "LEFT JOIN pending_items p ON p.id=q.pending_item_id WHERE q.status='OPEN' "
+                        + "ORDER BY q.detected_at,q.id LIMIT ?",
+                MailboxStore::mapQuarantine, limit);
+    }
+
+    static QuarantineRecord quarantine(Tx tx, long id) throws SQLException {
+        return Sql.one(tx, "SELECT q.id,q.pending_item_id,q.owner,COALESCE(p.amount,0),q.source,q.reason,"
+                        + "q.detected_at,q.status,q.payload_hash,p.item_data FROM mailbox_quarantine q "
+                        + "LEFT JOIN pending_items p ON p.id=q.pending_item_id WHERE q.id=?",
+                MailboxStore::mapQuarantine, id);
+    }
+
+    private static QuarantineRecord mapQuarantine(java.sql.ResultSet rs) throws SQLException {
+        return new QuarantineRecord(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getInt(4),
+                rs.getString(5), rs.getString(6), rs.getLong(7), rs.getString(8), rs.getString(9), rs.getString(10));
+    }
+
+    /** Releases a retained row only when its exact bytes and quarantine receipt still match. */
+    static boolean releaseQuarantine(Tx tx, QuarantineRecord expected) throws SQLException {
+        if (tx == null || expected == null || !"OPEN".equals(expected.status())
+                || expected.itemData() == null || expected.amount() <= 0) return false;
+        if (!expected.payloadHash().equals(sha256(expected.itemData()))) return false;
+        int released = Sql.exec(tx,
+                "UPDATE pending_items SET quarantined=0,quarantine_reason='' WHERE id=? AND owner=? "
+                        + "AND item_data=? AND amount=? AND quarantined=1",
+                expected.pendingItemId(), expected.owner(), expected.itemData(), expected.amount());
+        if (released != 1) return false;
+        int closed = Sql.exec(tx,
+                "UPDATE mailbox_quarantine SET status='RELEASED',resolved_at=? "
+                        + "WHERE id=? AND pending_item_id=? AND payload_hash=? AND status='OPEN'",
+                System.currentTimeMillis(), expected.id(), expected.pendingItemId(), expected.payloadHash());
+        if (closed != 1) throw new SQLException("Mailbox quarantine receipt changed while releasing row " + expected.id());
         return true;
     }
 
