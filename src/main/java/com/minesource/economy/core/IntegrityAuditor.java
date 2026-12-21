@@ -289,11 +289,10 @@ public final class IntegrityAuditor {
                 "SELECT COUNT(*) FROM economic_operations WHERE state='PENDING'",
                 "SELECT operation_id FROM economic_operations WHERE state='PENDING' ORDER BY created LIMIT 8", now);
         auditShareSupply(tx, now);
-        auditRelation(tx, "stock_sell_reservations_invalid", "Open stock SELL orders with impossible quantities",
-                "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' AND side='SELL' "
-                        + "AND (amount<0 OR filled<0 OR filled>amount)",
-                "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' AND side='SELL' "
-                        + "AND (amount<0 OR filled<0 OR filled>amount) ORDER BY id LIMIT 8", now);
+        auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with impossible quantities",
+                "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' AND (amount<=0 OR filled<0 OR filled>amount)",
+                "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' "
+                        + "AND (amount<=0 OR filled<0 OR filled>amount) ORDER BY id LIMIT 8", now);
         auditRelation(tx, "stock_negative_holdings", "Negative share holdings",
                 "SELECT COUNT(*) FROM holdings WHERE shares<0",
                 "SELECT owner || '/' || company FROM holdings WHERE shares<0 ORDER BY company,owner LIMIT 8", now);
