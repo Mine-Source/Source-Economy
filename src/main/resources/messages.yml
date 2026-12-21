@@ -184,6 +184,7 @@ trader-exists: "&cYa existe un comerciante con ese id."
 trader-not-found: "&cComerciante no encontrado."
 sink-anvil-short: "&cNo tienes dinero para la tarifa del yunque: &f{0}"
 sink-anvil-paid: "&7Tarifa de yunque: &f{0}"
+sink-charge-unconfirmed: "&eNo se pudo confirmar el cobro del yunque; el uso ya se permitió y no se aplicará un cargo tardío."
 sink-shop-closed: "&cTu tienda &f{0} &cse cerró por no poder pagar el mantenimiento."
 sink-company-unpaid: "&cTu empresa &f{0} &cno pudo pagar el mantenimiento."
 
