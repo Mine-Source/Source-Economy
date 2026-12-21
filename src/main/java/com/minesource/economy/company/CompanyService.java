@@ -536,6 +536,7 @@ public final class CompanyService {
             }
             BigDecimal totalCost = stock > 0
                     ? Money.scale(company.currency(), unitCost.multiply(BigDecimal.valueOf(stock))) : BigDecimal.ZERO;
+            if (unitCost.signum() > 0 && totalCost.signum() <= 0) throw new EcoException("invalid-amount");
             if (totalCost.signum() > 0) {
                 if (!manager.role().equals("CEO") && !adminAllowed) throw new EcoException("no-permission");
                 String purchaseId = "company-inventory:" + OperationStore.fingerprint(operation.operationId()).substring(0, 40);
@@ -585,6 +586,7 @@ public final class CompanyService {
                 throw new EcoException("invalid-amount");
             }
             BigDecimal totalCost = Money.scale(company.currency(), unitCost.multiply(BigDecimal.valueOf(qty)));
+            if (unitCost.signum() > 0 && totalCost.signum() <= 0) throw new EcoException("invalid-amount");
             if (totalCost.signum() > 0) {
                 if (!manager.role().equals("CEO") && !adminAllowed) throw new EcoException("no-permission");
                 String purchaseId = "company-inventory:" + OperationStore.fingerprint(operation.operationId()).substring(0, 40);
