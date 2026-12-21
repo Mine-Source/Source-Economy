@@ -294,6 +294,7 @@ public final class TreasuryService {
                 || !safeKey.isEmpty() && !safeKey.equals("*") && !safeKey.matches("[A-Z0-9_:-]{1,64}")
                 || !safeTrigger.equals("JOIN") && safeKey.isEmpty()
                 || !List.of("SYSTEM", "TREASURY").contains(safeSource)
+                || !pl.currencies().exists(cur)
                 || cooldown < 0 || cooldown > 31_536_000 || amount.signum() <= 0) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
