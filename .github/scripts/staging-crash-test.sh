@@ -65,7 +65,7 @@ start_server() {
   java -Xms512M -Xmx1G -jar server.jar --nogui < server.stdin >> server.log 2>&1 &
   SERVER_PID=$!
   for _ in $(seq 1 150); do
-    if grep -q 'Source-Economy enabled (16 modules, MC 1.21.11)' server.log \
+    if grep -q 'Source Economy enabled (' server.log \
       && grep -q 'STAGE_PROBE_READY' server.log; then
       return 0
     fi
