@@ -138,6 +138,8 @@ public final class StockService {
     }
 
     public CompletableFuture<Void> cancel(Player p, long id, boolean admin, String operationId) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        boolean adminAllowed = admin && p.hasPermission("sourceeconomy.stock.admin");
         UUID u = p.getUniqueId();
         if (operationId == null || operationId.isBlank() || operationId.length() > 80) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
@@ -146,7 +148,7 @@ public final class StockService {
             String fingerprint = OperationStore.fingerprint("STOCK_ORDER_CANCEL", u.toString(),
                     Long.toString(id), Boolean.toString(admin));
             if (!OperationStore.begin(tx, operationId, "STOCK_ORDER_CANCEL", fingerprint)) return null;
-            book.cancel(tx, id, u, admin, operationId);
+            book.cancel(tx, id, u, adminAllowed, operationId);
             OperationStore.complete(tx, operationId, "cancelled");
             return null;
         });
@@ -229,6 +231,8 @@ public final class StockService {
     }
 
     public CompletableFuture<Void> setIpo(Player p, String company, int shares, BigDecimal price, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        boolean adminAllowed = admin && p.hasPermission("sourceeconomy.stock.admin");
         UUID u = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
@@ -236,7 +240,7 @@ public final class StockService {
             if (c == null || !c.active()) throw new EcoException("company-gone");
             Member m = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, company, u.toString());
             boolean ceo = m != null && m.role().equals("CEO");
-            if (!ceo && !admin) throw new EcoException("no-permission");
+            if (!ceo && !adminAllowed) throw new EcoException("no-permission");
             if (shares <= 0 || price == null || price.signum() <= 0
                     || c.ipoRemaining() < 0 || c.ipoRemaining() > Integer.MAX_VALUE - shares) {
                 throw new EcoException("invalid-amount");
@@ -260,19 +264,21 @@ public final class StockService {
                             + "WHERE id=? AND active=1 AND ipo_remaining<=?",
                     shares, Money.scale(c.currency(), price), company, Integer.MAX_VALUE - shares);
             if (listed != 1) throw new EcoException("invalid-amount");
-            if (!admin) return null;
+            if (!adminAllowed) return null;
             Audit.log(tx, actor, "stock.ipo", company, shares + "@" + price);
             return null;
         });
     }
 
     public CompletableFuture<Void> setListed(Player p, String company, boolean listed, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        boolean adminAllowed = admin && p.hasPermission("sourceeconomy.stock.admin");
         UUID u = p.getUniqueId();
         String cancellationPrefix = "stock-delist:" + UUID.randomUUID();
         return pl.db().tx(tx -> {
             Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
             if (c == null || !c.active()) throw new EcoException("company-gone");
-            if (!admin && !c.ceo().equals(u.toString())) throw new EcoException("no-permission");
+            if (!adminAllowed && !c.ceo().equals(u.toString())) throw new EcoException("no-permission");
             if (!listed) {
                 // Delisting must release every resting order's escrow or reserved shares atomically.
                 List<Long> openOrders = Sql.list(tx,
