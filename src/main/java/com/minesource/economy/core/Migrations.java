@@ -240,6 +240,11 @@ final class Migrations {
         },
         {
             "ALTER TABLE company_products ADD COLUMN stock_cost TEXT NOT NULL DEFAULT '0'"
+        },
+        {
+            "CREATE TABLE company_inventory_ledger(id INTEGER PRIMARY KEY AUTOINCREMENT, company TEXT NOT NULL REFERENCES companies(id), product_id INTEGER NOT NULL REFERENCES company_products(id), ts INTEGER NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('PURCHASE','CONTRIBUTION','PRODUCTION','COGS','TRANSFER_OUT')), quantity INTEGER NOT NULL, total_cost TEXT NOT NULL, operation_id TEXT)",
+            "CREATE INDEX idx_company_inventory_product ON company_inventory_ledger(product_id,id)",
+            "CREATE UNIQUE INDEX idx_company_inventory_operation ON company_inventory_ledger(product_id,kind,operation_id) WHERE operation_id IS NOT NULL"
         }
     };
 
