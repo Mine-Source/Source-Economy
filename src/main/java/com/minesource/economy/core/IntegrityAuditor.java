@@ -150,8 +150,16 @@ public final class IntegrityAuditor {
                 problem = "missing account or currency identifier";
             } else {
                 try {
+                    if ("PLAYER".equals(row.ownerType())
+                            && !java.util.UUID.fromString(row.ownerId()).toString().equals(row.ownerId())) {
+                        problem = "non-canonical player UUID";
+                    }
+                } catch (RuntimeException invalidOwner) {
+                    problem = "invalid player UUID";
+                }
+                try {
                     BigDecimal amount = new BigDecimal(row.amount());
-                    if (!"SYSTEM".equals(row.ownerType()) && amount.signum() < 0) {
+                    if (problem == null && !"SYSTEM".equals(row.ownerType()) && amount.signum() < 0) {
                         problem = "negative non-system balance";
                     }
                 } catch (RuntimeException invalidAmount) {
@@ -326,6 +334,26 @@ public final class IntegrityAuditor {
                 "SELECT COUNT(*) FROM trader_uses u LEFT JOIN trader_offers o ON o.id=u.offer_id WHERE o.id IS NULL",
                 "SELECT CAST(u.offer_id AS TEXT) FROM trader_uses u LEFT JOIN trader_offers o ON o.id=u.offer_id "
                         + "WHERE o.id IS NULL ORDER BY u.offer_id LIMIT 8", now);
+        auditRelation(tx, "balances_company_account", "Company balances without a company",
+                "SELECT COUNT(*) FROM balances b LEFT JOIN companies c ON c.id=b.owner_id "
+                        + "WHERE b.owner_type='COMPANY' AND c.id IS NULL",
+                "SELECT b.owner_id FROM balances b LEFT JOIN companies c ON c.id=b.owner_id "
+                        + "WHERE b.owner_type='COMPANY' AND c.id IS NULL ORDER BY b.owner_id LIMIT 8", now);
+        auditRelation(tx, "balances_bank_account", "Bank balances without a bank account",
+                "SELECT COUNT(*) FROM balances b LEFT JOIN bank_accounts a ON a.id=b.owner_id "
+                        + "WHERE b.owner_type='BANK' AND a.id IS NULL",
+                "SELECT b.owner_id FROM balances b LEFT JOIN bank_accounts a ON a.id=b.owner_id "
+                        + "WHERE b.owner_type='BANK' AND a.id IS NULL ORDER BY b.owner_id LIMIT 8", now);
+        auditRelation(tx, "balances_unknown_escrow", "Balances assigned to an unknown escrow account",
+                "SELECT COUNT(*) FROM balances WHERE owner_type='ESCROW' AND owner_id NOT IN ('AH','BAZAAR','STOCKS')",
+                "SELECT owner_id FROM balances WHERE owner_type='ESCROW' AND owner_id NOT IN ('AH','BAZAAR','STOCKS') "
+                        + "ORDER BY owner_id LIMIT 8", now);
+        auditRelation(tx, "balances_treasury_owner", "Balances with an invalid Treasury account identifier",
+                "SELECT COUNT(*) FROM balances WHERE owner_type='TREASURY' AND owner_id<>'main'",
+                "SELECT owner_id FROM balances WHERE owner_type='TREASURY' AND owner_id<>'main' ORDER BY owner_id LIMIT 8", now);
+        auditRelation(tx, "balances_system_owner", "Balances with an invalid system account identifier",
+                "SELECT COUNT(*) FROM balances WHERE owner_type='SYSTEM' AND owner_id<>'server'",
+                "SELECT owner_id FROM balances WHERE owner_type='SYSTEM' AND owner_id<>'server' ORDER BY owner_id LIMIT 8", now);
         auditRelation(tx, "bank_members_account", "Bank members without an account",
                 "SELECT COUNT(*) FROM bank_members m LEFT JOIN bank_accounts a ON a.id=m.account WHERE a.id IS NULL",
                 "SELECT m.account || '/' || m.uuid FROM bank_members m LEFT JOIN bank_accounts a ON a.id=m.account "
