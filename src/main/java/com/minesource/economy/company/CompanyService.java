@@ -100,6 +100,14 @@ public final class CompanyService {
                 rs -> new LedgerRow(rs.getLong(1), rs.getString(2), new BigDecimal(rs.getString(3)), rs.getString(4)), id));
     }
 
+    public CompletableFuture<BigDecimal> distributableProfit(String id) {
+        return pl.db().tx(tx -> {
+            String value = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
+                    rs -> rs.getString(1), id);
+            return value == null ? BigDecimal.ZERO : new BigDecimal(value);
+        });
+    }
+
     static void book(Tx tx, String company, String kind, BigDecimal amount, String note) throws SQLException {
         Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,?,?,?)",
                 company, System.currentTimeMillis(), kind, amount, note);
