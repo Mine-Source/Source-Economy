@@ -896,9 +896,10 @@ public final class CompanyService {
                         ? Integer.MAX_VALUE : pr.stock() + produced;
                 if (pr.produceCap() > 0) ns = Math.min(ns, Math.max(pr.produceCap(), pr.stock()));
                 int actualAdded = (int) (ns - pr.stock());
-                BigDecimal productionCost = Money.scale(pr.company() == null ? pl.currencies().defId()
-                        : cur(pr.company()), pr.produceCost().multiply(BigDecimal.valueOf(actualAdded)));
-                BigDecimal nextStockCost = Money.scale(cur(pr.company()), pr.stockCost().add(productionCost));
+                String currency = cur(pr.company());
+                BigDecimal productionCost = Money.scale(currency,
+                        pr.produceCost().multiply(BigDecimal.valueOf(actualAdded)));
+                BigDecimal nextStockCost = Money.scale(currency, pr.stockCost().add(productionCost));
                 int changed = Sql.exec(tx, "UPDATE company_products SET stock=?,stock_cost=?,last_produce=last_produce+? "
                                 + "WHERE id=? AND active=1 AND kind='PRODUCT' AND stock=? AND stock_cost=? AND last_produce=?",
                         (int) ns, nextStockCost, cycles * due, pr.id(), pr.stock(),
