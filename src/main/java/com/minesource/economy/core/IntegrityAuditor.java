@@ -221,7 +221,7 @@ public final class IntegrityAuditor {
                 BigDecimal stored = new BigDecimal(product.stockCost());
                 boolean costMismatch = product.costKnown()
                         ? stored.signum() < 0 || journalTotal.compareTo(stored) != 0
-                        : journalTotal.signum() != 0;
+                        : stored.signum() != 0 || journalTotal.signum() != 0;
                 boolean stockMismatch = "PRODUCT".equals(product.kind())
                         && (product.stock() < 0 || journalStock != product.stock());
                 if (costMismatch || stockMismatch) {
