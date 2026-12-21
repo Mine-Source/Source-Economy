@@ -217,7 +217,7 @@ public final class VaultBridge implements InvocationHandler {
             try {
                 return new Out<>(operation.future().get(COMMIT_SETTLE_BUDGET_MS, TimeUnit.MILLISECONDS), null);
             } catch (java.util.concurrent.TimeoutException unresolved) {
-                pl.getLogger().severe("Vault transaction crossed its commit boundary but did not resolve within 2 seconds. "
+                pl.getLogger().severe("Vault transaction crossed its commit boundary but did not resolve within the bounded settle window. "
                         + "The caller received FAILURE; inspect SQLite/storage health immediately.");
                 return new Out<>(null, "Resultado incierto; no repitas la operación. Consulta el saldo antes de reintentar.");
             } catch (InterruptedException interrupted) {
