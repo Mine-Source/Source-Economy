@@ -52,8 +52,9 @@ public final class AdminHub {
                 return Cmds.filter(new ArrayList<>(com.minesource.economy.gui.MenuCfg.customIds()), a[1]);
             }
             if (a[0].equalsIgnoreCase("quarantine") && s.hasPermission("sourceeconomy.mailbox.admin")) {
-                if (a.length == 2) return Cmds.filter(Arrays.asList("list", "inspect", "release", "replace", "retry"), a[1]);
-                if (a.length == 3 && a[1].equalsIgnoreCase("retry")) return Cmds.players(a[2]);
+                if (a.length == 2) return Cmds.filter(Arrays.asList("list", "inspect", "release", "replace", "retry", "claims", "reconcile"), a[1]);
+                if (a.length == 3 && (a[1].equalsIgnoreCase("retry") || a[1].equalsIgnoreCase("claims")
+                        || a[1].equalsIgnoreCase("reconcile"))) return Cmds.players(a[2]);
                 return List.of();
             }
             if (!s.hasPermission("sourceeconomy.admin")) return List.of();
@@ -131,6 +132,46 @@ public final class AdminHub {
                 }
                 if (rows.size() == 25) Msg.send(sender, "mailbox-quarantine-more", selectedPage + 1);
             }));
+            return;
+        }
+        if (args.length == 3 && args[1].equalsIgnoreCase("claims")) {
+            Player target = org.bukkit.Bukkit.getPlayerExact(args[2]);
+            if (target == null) { Msg.send(sender, "mailbox-recovery-retry-offline"); return; }
+            Mailbox.recoveryClaims(target).whenComplete((claims, error) -> Tasks.sync(() -> {
+                if (error != null) { Msg.error(sender, error); return; }
+                if (claims == null || claims.isEmpty()) {
+                    Msg.send(sender, "mailbox-recovery-claims-empty", target.getName());
+                    return;
+                }
+                Msg.send(sender, "mailbox-recovery-claims-header", target.getName(), claims.size());
+                for (Mailbox.RecoveryClaimInfo claim : claims) {
+                    Msg.send(sender, "mailbox-recovery-claim-line", claim.rowId(), claim.source(),
+                            claim.pendingAmount(), claim.claimAmount(), claim.baseline(), claim.present(),
+                            claim.present() - claim.baseline());
+                }
+                Msg.send(sender, "mailbox-recovery-claims-warning");
+            }));
+            return;
+        }
+        if (args.length == 5 && args[1].equalsIgnoreCase("reconcile")) {
+            Player target = org.bukkit.Bukkit.getPlayerExact(args[2]);
+            if (target == null) { Msg.send(sender, "mailbox-recovery-retry-offline"); return; }
+            final long rowId;
+            final int delivered;
+            try {
+                rowId = Long.parseLong(args[3]);
+                delivered = Integer.parseInt(args[4]);
+            } catch (NumberFormatException invalid) { Msg.send(sender, "invalid-amount"); return; }
+            if (rowId <= 0 || delivered < 0 || delivered > 1_000_000) {
+                Msg.send(sender, "invalid-amount");
+                return;
+            }
+            Mailbox.reconcileClaim(target, rowId, delivered, sender.getName())
+                    .whenComplete((resolved, error) -> Tasks.sync(() -> {
+                        if (error != null) Msg.error(sender, error);
+                        else if (!Boolean.TRUE.equals(resolved)) Msg.send(sender, "mailbox-quarantine-missing", rowId);
+                        else Msg.send(sender, "mailbox-recovery-claim-reconciled", rowId, delivered, target.getName());
+                    }));
             return;
         }
         if (args.length == 3 && args[1].equalsIgnoreCase("retry")) {
