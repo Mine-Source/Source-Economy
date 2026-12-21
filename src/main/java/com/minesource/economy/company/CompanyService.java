@@ -94,10 +94,21 @@ public final class CompanyService {
     }
 
     public record LedgerRow(long ts, String kind, BigDecimal amount, String note) {}
+    public record InventoryLedgerRow(long ts, String product, String kind, int quantity,
+                                     BigDecimal totalCost, String operationId) {}
 
     public CompletableFuture<List<LedgerRow>> ledger(String id) {
         return pl.db().tx(tx -> Sql.list(tx, "SELECT ts,kind,amount,note FROM company_ledger WHERE company=? ORDER BY id DESC LIMIT 300",
                 rs -> new LedgerRow(rs.getLong(1), rs.getString(2), new BigDecimal(rs.getString(3)), rs.getString(4)), id));
+    }
+
+    public CompletableFuture<List<InventoryLedgerRow>> inventoryLedger(String id) {
+        return pl.db().tx(tx -> Sql.list(tx,
+                "SELECT l.ts,p.name,l.kind,l.quantity,l.total_cost,COALESCE(l.operation_id,'') "
+                        + "FROM company_inventory_ledger l JOIN company_products p ON p.id=l.product_id "
+                        + "WHERE l.company=? ORDER BY l.id DESC LIMIT 300",
+                rs -> new InventoryLedgerRow(rs.getLong(1), rs.getString(2), rs.getString(3),
+                        rs.getInt(4), new BigDecimal(rs.getString(5)), rs.getString(6)), id));
     }
 
     public CompletableFuture<BigDecimal> distributableProfit(String id) {
