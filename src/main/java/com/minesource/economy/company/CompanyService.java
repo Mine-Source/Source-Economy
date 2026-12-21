@@ -456,22 +456,24 @@ public final class CompanyService {
                 for (Product product : Sql.list(tx,
                         "SELECT * FROM company_products WHERE company=? AND active=1 AND kind='PRODUCT'",
                         CompanyModels::product, id)) {
-                    if (product.stock() < 0 || product.stockCost().signum() < 0) throw new EcoException("invalid-amount");
+                    if (product.stock() < 0 || product.stockCostKnown() && product.stockCost().signum() < 0) {
+                        throw new EcoException("invalid-amount");
+                    }
                     if (product.stock() > 0) {
                         Mailbox.add(tx, inventoryRecipient, Inv.decodeOr(product.itemData(), product.material()),
                                 product.stock(), "company-disband");
                     }
-                    if (product.stock() > 0 || product.stockCost().signum() > 0) {
+                    BigDecimal removedCost = product.stockCostKnown() ? product.stockCost() : BigDecimal.ZERO;
+                    if (product.stock() > 0 || removedCost.signum() > 0) {
                         inventoryBook(tx, id, product.id(), "TRANSFER_OUT",
-                                Math.max(0, product.stock()), product.stockCost().negate(), null);
+                                Math.max(0, product.stock()), removedCost.negate(), null);
                     }
-                    if (product.stockCost().signum() < 0) throw new EcoException("invalid-amount");
-                    if (product.stockCost().signum() > 0) {
-                        adjustDistributableProfit(tx, id, product.stockCost().negate());
+                    if (removedCost.signum() > 0) {
+                        adjustDistributableProfit(tx, id, removedCost.negate());
                     }
                 }
             }
-            Sql.exec(tx, "UPDATE company_products SET active=0,stock=0,stock_cost='0' WHERE company=?", id);
+            Sql.exec(tx, "UPDATE company_products SET active=0,stock=0,stock_cost='0',stock_cost_known=1 WHERE company=?", id);
             Audit.log(tx, actor, "company.disband", id, c.name());
             OperationStore.complete(tx, operationId, "disbanded");
             return null;
