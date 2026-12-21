@@ -300,15 +300,18 @@ public final class CompanyService {
                             int stock = pm.get("stock") == null ? 0 : Integer.parseInt(String.valueOf(pm.get("stock")));
                             BigDecimal rawProductPrice = new BigDecimal(String.valueOf(pm.get("price") == null ? "1" : pm.get("price")));
                             BigDecimal productPrice = Money.scale(cur, rawProductPrice);
+                            BigDecimal rawProduceCost = new BigDecimal(String.valueOf(pm.get("produce-cost") == null ? "0" : pm.get("produce-cost")));
+                            BigDecimal produceCost = Money.scale(cur, rawProduceCost);
                             if (stock < 0 || stock > 1_000_000 || produceAmount < 0 || produceInterval < 0
-                                    || produceCap < 0 || rawProductPrice.signum() <= 0 || productPrice.signum() <= 0) {
+                                    || produceCap < 0 || rawProductPrice.signum() <= 0 || productPrice.signum() <= 0
+                                    || rawProduceCost.signum() < 0 || rawProduceCost.signum() > 0 && produceCost.signum() <= 0) {
                                 throw new IllegalArgumentException("invalid product defaults");
                             }
                             long productId = Sql.insert(tx,
-                                    "INSERT INTO company_products(company,kind,name,material,price,stock,stock_cost,description,produce_amount,produce_interval_min,produce_cap,last_produce) "
-                                            + "VALUES(?,'PRODUCT',?,?,?,?, '0',?,?,?,?,?)",
+                                    "INSERT INTO company_products(company,kind,name,material,price,stock,stock_cost,description,produce_amount,produce_interval_min,produce_cap,produce_cost,last_produce) "
+                                            + "VALUES(?,'PRODUCT',?,?,?,?, '0',?,?,?,?,?,?)",
                                     id, Inv.pretty(material), material.name(), productPrice, stock, "",
-                                    produceAmount, produceInterval, produceCap, System.currentTimeMillis());
+                                    produceAmount, produceInterval, produceCap, produceCost, System.currentTimeMillis());
                             if (stock > 0) inventoryBook(tx, id, productId, "CONTRIBUTION", stock, BigDecimal.ZERO, null);
                         } catch (RuntimeException invalidProduct) {
                             pl.getLogger().warning("Se omitió un producto predeterminado de '" + id + "': " + invalidProduct.getMessage());
