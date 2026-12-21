@@ -693,16 +693,32 @@ public final class CompanyService {
     public void produce() {
         pl.db().tx(tx -> {
             long now = System.currentTimeMillis();
-            for (Product pr : Sql.list(tx, "SELECT * FROM company_products WHERE active=1 AND produce_interval_min>0 AND produce_amount>0", CompanyModels::product)) {
+            for (Product pr : Sql.list(tx,
+                    "SELECT * FROM company_products WHERE active=1 AND kind='PRODUCT' "
+                            + "AND produce_interval_min>0 AND produce_amount>0",
+                    CompanyModels::product)) {
                 long due = pr.produceInterval() * 60_000L;
-                long cycles = (now - pr.lastProduce()) / due;
+                if (pr.lastProduce() <= 0 || pr.lastProduce() > now) {
+                    // Invalid timestamps must not grant a huge catch-up production burst.
+                    Sql.exec(tx, "UPDATE company_products SET last_produce=? WHERE id=? AND active=1", now, pr.id());
+                    continue;
+                }
+                if (pr.stock() < 0) {
+                    pl.getLogger().warning("Stock negativo en producto empresarial; producción pausada. product=" + pr.id());
+                    continue;
+                }
+                long elapsed = now - pr.lastProduce();
+                long cycles = elapsed / due;
                 if (cycles <= 0) continue;
                 long produced;
                 try { produced = Math.multiplyExact(cycles, (long) pr.produceAmount()); }
                 catch (ArithmeticException overflow) { produced = Long.MAX_VALUE; }
-                long ns = produced > Integer.MAX_VALUE - (long) pr.stock() ? Integer.MAX_VALUE : pr.stock() + produced;
+                long ns = produced > Integer.MAX_VALUE - (long) pr.stock()
+                        ? Integer.MAX_VALUE : pr.stock() + produced;
                 if (pr.produceCap() > 0) ns = Math.min(ns, Math.max(pr.produceCap(), pr.stock()));
-                Sql.exec(tx, "UPDATE company_products SET stock=?, last_produce=last_produce+? WHERE id=?", (int) Math.min(ns, Integer.MAX_VALUE), cycles * due, pr.id());
+                Sql.exec(tx, "UPDATE company_products SET stock=?, last_produce=last_produce+? "
+                                + "WHERE id=? AND active=1 AND kind='PRODUCT' AND stock=? AND last_produce=?",
+                        (int) ns, cycles * due, pr.id(), pr.stock(), pr.lastProduce());
             }
             return null;
         });
