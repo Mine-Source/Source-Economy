@@ -203,7 +203,9 @@ public final class CompanyMenus {
         for (Map.Entry<String, BigDecimal> e : m.entrySet()) {
             lore.add("&7" + e.getKey() + ": " + (e.getValue().signum() >= 0 ? "&a" : "&c") + Money.fmt(cur, e.getValue()));
             if (!List.of("DEPOSIT", "WITHDRAW", "CAPITAL", "INVEST", "INVENTORY_PURCHASE",
-                    "SUBSIDY", "DIVIDEND", "CLOSURE").contains(e.getKey())) net = net.add(e.getValue());
+                    "SUBSIDY", "DIVIDEND", "CLOSURE", "SERVICE_SALE", "SERVICE_FEE").contains(e.getKey())) {
+                net = net.add(e.getValue());
+            }
         }
         lore.add("&fFlujo operativo neto: " + (net.signum() >= 0 ? "&a" : "&c") + Money.fmt(cur, net));
         return Items.of(Material.PAPER, title, lore);
