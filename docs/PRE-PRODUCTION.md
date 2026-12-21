@@ -1,4 +1,4 @@
-# Source-Economy — validación de preproducción
+# Source Economy — validación de preproducción
 
 Esta guía documenta las validaciones automatizadas que deben estar verdes antes de etiquetar un release. No depende de que el operador tenga un servidor Minecraft propio para ejecutar las pruebas de CI: el workflow crea servidores temporales y clientes simulados.
 
@@ -18,7 +18,7 @@ Esta guía documenta las validaciones automatizadas que deben estar verdes antes
 3. Validación del contenido del JAR y SQLite JDBC sombreado.
 4. Comparación byte a byte de dos builds para verificar reproducibilidad.
 5. Arranque real de Paper, Purpur y Spigot 1.21.11 con los módulos configurados.
-6. Prueba Paper con Vault, PlaceholderAPI y LuckPerms: servicio Bukkit SourceEconomyAPI, depósitos/retiros Vault, expansión PlaceholderAPI y recuperación tras restaurar/re-habilitar Source-Economy.
+6. Prueba Paper con Vault, PlaceholderAPI y LuckPerms: servicio Bukkit SourceEconomyAPI, depósitos/retiros Vault, expansión PlaceholderAPI y recuperación tras restaurar/re-habilitar Source Economy.
 7. Staging con cliente Minecraft simulado: 1.000 transferencias concurrentes y comprobación de conservación exacta del ledger.
 8. Terminación forzada del proceso después de reservar/quitar objetos y antes del commit; reinicio y verificación de reembolso exactamente una vez.
 9. Terminación forzada después del commit económico y antes de limpiar el diario; reinicio y verificación de que no se reembolsa dos veces.
