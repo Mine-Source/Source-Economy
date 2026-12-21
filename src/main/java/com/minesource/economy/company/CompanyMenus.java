@@ -182,13 +182,16 @@ public final class CompanyMenus {
         Runnable self = () -> accounting(p, c, back);
         long now = System.currentTimeMillis();
         CompletableFuture<Map<String, BigDecimal>> d = svc.report(c.id(), now - 86_400_000L), w = svc.report(c.id(), now - 7 * 86_400_000L), all = svc.report(c.id(), 0);
-        CompletableFuture.allOf(d, w, all).whenComplete((v, t) -> Tasks.sync(() -> {
+        CompletableFuture<BigDecimal> profit = svc.distributableProfit(c.id());
+        CompletableFuture.allOf(d, w, all, profit).whenComplete((v, t) -> Tasks.sync(() -> {
             if (t != null) { Msg.error(p, t); return; }
             new ButtonMenu(pl, p, "&bContabilidad: " + c.name(), 3, true, () -> List.of(
                     Btn.of(10, report("&e24 horas", d.join(), c.currency()), () -> {}),
                     Btn.of(12, report("&e7 días", w.join(), c.currency()), () -> {}),
                     Btn.of(14, report("&eTotal", all.join(), c.currency()), () -> {}),
-                    Btn.of(16, Items.of(Material.BOOK, "&bLibro mayor", "&7Últimos 300 movimientos"), () -> ledger(p, c, self)))).back(back).open();
+                    Btn.of(16, Items.of(Material.EMERALD, "&aBeneficio distribuible",
+                            "&7Disponible para dividendos: &f" + Money.fmt(c.currency(), profit.join())), () -> {}),
+                    Btn.of(22, Items.of(Material.BOOK, "&bLibro mayor", "&7Últimos 300 movimientos"), () -> ledger(p, c, self)))).back(back).open();
         }));
     }
 
@@ -197,9 +200,10 @@ public final class CompanyMenus {
         BigDecimal net = BigDecimal.ZERO;
         for (Map.Entry<String, BigDecimal> e : m.entrySet()) {
             lore.add("&7" + e.getKey() + ": " + (e.getValue().signum() >= 0 ? "&a" : "&c") + Money.fmt(cur, e.getValue()));
-            if (!e.getKey().equals("DEPOSIT") && !e.getKey().equals("WITHDRAW") && !e.getKey().equals("CAPITAL") && !e.getKey().equals("INVEST")) net = net.add(e.getValue());
+            if (!List.of("DEPOSIT", "WITHDRAW", "CAPITAL", "INVEST", "INVENTORY_PURCHASE",
+                    "SUBSIDY", "DIVIDEND", "CLOSURE").contains(e.getKey())) net = net.add(e.getValue());
         }
-        lore.add("&fResultado operativo: " + (net.signum() >= 0 ? "&a" : "&c") + Money.fmt(cur, net));
+        lore.add("&fFlujo operativo neto: " + (net.signum() >= 0 ? "&a" : "&c") + Money.fmt(cur, net));
         return Items.of(Material.PAPER, title, lore);
     }
 
