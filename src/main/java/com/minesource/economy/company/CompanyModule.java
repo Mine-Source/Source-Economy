@@ -23,6 +23,8 @@ public final class CompanyModule extends Module {
         try { svc.seedDefaults(); } catch (Exception e) { pl.getLogger().warning("Default companies: " + e); }
         menus = new CompanyMenus(pl, svc);
         pl.track(Tasks.timer(1200L, 1200L, svc::produce));
+        // Resume durable command-service deliveries after startup and retry failures with backoff.
+        pl.track(Tasks.timer(100L, 100L, svc::dispatchServiceDeliveries));
         long pay = Math.max(1, pl.getConfig().getLong("companies.payroll-interval-minutes", 60)) * 1200L;
         pl.track(Tasks.timer(pay, pay, svc::payroll));
         long div = Math.max(1, pl.getConfig().getLong("companies.dividend-interval-hours", 24)) * 72000L;
