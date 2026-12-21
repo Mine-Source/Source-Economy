@@ -12,7 +12,7 @@ commands:
   eco:
     description: Economy center (hub and administration)
     usage: /eco [give|take|set|reload|backup|restore] ...
-    aliases: [economy, ecocore]
+    aliases: [economy, sourceeconomy, ecocore]
   balance:
     description: Show balances
     usage: /balance [player]

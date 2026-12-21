@@ -4,10 +4,10 @@ Source Economy, developed by Mine Source, exposes `com.minesource.economy.api.So
 
 ## Obtain the service
 
-    RegisteredServiceProvider<EconomyAPI> registration =
-        Bukkit.getServicesManager().getRegistration(EconomyAPI.class);
+    RegisteredServiceProvider<SourceEconomyAPI> registration =
+        Bukkit.getServicesManager().getRegistration(SourceEconomyAPI.class);
     if (registration == null) return;
-    EconomyAPI economy = registration.getProvider();
+    SourceEconomyAPI economy = registration.getProvider();
 
 ## Read balances
 
@@ -68,4 +68,4 @@ PlaceholderAPI's preferred identifier is `sourceeconomy`. The legacy `economycor
 
 ## API stability
 
-EconomyAPI is the supported public API surface for Source Economy 1.0.x. The `com.economycore` namespace is retained during the staged compatibility migration; consumers should not treat internal implementation packages as stable. Internal classes under com.economycore.core and module packages are implementation details and are not covered by API compatibility guarantees.
+`SourceEconomyAPI` is the preferred public API surface for Source Economy 1.0.x. The original `EconomyAPI` remains registered as a compatibility service for existing integrations. The `com.economycore` namespace is retained during the staged compatibility migration; consumers should not treat internal implementation packages as stable. Internal classes under com.economycore.core and module packages are implementation details and are not covered by API compatibility guarantees.

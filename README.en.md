@@ -105,7 +105,7 @@ See [Configuration](docs/CONFIGURATION.md), [Permissions](docs/PERMISSIONS.md), 
 
 ## Public Bukkit API
 
-The service interface is com.economycore.api.EconomyAPI, registered through Bukkit's ServicesManager. Reads and writes return CompletableFuture; do not block the main server thread. Use BigDecimal for all amounts.
+The preferred service interface is `com.minesource.economy.api.SourceEconomyAPI`, registered through Bukkit's ServicesManager. The legacy `com.economycore.api.EconomyAPI` remains available for compatibility. Reads and writes return CompletableFuture; do not block the main server thread. Use BigDecimal for all amounts.
 
 See [API documentation](docs/API.md).
 

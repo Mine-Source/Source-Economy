@@ -143,7 +143,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 
 | Comando | Alias | Descripción |
 |---|---|---|
-| `/eco` | economy, ecocore | Centro administrativo. Incluye `give`, `take`, `set`, `reload`, `backup`, `restore`, `open` y los editores de módulos. Restore solo desde consola y sin jugadores conectados. |
+| `/eco` | economy, sourceeconomy, ecocore | Centro administrativo. Incluye `give`, `take`, `set`, `reload`, `backup`, `restore`, `open` y los editores de módulos. Restore solo desde consola y sin jugadores conectados. |
 | `/balance [jugador]` | bal, money | Ver saldos |
 | `/pay <jugador> <cantidad> [moneda]` | | Pagar a otro jugador |
 | `/baltop [moneda]` | balancetop | Ranking de riqueza |
@@ -237,7 +237,7 @@ Los textos están en `messages.yml` (español) y se pueden editar. `/eco reload`
 
 Esto solo afecta a lo que pasa por Vault. Si otro plugin trae comandos con el mismo nombre (`/pay`, `/balance`), desactívalos en ese plugin.
 
-**API de Bukkit.** `EconomyAPI` se registra en el `ServicesManager` para que otros plugins consulten y muevan dinero sin pasar por Vault.
+**API de Bukkit.** `SourceEconomyAPI` (`com.minesource.economy.api.SourceEconomyAPI`) se registra en el `ServicesManager` para que otros plugins consulten y muevan dinero sin pasar por Vault.
 
 ---
 
