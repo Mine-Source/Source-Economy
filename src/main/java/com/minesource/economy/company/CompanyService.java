@@ -330,12 +330,13 @@ public final class CompanyService {
                                     || rawProduceCost.signum() < 0 || rawProduceCost.signum() > 0 && produceCost.signum() <= 0) {
                                 throw new IllegalArgumentException("invalid product defaults");
                             }
+                            BigDecimal initialStockCost = Money.scale(cur, produceCost.multiply(BigDecimal.valueOf(stock)));
                             long productId = Sql.insert(tx,
                                     "INSERT INTO company_products(company,kind,name,material,price,stock,stock_cost,description,produce_amount,produce_interval_min,produce_cap,produce_cost,last_produce) "
-                                            + "VALUES(?,'PRODUCT',?,?,?,?, '0',?,?,?,?,?,?)",
-                                    id, Inv.pretty(material), material.name(), productPrice, stock, "",
+                                            + "VALUES(?,'PRODUCT',?,?,?,?,?,?,?,?,?,?,?)",
+                                    id, Inv.pretty(material), material.name(), productPrice, stock, initialStockCost, "",
                                     produceAmount, produceInterval, produceCap, produceCost, System.currentTimeMillis());
-                            if (stock > 0) inventoryBook(tx, id, productId, "CONTRIBUTION", stock, BigDecimal.ZERO, null);
+                            if (stock > 0) inventoryBook(tx, id, productId, "CONTRIBUTION", stock, initialStockCost, null);
                         } catch (RuntimeException invalidProduct) {
                             pl.getLogger().warning("Se omitió un producto predeterminado de '" + id + "': " + invalidProduct.getMessage());
                         }
