@@ -394,6 +394,7 @@ public final class CompanyService {
                 for (Product product : Sql.list(tx,
                         "SELECT * FROM company_products WHERE company=? AND active=1 AND kind='PRODUCT'",
                         CompanyModels::product, id)) {
+                    if (product.stock() < 0 || product.stockCost().signum() < 0) throw new EcoException("invalid-amount");
                     if (product.stock() > 0) {
                         Mailbox.add(tx, inventoryRecipient, Inv.decodeOr(product.itemData(), product.material()),
                                 product.stock(), "company-disband");
@@ -1085,7 +1086,7 @@ public final class CompanyService {
             Company company = load(tx, pr.company());
             need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
             UUID stockRecipient = company.ceo().isEmpty() ? u : UUID.fromString(company.ceo());
-            if (pr.stockCost().signum() < 0) throw new EcoException("invalid-amount");
+            if (pr.stock() < 0 || pr.stockCost().signum() < 0) throw new EcoException("invalid-amount");
             if (pr.kind().equals("PRODUCT") && pr.stock() > 0) {
                 // Company inventory belongs to the company, not whichever director removes the listing.
                 Mailbox.add(tx, stockRecipient, Inv.decodeOr(pr.itemData(), pr.material()), pr.stock(), "company-return");
