@@ -11,7 +11,7 @@ import java.util.UUID;
 final class MailboxStore {
     private MailboxStore() {}
 
-    record Claim(long id, String token, int claimAmount, int baseline, int amount) {}
+    record Claim(long id, String token, int claimAmount, int baseline, int amount, String source) {}
     private record Receipt(String owner, String payloadHash, int amount, String source) {}
     record ItemState(String owner, String payloadHash, int amount, int baseline, String source, String state) {}
     record QuarantineRecord(long id, long pendingItemId, String owner, int amount, String source,
@@ -107,9 +107,17 @@ final class MailboxStore {
     }
 
     static List<Claim> claims(Tx tx, UUID owner) throws SQLException {
-        return Sql.list(tx, "SELECT id,claim_token,claim_amount,claim_baseline,amount FROM pending_items "
+        return Sql.list(tx, "SELECT id,claim_token,claim_amount,claim_baseline,amount,source FROM pending_items "
                         + "WHERE owner=? AND claim_token IS NOT NULL ORDER BY id",
-                rs -> new Claim(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getInt(4), rs.getInt(5)), owner);
+                rs -> new Claim(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getInt(4),
+                        rs.getInt(5), rs.getString(6)), owner);
+    }
+
+    static Claim claim(Tx tx, long rowId, UUID owner) throws SQLException {
+        return Sql.one(tx, "SELECT id,claim_token,claim_amount,claim_baseline,amount,source FROM pending_items "
+                        + "WHERE id=? AND owner=? AND claim_token IS NOT NULL",
+                rs -> new Claim(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getInt(4),
+                        rs.getInt(5), rs.getString(6)), rowId, owner);
     }
 
     static List<Mailbox.Row> claimable(Tx tx, UUID owner, int limit) throws SQLException {
