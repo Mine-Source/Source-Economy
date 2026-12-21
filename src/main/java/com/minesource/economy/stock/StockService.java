@@ -241,8 +241,9 @@ public final class StockService {
             Member m = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, company, u.toString());
             boolean ceo = m != null && m.role().equals("CEO");
             if (!ceo && !adminAllowed) throw new EcoException("no-permission");
-            if (shares <= 0 || price == null || price.signum() <= 0
-                    || c.ipoRemaining() < 0 || c.ipoRemaining() > Integer.MAX_VALUE - shares) {
+            if (shares <= 0 || price == null || price.signum() <= 0 || c.totalShares() <= 0
+                    || c.ipoRemaining() < 0 || c.ipoRemaining() > c.totalShares()
+                    || c.ipoRemaining() > Integer.MAX_VALUE - shares) {
                 throw new EcoException("invalid-amount");
             }
             if (ceo && !c.ceo().isEmpty()) {
