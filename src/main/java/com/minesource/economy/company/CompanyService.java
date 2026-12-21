@@ -558,6 +558,9 @@ public final class CompanyService {
                             + "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                     id, kind, name, data, mat, Money.scale(company.currency(), price),
                     kind.equals("SERVICE") ? -1 : stock, totalCost, "", command, System.currentTimeMillis());
+            if (stock > 0) inventoryBook(tx, id, productId,
+                    totalCost.signum() > 0 ? "PURCHASE" : "CONTRIBUTION",
+                    stock, totalCost, operation == null ? null : operation.operationId());
             if (operation != null) Mailbox.commitItemOperation(tx, operation);
             return productId;
         });
@@ -609,6 +612,9 @@ public final class CompanyService {
                             + "WHERE id=? AND active=1 AND stock>=0 AND stock<=? AND stock_cost=?",
                     qty, nextCost, productId, Integer.MAX_VALUE - qty, pr.stockCost().toPlainString());
             if (changed != 1) throw new EcoException("invalid-amount");
+            inventoryBook(tx, pr.company(), productId,
+                    totalCost.signum() > 0 ? "PURCHASE" : "CONTRIBUTION",
+                    qty, totalCost, operation.operationId());
             Mailbox.commitItemOperation(tx, operation);
             return null;
         });
@@ -687,6 +693,7 @@ public final class CompanyService {
                                 + "WHERE id=? AND active=1 AND stock>=? AND stock_cost=?",
                         qty, remainingStockCost, pr.id(), qty, pr.stockCost().toPlainString());
                 if (changed != 1) throw new EcoException("out-of-stock");
+                inventoryBook(tx, c.id(), pr.id(), "COGS", qty, cogs.negate(), operationId);
                 Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty,
                         "company:" + c.name(), operationId + ":item");
             } else if (pr.command() != null && !pr.command().isEmpty()) {
