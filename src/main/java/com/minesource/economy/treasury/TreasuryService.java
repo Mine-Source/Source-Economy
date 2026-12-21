@@ -342,7 +342,7 @@ public final class TreasuryService {
             }
             pl.db().tx(tx -> {
                 Long dbLast = Sql.one(tx, "SELECT last FROM reward_cooldowns WHERE reward_id=? AND player=?", rs2 -> rs2.getLong(1), r.id(), u.toString());
-                if (dbLast != null && now - dbLast < r.cooldown() * 1000L) return false;
+                if (dbLast != null && now - dbLast < Math.max(r.cooldown(), 1) * 1000L) return false;
                 Acct from = r.source().equals("SYSTEM") ? Acct.SYSTEM : Acct.TREASURY;
                 Tx.Mark mk = tx.savepoint("reward");
                 try {
