@@ -25,8 +25,10 @@ public final class Surveillance {
         if (!pl.getConfig().getBoolean("analytics.manipulation.enabled", true)) return;
         int windowMin = Math.max(5, pl.getConfig().getInt("analytics.manipulation.window-minutes", 60));
         int washMin = Math.max(2, pl.getConfig().getInt("analytics.manipulation.wash-min-trades", 6));
-        BigDecimal movePct = new BigDecimal(pl.getConfig().getString("analytics.manipulation.price-move-percent", "15"));
-        BigDecimal dominance = new BigDecimal(pl.getConfig().getString("analytics.manipulation.dominance-percent", "60"));
+        BigDecimal movePct = new BigDecimal(pl.getConfig().getString("analytics.manipulation.price-move-percent", "15"))
+                .max(BigDecimal.ZERO);
+        BigDecimal dominance = new BigDecimal(pl.getConfig().getString("analytics.manipulation.dominance-percent", "60"))
+                .max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
         int minTrades = Math.max(3, pl.getConfig().getInt("analytics.manipulation.min-trades", 5));
         long now = System.currentTimeMillis();
         pl.db().tx(tx -> {
@@ -51,6 +53,7 @@ public final class Surveillance {
         Map<String, long[]> pairs = new HashMap<>(); // key -> {count, qty, dirMask}
         Map<String, String[]> who = new HashMap<>();
         for (Trade t : list) {
+            if (t.qty() <= 0 || t.price().signum() <= 0 || t.buyer() == null || t.seller() == null) continue;
             boolean ab = t.buyer().compareTo(t.seller()) < 0;
             String a = ab ? t.buyer() : t.seller();
             String b = ab ? t.seller() : t.buyer();
@@ -74,9 +77,12 @@ public final class Surveillance {
     }
 
     private void priceDriven(Tx tx, String ticker, List<Trade> list, int minTrades, BigDecimal movePct, BigDecimal dominance, long now) throws SQLException {
-        if (list.size() < minTrades) return;
-        BigDecimal first = list.get(0).price();
-        BigDecimal last = list.get(list.size() - 1).price();
+        List<Trade> validTrades = list.stream()
+                .filter(t -> t.qty() > 0 && t.price().signum() > 0 && t.buyer() != null && t.seller() != null)
+                .toList();
+        if (validTrades.size() < minTrades) return;
+        BigDecimal first = validTrades.get(0).price();
+        BigDecimal last = validTrades.get(validTrades.size() - 1).price();
         if (first.signum() <= 0) return;
         BigDecimal change = last.subtract(first).multiply(BigDecimal.valueOf(100))
                 .divide(first, 2, RoundingMode.HALF_UP);
@@ -85,8 +91,7 @@ public final class Surveillance {
         Map<String, long[]> volumeByPlayer = new HashMap<>(); // {buyer-side qty, seller-side qty}
         long totalBuyerVolume = 0L;
         long totalSellerVolume = 0L;
-        for (Trade trade : list) {
-            if (trade.qty() <= 0) continue;
+        for (Trade trade : validTrades) {
             volumeByPlayer.computeIfAbsent(trade.buyer(), ignored -> new long[2])[0] += trade.qty();
             volumeByPlayer.computeIfAbsent(trade.seller(), ignored -> new long[2])[1] += trade.qty();
             totalBuyerVolume += trade.qty();
