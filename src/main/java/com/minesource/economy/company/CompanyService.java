@@ -1149,7 +1149,14 @@ public final class CompanyService {
 
     private BigDecimal dividendTx(Tx tx, Company c, BigDecimal perShare, String operationId) throws SQLException {
         perShare = perShare.setScale(8, RoundingMode.DOWN);
-        List<String[]> holders = Sql.list(tx, "SELECT owner, shares FROM holdings WHERE company=? AND shares>0", rs -> new String[]{rs.getString(1), rs.getString(2)}, c.id());
+        List<String[]> holders = Sql.list(tx,
+                "SELECT owner,SUM(shares) FROM ("
+                        + "SELECT owner,shares FROM holdings WHERE company=? AND shares>0 "
+                        + "UNION ALL "
+                        + "SELECT owner,amount-filled AS shares FROM stock_orders "
+                        + "WHERE company=? AND side='SELL' AND state='OPEN' AND amount>filled"
+                        + ") GROUP BY owner",
+                rs -> new String[]{rs.getString(1), rs.getString(2)}, c.id(), c.id());
         BigDecimal total = BigDecimal.ZERO;
         for (String[] h : holders) total = total.add(Money.scale(c.currency(), perShare.multiply(new BigDecimal(h[1]))));
         if (total.signum() <= 0) throw new EcoException("dividend-zero");
@@ -1185,8 +1192,14 @@ public final class CompanyService {
         pl.db().tx(tx -> {
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1 AND CAST(auto_div_pct AS REAL)>0",
                     CompanyModels::company)) {
-                Long held = Sql.one(tx, "SELECT SUM(shares) FROM holdings WHERE company=?",
-                        rs -> rs.getLong(1), c.id());
+                Long held = Sql.one(tx,
+                        "SELECT SUM(shares) FROM ("
+                                + "SELECT shares FROM holdings WHERE company=? AND shares>0 "
+                                + "UNION ALL "
+                                + "SELECT amount-filled AS shares FROM stock_orders "
+                                + "WHERE company=? AND side='SELL' AND state='OPEN' AND amount>filled"
+                                + ")",
+                        rs -> rs.getLong(1), c.id(), c.id());
                 if (held == null || held <= 0) continue;
                 String profitRaw = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
                         rs -> rs.getString(1), c.id());
