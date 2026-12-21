@@ -825,9 +825,13 @@ public final class CompanyService {
                 long ns = produced > Integer.MAX_VALUE - (long) pr.stock()
                         ? Integer.MAX_VALUE : pr.stock() + produced;
                 if (pr.produceCap() > 0) ns = Math.min(ns, Math.max(pr.produceCap(), pr.stock()));
-                Sql.exec(tx, "UPDATE company_products SET stock=?, last_produce=last_produce+? "
+                int actualAdded = (int) (ns - pr.stock());
+                int changed = Sql.exec(tx, "UPDATE company_products SET stock=?, last_produce=last_produce+? "
                                 + "WHERE id=? AND active=1 AND kind='PRODUCT' AND stock=? AND last_produce=?",
                         (int) ns, cycles * due, pr.id(), pr.stock(), pr.lastProduce());
+                if (changed == 1 && actualAdded > 0) {
+                    inventoryBook(tx, pr.company(), pr.id(), "PRODUCTION", actualAdded, BigDecimal.ZERO, null);
+                }
             }
             return null;
         });
