@@ -559,6 +559,8 @@ public final class CompanyService {
         String mat = normalized == null ? null : normalized.getType().name();
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             Company company = load(tx, id);
+            BigDecimal scaledPrice = Money.scale(company.currency(), price);
+            if (scaledPrice.signum() <= 0) throw new EcoException("invalid-amount");
             Member manager = need(tx, id, u, "PRODUCTS", adminAllowed);
             int maxProducts = Math.max(1, Math.min(500, pl.getConfig().getInt("companies.max-products", 100)));
             if (Sql.count(tx, "SELECT COUNT(*) FROM company_products WHERE company=? AND active=1", id) >= maxProducts) {
@@ -580,7 +582,7 @@ public final class CompanyService {
             long productId = Sql.insert(tx,
                     "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,stock_cost,description,command,last_produce) "
                             + "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                    id, kind, name, data, mat, Money.scale(company.currency(), price),
+                    id, kind, name, data, mat, scaledPrice,
                     kind.equals("SERVICE") ? -1 : stock, totalCost, "", command, System.currentTimeMillis());
             if (stock > 0) inventoryBook(tx, id, productId,
                     totalCost.signum() > 0 ? "PURCHASE" : "CONTRIBUTION",
@@ -1015,16 +1017,17 @@ public final class CompanyService {
     }
 
     public CompletableFuture<Void> setProductPrice(Player p, long productId, BigDecimal price, boolean admin) {
-        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        if (p == null || price == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         boolean adminAllowed = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
-            if (pr == null) throw new EcoException("product-gone");
+            if (pr == null || !pr.active()) throw new EcoException("product-gone");
             Company c = load(tx, pr.company());
             need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
-            if (price.signum() <= 0) throw new EcoException("invalid-amount");
-            Sql.exec(tx, "UPDATE company_products SET price=? WHERE id=?", Money.scale(c.currency(), price), productId);
+            BigDecimal scaledPrice = Money.scale(c.currency(), price);
+            if (scaledPrice.signum() <= 0) throw new EcoException("invalid-amount");
+            Sql.exec(tx, "UPDATE company_products SET price=? WHERE id=? AND active=1", scaledPrice, productId);
             return null;
         });
     }
