@@ -4,6 +4,7 @@ import com.minesource.economy.core.Alerts;
 import com.minesource.economy.core.SourceEconomyPlugin;
 import com.minesource.economy.core.Players;
 import com.minesource.economy.core.Sql;
+import com.minesource.economy.core.Money;
 import com.minesource.economy.core.Tx;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -25,10 +26,10 @@ public final class Surveillance {
         if (!pl.getConfig().getBoolean("analytics.manipulation.enabled", true)) return;
         int windowMin = Math.max(5, pl.getConfig().getInt("analytics.manipulation.window-minutes", 60));
         int washMin = Math.max(2, pl.getConfig().getInt("analytics.manipulation.wash-min-trades", 6));
-        BigDecimal movePct = new BigDecimal(pl.getConfig().getString("analytics.manipulation.price-move-percent", "15"))
-                .max(BigDecimal.ONE);
-        BigDecimal dominance = new BigDecimal(pl.getConfig().getString("analytics.manipulation.dominance-percent", "60"))
-                .max(BigDecimal.ONE).min(BigDecimal.valueOf(100));
+        BigDecimal movePct = Money.dec(pl.getConfig().getString("analytics.manipulation.price-move-percent", "15"),
+                BigDecimal.valueOf(15)).max(BigDecimal.ONE);
+        BigDecimal dominance = Money.dec(pl.getConfig().getString("analytics.manipulation.dominance-percent", "60"),
+                BigDecimal.valueOf(60)).max(BigDecimal.ONE).min(BigDecimal.valueOf(100));
         int minTrades = Math.max(3, pl.getConfig().getInt("analytics.manipulation.min-trades", 5));
         long now = System.currentTimeMillis();
         pl.db().tx(tx -> {
