@@ -347,8 +347,8 @@ public final class CompanyMenus {
                     pr.kind().equals("PRODUCT") ? (pr.stockCostKnown()
                             ? "&7Costo de inventario: &f" + Money.fmt(cur, pr.stockCost())
                             : "&eCosto de inventario pendiente; sus ventas no generan dividendos") : "",
-                    pr.kind().equals("SERVICE") && pr.command() != null && !pr.command().isBlank()
-                            ? "&eServicio externo: sus ventas no generan dividendos hasta verificar entrega y costos" : "",
+                    pr.kind().equals("SERVICE")
+                            ? "&eServicio: sus ventas no generan dividendos hasta verificar entrega y costos" : "",
                     pr.kind().equals("PRODUCT") && !pr.stockCostKnown() && pr.produceAmount() > 0
                             ? "&eProducción pausada hasta liquidar stock sin costo registrado" : "",
                     pr.produceAmount() > 0 ? "&7Produce &f" + pr.produceAmount() + " &7cada &f" + pr.produceInterval()
