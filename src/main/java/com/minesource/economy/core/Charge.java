@@ -71,10 +71,20 @@ public final class Charge {
                     return true;
                 } catch (TimeoutException unresolved) {
                     releaseImmediately = false;
-                    operation.future().whenComplete((result, error) -> releasePending(pendingKey, a));
-                    pl.getLogger().severe("Charge commit did not resolve within the bounded settle window; action denied. "
-                            + "The player's charge reservation remains active until SQLite reports commit or rollback.");
-                    return false;
+                    operation.future().whenComplete((result, error) -> {
+                        releasePending(pendingKey, a);
+                        if (error != null) {
+                            pl.getLogger().log(java.util.logging.Level.SEVERE,
+                                    "Anvil action was allowed while its fee commit was unresolved; the transaction later failed.",
+                                    Db.unwrap(error));
+                            Tasks.sync(() -> {
+                                if (p.isOnline()) Msg.send(p, "sink-charge-unconfirmed");
+                            });
+                        }
+                    });
+                    pl.getLogger().severe("Charge commit crossed its boundary but did not settle in time. "
+                            + "The action is allowed to prevent a later debit after a denied action; the reservation remains until SQLite resolves.");
+                    return true;
                 }
             } catch (InterruptedException interrupted) {
                 if (operation.cancelBeforeCommit()) {
@@ -86,9 +96,20 @@ public final class Charge {
                     return true;
                 } catch (TimeoutException unresolved) {
                     releaseImmediately = false;
-                    operation.future().whenComplete((result, error) -> releasePending(pendingKey, a));
-                    pl.getLogger().severe("Interrupted Charge commit did not settle in time; reservation retained until outcome.");
-                    return false;
+                    operation.future().whenComplete((result, error) -> {
+                        releasePending(pendingKey, a);
+                        if (error != null) {
+                            pl.getLogger().log(java.util.logging.Level.SEVERE,
+                                    "Interrupted anvil action was allowed while its fee commit was unresolved; the transaction later failed.",
+                                    Db.unwrap(error));
+                            Tasks.sync(() -> {
+                                if (p.isOnline()) Msg.send(p, "sink-charge-unconfirmed");
+                            });
+                        }
+                    });
+                    pl.getLogger().severe("Interrupted Charge commit did not settle in time. "
+                            + "The action is allowed to prevent a later debit after a denied action; reservation retained until outcome.");
+                    return true;
                 } catch (Exception failure) {
                     return false;
                 } finally {
