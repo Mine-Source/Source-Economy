@@ -52,10 +52,30 @@ public final class SinkSettings {
         if (key == null || !DEFS.containsKey(key) || value == null) {
             return java.util.concurrent.CompletableFuture.failedFuture(new IllegalArgumentException("Unknown sink setting"));
         }
+        String normalized = value.trim();
+        if ("destination".equals(key)) {
+            if (!"BURN".equalsIgnoreCase(normalized) && !"TREASURY".equalsIgnoreCase(normalized)) {
+                return java.util.concurrent.CompletableFuture.failedFuture(new IllegalArgumentException("Invalid sink destination"));
+            }
+            normalized = normalized.toUpperCase(java.util.Locale.ROOT);
+        } else {
+            BigDecimal parsed;
+            try { parsed = new BigDecimal(normalized); }
+            catch (NumberFormatException invalid) {
+                return java.util.concurrent.CompletableFuture.failedFuture(new IllegalArgumentException("Invalid sink amount"));
+            }
+            if (parsed.signum() < 0
+                    || "inactivity.percent-per-day".equals(key) && parsed.compareTo(BigDecimal.valueOf(100)) > 0
+                    || "inactivity.days".equals(key) && parsed.compareTo(BigDecimal.valueOf(36_500)) > 0) {
+                return java.util.concurrent.CompletableFuture.failedFuture(new IllegalArgumentException("Sink setting out of range"));
+            }
+            normalized = parsed.stripTrailingZeros().toPlainString();
+        }
+        String stored = normalized;
         return pl.db().tx(tx -> {
             Sql.exec(tx, "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                    "sinks." + key, value);
+                    "sinks." + key, stored);
             return null;
-        }).thenRun(() -> values.put(key, value));
+        }).thenRun(() -> values.put(key, stored));
     }
 }
