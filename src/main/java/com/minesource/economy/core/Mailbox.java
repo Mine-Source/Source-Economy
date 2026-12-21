@@ -772,7 +772,7 @@ public final class Mailbox implements Listener {
             if (!unresolved.isEmpty()) {
                 QUARANTINED.add(owner);
                 unlockIfNoActiveOperations(owner);
-                pl.getLogger().severe("Mailbox claim quarantined for manual reconciliation; no items were reissued and the player's inventory was unlocked. owner="
+                pl.getLogger().severe("Mailbox claim quarantined for manual reconciliation; no items were reissued and the player's inventory remains locked until an administrator retries recovery. owner="
                         + owner + " unresolvedClaims=" + unresolved);
                 loadPending(p, 0, 0);
                 return;
@@ -1198,8 +1198,35 @@ public final class Mailbox implements Listener {
         if (p != null) deliver(p);
     }
 
+    public static CompletableFuture<Boolean> retryRecovery(UUID owner, String actor) {
+        if (owner == null || actor == null || actor.isBlank()) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
+        plugin.db().tx(tx -> {
+            Audit.log(tx, actor, "mailbox.recovery.retry", owner.toString(), "administrator requested recovery retry");
+            return null;
+        }).whenComplete((ignored, error) -> Tasks.sync(() -> {
+            if (error != null) {
+                result.completeExceptionally(Db.unwrap(error));
+                return;
+            }
+            Player player = Bukkit.getPlayer(owner);
+            if (player == null) {
+                result.complete(false);
+                return;
+            }
+            QUARANTINED.remove(owner);
+            deliver(player);
+            result.complete(true);
+        }));
+        return result;
+    }
+
     private static boolean locked(Player p) {
-        return LOCKED.contains(p.getUniqueId());
+        UUID owner = p.getUniqueId();
+        return LOCKED.contains(owner) || QUARANTINED.contains(owner);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
