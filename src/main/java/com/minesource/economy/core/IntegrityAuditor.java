@@ -304,8 +304,15 @@ public final class IntegrityAuditor {
                 "SELECT CAST(p.id AS TEXT) FROM company_products p LEFT JOIN companies c ON c.id=p.company "
                         + "WHERE c.id IS NULL ORDER BY p.id LIMIT 8", now);
         auditRelation(tx, "company_products_negative_stock", "Company products with negative stock",
-                "SELECT COUNT(*) FROM company_products WHERE stock<0",
-                "SELECT CAST(id AS TEXT) FROM company_products WHERE stock<0 ORDER BY id LIMIT 8", now);
+                "SELECT COUNT(*) FROM company_products WHERE kind='PRODUCT' AND stock<0",
+                "SELECT CAST(id AS TEXT) FROM company_products WHERE kind='PRODUCT' AND stock<0 ORDER BY id LIMIT 8", now);
+        auditRelation(tx, "company_inventory_ledger_product", "Inventory movements without a product",
+                "SELECT COUNT(*) FROM company_inventory_ledger l LEFT JOIN company_products p ON p.id=l.product_id WHERE p.id IS NULL",
+                "SELECT CAST(l.id AS TEXT) FROM company_inventory_ledger l LEFT JOIN company_products p ON p.id=l.product_id "
+                        + "WHERE p.id IS NULL ORDER BY l.id LIMIT 8", now);
+        auditRelation(tx, "company_inventory_ledger_negative_quantity", "Inventory movements with negative quantities",
+                "SELECT COUNT(*) FROM company_inventory_ledger WHERE quantity<0",
+                "SELECT CAST(id AS TEXT) FROM company_inventory_ledger WHERE quantity<0 ORDER BY id LIMIT 8", now);
         auditRelation(tx, "company_ledger_company", "Company ledger rows without a company",
                 "SELECT COUNT(*) FROM company_ledger l LEFT JOIN companies c ON c.id=l.company WHERE c.id IS NULL",
                 "SELECT CAST(l.id AS TEXT) FROM company_ledger l LEFT JOIN companies c ON c.id=l.company "
