@@ -23,12 +23,15 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.view.AnvilView;
@@ -37,6 +40,7 @@ import org.bukkit.inventory.ItemStack;
 /** Money sinks that keep long-term inflation under control: anvil fee, upkeep of shops/companies, inactivity decay. */
 public final class SinksModule extends Module implements Listener {
     private SinkSettings set;
+    private final Set<String> onlinePlayers = ConcurrentHashMap.newKeySet();
 
     @Override public String id() { return "sinks"; }
     @Override public String title() { return "&cSumideros"; }
@@ -48,8 +52,19 @@ public final class SinksModule extends Module implements Listener {
     public void enable() {
         set = new SinkSettings(pl);
         pl.getServer().getPluginManager().registerEvents(this, pl);
-        long min = Math.max(5, pl.getConfig().getLong("sinks.interval-minutes", 60));
+        for (Player player : Bukkit.getOnlinePlayers()) onlinePlayers.add(player.getUniqueId().toString());
+        long min = Math.max(5L, Math.min(1_440L, pl.getConfig().getLong("sinks.interval-minutes", 60L)));
         pl.track(Tasks.timer(min * 1200L, min * 1200L, () -> run(min)));
+    }
+
+    @EventHandler
+    public void onJoin(PlayerJoinEvent event) {
+        onlinePlayers.add(event.getPlayer().getUniqueId().toString());
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        onlinePlayers.remove(event.getPlayer().getUniqueId().toString());
     }
 
     private Acct dest() { return set.burn() ? Acct.SYSTEM : Acct.TREASURY; }
@@ -78,8 +93,6 @@ public final class SinksModule extends Module implements Listener {
 
     /** Periodic job: prorated upkeep and inactivity decay. Runs on the main thread, writes on the DB thread. */
     private void run(long intervalMin) {
-        Set<String> online = new HashSet<>();
-        for (Player p : Bukkit.getOnlinePlayers()) online.add(p.getUniqueId().toString());
         long now = System.currentTimeMillis();
         long periodKey = Math.floorDiv(now, Math.max(1L, intervalMin) * 60_000L);
         BigDecimal frac = BigDecimal.valueOf(intervalMin).divide(BigDecimal.valueOf(1440), 8, RoundingMode.HALF_UP);
@@ -172,7 +185,7 @@ public final class SinksModule extends Module implements Listener {
                     Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.currency',?)", last[1]);
 
                     for (String[] r : rows) {
-                        if (online.contains(r[0])) continue;
+                        if (onlinePlayers.contains(r[0])) continue;
                         Tx.Mark mark = tx.savepoint("sinkdecay");
                         try {
                             UUID.fromString(r[0]);
