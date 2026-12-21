@@ -116,8 +116,8 @@ public final class CompanyMenus {
                     if (adm || m.has("PRODUCTS")) l.add(Btn.of(24, Items.of(Material.CRAFTING_TABLE, "&eProductos y servicios", "&7Crear, reponer, precio, quitar"), () -> manageProducts(p, id, self)));
                     if (adm || m.has("ACCOUNTING")) l.add(Btn.of(25, Items.of(Material.WRITABLE_BOOK, "&bContabilidad", "&7Ingresos, gastos y libro mayor"), () -> accounting(p, c, self)));
                     if (adm || m.has("DIVIDENDS")) l.add(Btn.of(31, Items.of(Material.EMERALD, "&aDividendos", "&7Pagar a accionistas, reparto automático: &f" + c.autoDivPct() + "%"), () -> dividends(p, c, self)));
-                    if (adm || m.role().equals("CEO")) l.add(Btn.of(33, Items.of(Material.TNT, "&cDisolver empresa", "&7La caja pasa al CEO"), () ->
-                            ConfirmMenu.ask(pl, p, "&cDisolver " + c.name(), List.of("&7Esta acción no se puede deshacer"), () ->
+                    if (adm || m.role().equals("CEO")) l.add(Btn.of(33, Items.of(Material.TNT, "&cDisolver empresa", "&7Liquida saldo y devuelve inventario al CEO"), () ->
+                            ConfirmMenu.ask(pl, p, "&cDisolver " + c.name(), List.of("&7El saldo se liquida entre accionistas.", "&7El inventario de empresas de jugador vuelve al CEO."), () ->
                                     act(p, svc.disband(p, id, adm), "saved", back), self)));
                 }
                 if (adm) l.add(Btn.of(32, Items.of(Material.COMMAND_BLOCK, "&cAdmin: asignar CEO"), () ->
