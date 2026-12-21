@@ -128,6 +128,10 @@ public final class CompanyService {
         if (amount != null && amount.signum() > 0) adjustDistributableProfit(tx, company, amount.negate());
     }
 
+    private static boolean authorizedAdmin(Player p, boolean requested) {
+        return requested && p != null && p.hasPermission("sourceeconomy.company.admin");
+    }
+
     // ---------- permissions ----------
     private Member need(Tx tx, String company, UUID actor, String flag, boolean admin) throws SQLException {
         Member m = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, company, actor.toString());
@@ -254,6 +258,7 @@ public final class CompanyService {
                 || operationId == null || operationId.isBlank() || operationId.length() > 120) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
@@ -297,6 +302,7 @@ public final class CompanyService {
                 || operationId == null || operationId.isBlank() || operationId.length() > 64) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
@@ -322,6 +328,7 @@ public final class CompanyService {
                 || operationId == null || operationId.isBlank() || operationId.length() > 64) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
@@ -341,6 +348,8 @@ public final class CompanyService {
 
     // ---------- staff ----------
     public CompletableFuture<Void> hire(Player p, String id, String target, String role, BigDecimal salary, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
@@ -358,6 +367,8 @@ public final class CompanyService {
     }
 
     public CompletableFuture<Void> fire(Player p, String id, String memberUuid, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Member me = need(tx, id, u, "FIRE", admin);
@@ -371,6 +382,8 @@ public final class CompanyService {
     }
 
     public CompletableFuture<Void> setSalary(Player p, String id, String memberUuid, BigDecimal salary, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
@@ -382,6 +395,8 @@ public final class CompanyService {
     }
 
     public CompletableFuture<Void> setRole(Player p, String id, String memberUuid, String role, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Member me = need(tx, id, u, null, admin);
@@ -405,6 +420,8 @@ public final class CompanyService {
     }
 
     public CompletableFuture<Void> toggleFlag(Player p, String id, String memberUuid, String flag, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Member me = need(tx, id, u, null, admin);
@@ -421,6 +438,8 @@ public final class CompanyService {
 
     // ---------- products ----------
     public CompletableFuture<Long> addProduct(Player p, String id, String kind, String name, ItemStack tmpl, int stock, BigDecimal price, String command, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         boolean canCreateCommands = p.hasPermission("sourceeconomy.admin");
         if (!"PRODUCT".equals(kind) && !"SERVICE".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
@@ -460,6 +479,8 @@ public final class CompanyService {
 
     /** Reserves stock deposits durably before updating the company inventory. */
     public CompletableFuture<Void> addStock(Player p, long productId, ItemStack template, int qty, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         if (qty <= 0 || qty > 100_000 || template == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         final ItemOperation operation;
@@ -712,6 +733,7 @@ public final class CompanyService {
                 || operationId.isBlank() || operationId.length() > 64) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("COMPANY_DIVIDEND", u.toString(), id,
@@ -800,6 +822,8 @@ public final class CompanyService {
     }
 
     public CompletableFuture<Void> setAutoDiv(Player p, String id, BigDecimal pct, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             load(tx, id);
@@ -811,6 +835,8 @@ public final class CompanyService {
     }
 
     public CompletableFuture<Void> setProductPrice(Player p, long productId, BigDecimal price, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
@@ -824,6 +850,8 @@ public final class CompanyService {
     }
 
     public CompletableFuture<Void> removeProduct(Player p, long productId, boolean admin) {
+        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        admin = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
