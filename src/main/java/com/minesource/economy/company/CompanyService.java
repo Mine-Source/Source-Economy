@@ -1170,21 +1170,24 @@ public final class CompanyService {
             Company company = load(tx, pr.company());
             need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
             UUID stockRecipient = company.ceo().isEmpty() ? u : UUID.fromString(company.ceo());
-            if (pr.stock() < 0 || pr.stockCost().signum() < 0) throw new EcoException("invalid-amount");
+            if (pr.stock() < 0 || pr.stockCostKnown() && pr.stockCost().signum() < 0) {
+                throw new EcoException("invalid-amount");
+            }
             if (pr.kind().equals("PRODUCT") && pr.stock() > 0) {
                 // Company inventory belongs to the company, not whichever director removes the listing.
                 Mailbox.add(tx, stockRecipient, Inv.decodeOr(pr.itemData(), pr.material()), pr.stock(), "company-return");
             }
-            if (pr.stock() > 0 || pr.stockCost().signum() > 0) {
+            BigDecimal removedCost = pr.stockCostKnown() ? pr.stockCost() : BigDecimal.ZERO;
+            if (pr.stock() > 0 || removedCost.signum() > 0) {
                 inventoryBook(tx, pr.company(), productId, "TRANSFER_OUT",
-                        Math.max(0, pr.stock()), pr.stockCost().negate(), null);
+                        Math.max(0, pr.stock()), removedCost.negate(), null);
             }
-            if (pr.stockCost().signum() > 0) {
-                // Returning inventory removes its asset basis; do not leave it eligible for dividends.
-                adjustDistributableProfit(tx, pr.company(), pr.stockCost().negate());
+            if (removedCost.signum() > 0) {
+                // Returning inventory removes its known asset basis; do not leave it eligible for dividends.
+                adjustDistributableProfit(tx, pr.company(), removedCost.negate());
             }
             int removed = Sql.exec(tx,
-                    "UPDATE company_products SET active=0,stock=0,stock_cost='0' WHERE id=? AND active=1",
+                    "UPDATE company_products SET active=0,stock=0,stock_cost='0',stock_cost_known=1 WHERE id=? AND active=1",
                     productId);
             if (removed != 1) throw new EcoException("product-gone");
             return null;
