@@ -296,12 +296,13 @@ public final class TreasuryService {
                 || cooldown < 0 || cooldown > 31_536_000 || amount.signum() <= 0) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        int safeCooldown = Math.max(cooldown, 1);
         String actor = p.getName();
         return pl.db().tx(tx -> {
             BigDecimal scaled = Money.scale(cur, amount);
             if (scaled.signum() <= 0) throw new EcoException("invalid-amount");
             Sql.exec(tx, "INSERT INTO rewards(name,trigger_type,trigger_key,currency,amount,source,cooldown_sec,active) VALUES(?,?,?,?,?,?,?,1)",
-                    safeName, safeTrigger, safeKey, cur, scaled, safeSource, cooldown);
+                    safeName, safeTrigger, safeKey, cur, scaled, safeSource, safeCooldown);
             Audit.log(tx, actor, "reward.create", safeName, safeTrigger + ":" + safeKey);
             return null;
         }).thenCompose(v -> reloadRewards());
