@@ -511,13 +511,14 @@ public final class CompanyService {
             Ledger.Settlement st = Ledger.settleOnceResult(tx, Acct.player(id), Acct.company(c.id()),
                     c.currency(), total, corp, null, null, "COMPANY_SALE",
                     c.name() + ": " + pr.name() + " x" + qty, operationId + ":payment");
-            book(tx, c.id(), "SALE", st.net(), pr.name() + " x" + qty + " (" + pname + ")");
+            // Keep the company ledger gross-based: the separate TAX entry below deducts fees once.
+            book(tx, c.id(), "SALE", st.gross(), pr.name() + " x" + qty + " (" + pname + ")");
             // No cost basis is stored for inventory products or command-backed services yet.
             // Only pure cash services are automatically eligible for distributable profit.
             if (!item && (pr.command() == null || pr.command().isBlank())) {
                 adjustDistributableProfit(tx, c.id(), st.net());
             }
-            if (st.tax().add(st.commission()).signum() > 0) book(tx, c.id(), "TAX", st.commission().add(st.tax()).negate(), "impuesto corporativo");
+            if (st.tax().add(st.commission()).signum() > 0) book(tx, c.id(), "TAX", st.commission().add(st.tax()).negate(), "impuestos y comisiones");
             if (item) {
                 Sql.exec(tx, "UPDATE company_products SET stock=stock-? WHERE id=?", qty, pr.id());
                 Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty,
