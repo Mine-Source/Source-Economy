@@ -260,6 +260,73 @@ final class Migrations {
         {
             "ALTER TABLE companies ADD COLUMN legacy_distributable_profit TEXT NOT NULL DEFAULT '0'",
             "UPDATE companies SET legacy_distributable_profit=distributable_profit,distributable_profit='0' WHERE CAST(distributable_profit AS NUMERIC)>0"
+        },
+        {
+            "CREATE TRIGGER IF NOT EXISTS trg_balances_non_system_nonnegative_insert BEFORE INSERT ON balances "
+                    + "WHEN NEW.owner_type<>'SYSTEM' AND CAST(NEW.amount AS REAL)<0 "
+                    + "BEGIN SELECT RAISE(ABORT,'negative_non_system_balance'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_balances_non_system_nonnegative_update BEFORE UPDATE OF amount,owner_type ON balances "
+                    + "WHEN NEW.owner_type<>'SYSTEM' AND CAST(NEW.amount AS REAL)<0 "
+                    + "BEGIN SELECT RAISE(ABORT,'negative_non_system_balance'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_holdings_nonnegative_insert BEFORE INSERT ON holdings WHEN NEW.shares<0 "
+                    + "BEGIN SELECT RAISE(ABORT,'negative_share_holding'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_holdings_nonnegative_update BEFORE UPDATE OF shares ON holdings WHEN NEW.shares<0 "
+                    + "BEGIN SELECT RAISE(ABORT,'negative_share_holding'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_companies_share_supply_insert BEFORE INSERT ON companies "
+                    + "WHEN NEW.total_shares<0 OR NEW.ipo_remaining<0 OR NEW.ipo_remaining>NEW.total_shares "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_company_share_supply'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_companies_share_supply_update BEFORE UPDATE OF total_shares,ipo_remaining ON companies "
+                    + "WHEN NEW.total_shares<0 OR NEW.ipo_remaining<0 OR NEW.ipo_remaining>NEW.total_shares "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_company_share_supply'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_stock_orders_valid_insert BEFORE INSERT ON stock_orders "
+                    + "WHEN NEW.side NOT IN ('BUY','SELL') OR NEW.state NOT IN ('OPEN','DONE','CANCELLED') "
+                    + "OR NEW.amount<=0 OR NEW.amount>10000000 OR NEW.filled<0 OR NEW.filled>NEW.amount "
+                    + "OR NEW.price IS NULL OR CAST(NEW.price AS REAL)<=0 "
+                    + "OR (NEW.state='OPEN' AND NEW.filled>=NEW.amount) "
+                    + "OR (NEW.state='DONE' AND NEW.filled<>NEW.amount) "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_stock_order'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_stock_orders_valid_update BEFORE UPDATE OF side,state,amount,filled,price ON stock_orders "
+                    + "WHEN NEW.side NOT IN ('BUY','SELL') OR NEW.state NOT IN ('OPEN','DONE','CANCELLED') "
+                    + "OR NEW.amount<=0 OR NEW.amount>10000000 OR NEW.filled<0 OR NEW.filled>NEW.amount "
+                    + "OR NEW.price IS NULL OR CAST(NEW.price AS REAL)<=0 "
+                    + "OR (NEW.state='OPEN' AND NEW.filled>=NEW.amount) "
+                    + "OR (NEW.state='DONE' AND NEW.filled<>NEW.amount) "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_stock_order'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_bazaar_orders_valid_insert BEFORE INSERT ON bazaar_orders "
+                    + "WHEN NEW.side NOT IN ('BUY','SELL') OR NEW.state NOT IN ('OPEN','DONE','CANCELLED') "
+                    + "OR NEW.amount<=0 OR NEW.amount>10000000 OR NEW.filled<0 OR NEW.filled>NEW.amount "
+                    + "OR NEW.price IS NULL OR CAST(NEW.price AS REAL)<=0 "
+                    + "OR (NEW.state='OPEN' AND NEW.filled>=NEW.amount) "
+                    + "OR (NEW.state='DONE' AND NEW.filled<>NEW.amount) "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_bazaar_order'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_bazaar_orders_valid_update BEFORE UPDATE OF side,state,amount,filled,price ON bazaar_orders "
+                    + "WHEN NEW.side NOT IN ('BUY','SELL') OR NEW.state NOT IN ('OPEN','DONE','CANCELLED') "
+                    + "OR NEW.amount<=0 OR NEW.amount>10000000 OR NEW.filled<0 OR NEW.filled>NEW.amount "
+                    + "OR NEW.price IS NULL OR CAST(NEW.price AS REAL)<=0 "
+                    + "OR (NEW.state='OPEN' AND NEW.filled>=NEW.amount) "
+                    + "OR (NEW.state='DONE' AND NEW.filled<>NEW.amount) "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_bazaar_order'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_transactions_positive_insert BEFORE INSERT ON transactions "
+                    + "WHEN CAST(NEW.amount AS REAL)<=0 OR CAST(COALESCE(NEW.fee,'0') AS REAL)<0 OR CAST(COALESCE(NEW.tax,'0') AS REAL)<0 "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_transaction_amount'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_mailbox_receipts_positive_insert BEFORE INSERT ON mailbox_receipts WHEN NEW.amount<=0 "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_mailbox_receipt'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_item_operations_valid_insert BEFORE INSERT ON item_operations "
+                    + "WHEN NEW.amount<=0 OR NEW.baseline<NEW.amount OR NEW.state NOT IN ('COMMITTED','REFUNDED') "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_item_operation'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_item_operations_valid_update BEFORE UPDATE OF amount,baseline,state ON item_operations "
+                    + "WHEN NEW.amount<=0 OR NEW.baseline<NEW.amount OR NEW.state NOT IN ('COMMITTED','REFUNDED') "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_item_operation'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_company_inventory_positive_insert BEFORE INSERT ON company_inventory_ledger "
+                    + "WHEN NEW.quantity<=0 OR CAST(NEW.total_cost AS REAL)<0 AND NEW.kind IN ('PURCHASE','CONTRIBUTION','PRODUCTION') "
+                    + "OR CAST(NEW.total_cost AS REAL)>0 AND NEW.kind IN ('COGS','TRANSFER_OUT') "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_company_inventory_movement'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_stock_trades_positive_insert BEFORE INSERT ON stock_trades WHEN NEW.qty<=0 "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_stock_trade_quantity'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_bazaar_trades_positive_insert BEFORE INSERT ON bazaar_trades WHEN NEW.qty<=0 "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_bazaar_trade_quantity'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_auction_bids_positive_insert BEFORE INSERT ON auction_bids WHEN CAST(NEW.amount AS REAL)<=0 "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_auction_bid_amount'); END"
         }
     };
 
