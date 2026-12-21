@@ -336,6 +336,10 @@ public final class CompanyService {
                         Mailbox.add(tx, inventoryRecipient, Inv.decodeOr(product.itemData(), product.material()),
                                 product.stock(), "company-disband");
                     }
+                    if (product.stock() > 0 || product.stockCost().signum() > 0) {
+                        inventoryBook(tx, id, product.id(), "TRANSFER_OUT",
+                                Math.max(0, product.stock()), product.stockCost().negate(), null);
+                    }
                     if (product.stockCost().signum() > 0) {
                         adjustDistributableProfit(tx, id, product.stockCost().negate());
                     }
@@ -1013,6 +1017,10 @@ public final class CompanyService {
             if (pr.kind().equals("PRODUCT") && pr.stock() > 0) {
                 // Company inventory belongs to the company, not whichever director removes the listing.
                 Mailbox.add(tx, stockRecipient, Inv.decodeOr(pr.itemData(), pr.material()), pr.stock(), "company-return");
+            }
+            if (pr.stock() > 0 || pr.stockCost().signum() > 0) {
+                inventoryBook(tx, pr.company(), productId, "TRANSFER_OUT",
+                        Math.max(0, pr.stock()), pr.stockCost().negate(), null);
             }
             if (pr.stockCost().signum() > 0) {
                 // Returning inventory removes its asset basis; do not leave it eligible for dividends.
