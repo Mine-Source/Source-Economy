@@ -451,26 +451,25 @@ public final class CompanyService {
             // Stop scheduled Treasury payments to an account that has just been closed.
             Sql.exec(tx, "UPDATE subsidies SET active=0 WHERE target_type='COMPANY' AND target_id=? AND active=1", id);
             Sql.exec(tx, "DELETE FROM company_members WHERE company=?", id);
-            if ("PLAYER".equals(c.kind()) && !c.ceo().isEmpty()) {
-                UUID inventoryRecipient = UUID.fromString(c.ceo());
-                for (Product product : Sql.list(tx,
-                        "SELECT * FROM company_products WHERE company=? AND active=1 AND kind='PRODUCT'",
-                        CompanyModels::product, id)) {
-                    if (product.stock() < 0 || product.stockCostKnown() && product.stockCost().signum() < 0) {
-                        throw new EcoException("invalid-amount");
-                    }
-                    if (product.stock() > 0) {
-                        Mailbox.add(tx, inventoryRecipient, Inv.decodeOr(product.itemData(), product.material()),
-                                product.stock(), "company-disband");
-                    }
-                    BigDecimal removedCost = product.stockCostKnown() ? product.stockCost() : BigDecimal.ZERO;
-                    if (product.stock() > 0 || removedCost.signum() > 0) {
-                        inventoryBook(tx, id, product.id(), "TRANSFER_OUT",
-                                Math.max(0, product.stock()), removedCost.negate(), null);
-                    }
-                    if (removedCost.signum() > 0) {
-                        adjustDistributableProfit(tx, id, removedCost.negate());
-                    }
+            UUID inventoryRecipient = "PLAYER".equals(c.kind()) && !c.ceo().isEmpty()
+                    ? UUID.fromString(c.ceo()) : null;
+            for (Product product : Sql.list(tx,
+                    "SELECT * FROM company_products WHERE company=? AND active=1 AND kind='PRODUCT'",
+                    CompanyModels::product, id)) {
+                if (product.stock() < 0 || product.stockCostKnown() && product.stockCost().signum() < 0) {
+                    throw new EcoException("invalid-amount");
+                }
+                if (inventoryRecipient != null && product.stock() > 0) {
+                    Mailbox.add(tx, inventoryRecipient, Inv.decodeOr(product.itemData(), product.material()),
+                            product.stock(), "company-disband");
+                }
+                BigDecimal removedCost = product.stockCostKnown() ? product.stockCost() : BigDecimal.ZERO;
+                if (product.stock() > 0 || removedCost.signum() > 0) {
+                    inventoryBook(tx, id, product.id(), "TRANSFER_OUT",
+                            Math.max(0, product.stock()), removedCost.negate(), null);
+                }
+                if (removedCost.signum() > 0) {
+                    adjustDistributableProfit(tx, id, removedCost.negate());
                 }
             }
             Sql.exec(tx, "UPDATE company_products SET active=0,stock=0,stock_cost='0',stock_cost_known=1 WHERE company=?", id);
