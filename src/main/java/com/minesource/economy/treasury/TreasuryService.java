@@ -291,6 +291,7 @@ public final class TreasuryService {
         String safeSource = source.trim().toUpperCase(java.util.Locale.ROOT);
         if (safeName.isBlank() || safeName.length() > 48 || !List.of("JOIN", "KILL_MOB", "BREAK").contains(safeTrigger)
                 || !safeKey.isEmpty() && !safeKey.equals("*") && !safeKey.matches("[A-Z0-9_:-]{1,64}")
+                || !safeTrigger.equals("JOIN") && safeKey.isEmpty()
                 || !List.of("SYSTEM", "TREASURY").contains(safeSource)
                 || cooldown < 0 || cooldown > 31_536_000 || amount.signum() <= 0) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
