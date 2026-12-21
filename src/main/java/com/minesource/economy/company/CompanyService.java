@@ -258,7 +258,9 @@ public final class CompanyService {
             if (c.isDefault() && !admin) throw new EcoException("no-permission");
             long outside = Sql.count(tx, "SELECT COUNT(*) FROM holdings WHERE company=? AND shares>0 AND owner<>?", id, c.ceo());
             long orders = Sql.count(tx, "SELECT COUNT(*) FROM stock_orders WHERE product=? AND state='OPEN'", id);
-            if (!admin && (outside > 0 || orders > 0
+            // Never strand escrowed money or reserved shares, even during an administrator-forced closure.
+            if (orders > 0) throw new EcoException("company-has-shareholders");
+            if (!admin && (outside > 0
                     || c.ipoRemaining() > 0 && c.listed() && c.ipoRemaining() < c.totalShares())) {
                 throw new EcoException("company-has-shareholders");
             }
