@@ -750,11 +750,13 @@ public final class CompanyService {
             BigDecimal nextCost = nextCostKnown
                     ? Money.scale(company.currency(), baseCost.add(totalCost)) : BigDecimal.ZERO;
             // Product.stock is read as a Java int; reject deposits that would overflow it or heal corrupt stock.
+            long nextLastProduce = !pr.stockCostKnown() && nextCostKnown
+                    ? System.currentTimeMillis() : pr.lastProduce();
             int changed = Sql.exec(tx,
-                    "UPDATE company_products SET stock=stock+?,stock_cost=?,stock_cost_known=? "
+                    "UPDATE company_products SET stock=stock+?,stock_cost=?,stock_cost_known=?,last_produce=? "
                             + "WHERE id=? AND active=1 AND stock>=0 AND stock<=? AND stock_cost=? AND stock_cost_known=?",
-                    qty, nextCost, nextCostKnown ? 1 : 0, productId, Integer.MAX_VALUE - qty,
-                    pr.stockCost().toPlainString(), pr.stockCostKnown() ? 1 : 0);
+                    qty, nextCost, nextCostKnown ? 1 : 0, nextLastProduce,
+                    productId, Integer.MAX_VALUE - qty, pr.stockCost().toPlainString(), pr.stockCostKnown() ? 1 : 0);
             if (changed != 1) throw new EcoException("invalid-amount");
             inventoryBook(tx, pr.company(), productId,
                     totalCost.signum() > 0 ? "PURCHASE" : "CONTRIBUTION",
