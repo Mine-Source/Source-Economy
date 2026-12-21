@@ -59,7 +59,7 @@ public final class StockService {
                 Notify.to(tx, buyer, "stock-fill-buy", qty, product.toUpperCase(), Money.fmt(cur, price));
                 Notify.to(tx, seller, "stock-fill-sell", qty, product.toUpperCase(), Money.fmt(cur, price));
             }
-        }, companies::cur, () -> Money.dec(pl.getConfig().getString("stocks.commission-percent", "0.5"), BigDecimal.ZERO), () -> pl.getConfig().getInt("stocks.max-orders", 20), "STOCK");
+        }, companies::cur, () -> Money.dec(pl.getConfig().getString("stocks.commission-percent", "0.5"), BigDecimal.ZERO).max(BigDecimal.ZERO).min(BigDecimal.valueOf(100)), () -> Math.max(1, Math.min(1000, pl.getConfig().getInt("stocks.max-orders", 20))), "STOCK");
     }
 
     public OrderBook book() { return book; }
