@@ -311,7 +311,7 @@ public final class CompanyMenus {
                     Integer n = parseInt(s);
                     ItemStack proto = Inv.decodeOr(pr.itemData(), pr.material());
                     if (n == null) { Msg.send(p, "invalid-number"); self.run(); return; }
-                    Prompt.ask(p, "Costo por unidad (CEO/admin; 0 = donación)", costText -> {
+                    Prompt.ask(p, "Costo por unidad (CEO/admin; la empresa paga; 0 = donación)", costText -> {
                         BigDecimal cost = Money.parse(costText);
                         if (cost == null || cost.signum() < 0) { Msg.send(p, "invalid-amount"); self.run(); return; }
                         svc.addStock(p, pr.id(), proto, n, cost, adm).whenComplete((r, t) -> Tasks.sync(() -> {
