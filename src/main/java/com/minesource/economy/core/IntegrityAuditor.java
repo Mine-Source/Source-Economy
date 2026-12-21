@@ -376,9 +376,9 @@ public final class IntegrityAuditor {
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_open_orders_invalid", "Open Bazaar orders with invalid quantities or prices",
                 "SELECT COUNT(*) FROM bazaar_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR CAST(price AS REAL)<=0)",
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0)",
                 "SELECT CAST(id AS TEXT) FROM bazaar_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR CAST(price AS REAL)<=0) "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0) "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "stock_negative_holdings", "Negative share holdings",
                 "SELECT COUNT(*) FROM holdings WHERE shares<0",
