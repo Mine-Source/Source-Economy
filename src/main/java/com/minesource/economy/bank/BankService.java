@@ -278,12 +278,12 @@ public final class BankService {
             List<Account> accounts = Sql.list(tx,
                     SEL + "'' AS role FROM bank_accounts a WHERE a.interest_enabled=1 ORDER BY a.id",
                     BankService::map);
+            accounts.removeIf(account -> account.balance().signum() <= 0);
             if (!accounts.isEmpty()) {
                 int offset = (int) Math.floorMod(periodKey, (long) accounts.size());
                 Collections.rotate(accounts, -offset);
             }
             for (Account account : accounts) {
-                if (account.balance().signum() <= 0) continue;
 
                 BigDecimal rate = account.type().equals("SHARED") ? sharedRate : personalRate;
                 BigDecimal principal = account.balance().min(principalCap);
