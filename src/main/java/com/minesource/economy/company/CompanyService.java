@@ -313,9 +313,13 @@ public final class CompanyService {
                             try {
                                 Material material = Material.matchMaterial(String.valueOf(pm.get("material")));
                                 if (material == null) continue;
-                                BigDecimal rawCost = new BigDecimal(String.valueOf(pm.get("produce-cost") == null ? "0" : pm.get("produce-cost")));
+                                BigDecimal rawSalePrice = new BigDecimal(String.valueOf(pm.get("price") == null ? "1" : pm.get("price")));
+                                BigDecimal salePrice = Money.scale(existing[1], rawSalePrice);
+                                BigDecimal rawCost = new BigDecimal(String.valueOf(
+                                        pm.get("produce-cost") == null ? rawSalePrice.toPlainString() : pm.get("produce-cost")));
                                 BigDecimal produceCost = Money.scale(existing[1], rawCost);
-                                if (rawCost.signum() < 0 || rawCost.signum() > 0 && produceCost.signum() <= 0) continue;
+                                if (rawSalePrice.signum() <= 0 || salePrice.signum() <= 0 || rawCost.signum() < 0
+                                        || rawCost.signum() > 0 && produceCost.signum() <= 0) continue;
                                 for (Product product : Sql.list(tx,
                                         "SELECT * FROM company_products WHERE company=? AND kind='PRODUCT' AND material=?",
                                         CompanyModels::product, id, material.name())) {
@@ -407,7 +411,8 @@ public final class CompanyService {
                             int stock = pm.get("stock") == null ? 0 : Integer.parseInt(String.valueOf(pm.get("stock")));
                             BigDecimal rawProductPrice = new BigDecimal(String.valueOf(pm.get("price") == null ? "1" : pm.get("price")));
                             BigDecimal productPrice = Money.scale(cur, rawProductPrice);
-                            BigDecimal rawProduceCost = new BigDecimal(String.valueOf(pm.get("produce-cost") == null ? "0" : pm.get("produce-cost")));
+                            BigDecimal rawProduceCost = new BigDecimal(String.valueOf(
+                                    pm.get("produce-cost") == null ? rawProductPrice.toPlainString() : pm.get("produce-cost")));
                             BigDecimal produceCost = Money.scale(cur, rawProduceCost);
                             if (stock < 0 || stock > 1_000_000 || produceAmount < 0 || produceInterval < 0
                                     || produceCap < 0 || rawProductPrice.signum() <= 0 || productPrice.signum() <= 0
