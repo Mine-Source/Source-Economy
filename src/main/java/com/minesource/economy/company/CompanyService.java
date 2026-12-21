@@ -630,7 +630,7 @@ public final class CompanyService {
         if (!pl.isEnabled()) return;
         pl.db().tx(tx -> Sql.list(tx,
                 "SELECT id,player,command,attempts FROM company_service_deliveries "
-                        + "WHERE state='PENDING' AND next_attempt<=? ORDER BY id LIMIT 100",
+                        + "WHERE state='PENDING' AND next_attempt<=? ORDER BY id LIMIT 20",
                 rs -> new ServiceDelivery(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)),
                 System.currentTimeMillis()))
                 .whenComplete((pending, error) -> {
