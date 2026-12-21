@@ -243,39 +243,81 @@ public final class CompanyService {
         List<Map<?, ?>> defs = pl.getConfig().getMapList("companies.defaults");
         pl.db().tx(tx -> {
             for (Map<?, ?> d : defs) {
-                String id = String.valueOf(d.get("id")).toLowerCase();
+                String id = String.valueOf(d.get("id")).toLowerCase(java.util.Locale.ROOT);
                 if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE id=?", id) > 0) continue;
-                String cur = pl.currencies().defId();
-                int shares = d.get("shares") == null ? 1000 : Integer.parseInt(String.valueOf(d.get("shares")));
-                BigDecimal price = new BigDecimal(String.valueOf(d.get("price") == null ? "10" : d.get("price")));
-                BigDecimal capital = new BigDecimal(String.valueOf(d.get("capital") == null ? "10000" : d.get("capital")));
-                BigDecimal div = new BigDecimal(String.valueOf(d.get("auto-dividend-percent") == null ? "0" : d.get("auto-dividend-percent")));
-                String icon = d.get("icon") == null ? "GOLD_BLOCK" : String.valueOf(d.get("icon"));
+
+                final String cur = pl.currencies().defId();
+                final String name = String.valueOf(d.get("name"));
+                final String ticker = String.valueOf(d.get("ticker")).toUpperCase(java.util.Locale.ROOT);
+                final String industry = String.valueOf(d.get("industry") == null ? "General" : d.get("industry"));
+                final String description = String.valueOf(d.get("description") == null ? "" : d.get("description"));
+                final String icon = d.get("icon") == null ? "GOLD_BLOCK" : String.valueOf(d.get("icon"));
+                final int shares;
+                final BigDecimal price;
+                final BigDecimal capital;
+                final BigDecimal div;
+                try {
+                    if (!id.matches("[a-z0-9_-]{1,64}") || !ticker.matches("[A-Z]{2,5}")
+                            || name.isBlank() || name.length() > 32) throw new IllegalArgumentException("invalid identity");
+                    shares = d.get("shares") == null ? 1000 : Integer.parseInt(String.valueOf(d.get("shares")));
+                    BigDecimal rawPrice = new BigDecimal(String.valueOf(d.get("price") == null ? "10" : d.get("price")));
+                    BigDecimal rawCapital = new BigDecimal(String.valueOf(d.get("capital") == null ? "10000" : d.get("capital")));
+                    capital = Money.scale(cur, rawCapital);
+                    price = Money.scale(cur, rawPrice);
+                    div = new BigDecimal(String.valueOf(d.get("auto-dividend-percent") == null ? "0" : d.get("auto-dividend-percent")));
+                    if (shares <= 0 || rawPrice.signum() <= 0 || price.signum() <= 0
+                            || rawCapital.signum() < 0 || rawCapital.signum() > 0 && capital.signum() <= 0
+                            || div.signum() < 0 || div.compareTo(BigDecimal.valueOf(100)) > 0) {
+                        throw new IllegalArgumentException("invalid financial defaults");
+                    }
+                } catch (RuntimeException invalid) {
+                    pl.getLogger().warning("Se omitió la empresa predeterminada '" + id + "': " + invalid.getMessage());
+                    continue;
+                }
+
                 Sql.exec(tx, "INSERT INTO companies(id,name,ticker,industry,description,kind,ceo,currency,total_shares,price,prev_price,listed,ipo_remaining,ipo_price,auto_div_pct,created,icon) VALUES(?,?,?,?,?,'DEFAULT','',?,?,?,?,1,?,?,?,?,?)",
-                        id, String.valueOf(d.get("name")), String.valueOf(d.get("ticker")).toUpperCase(), String.valueOf(d.get("industry") == null ? "General" : d.get("industry")),
-                        String.valueOf(d.get("description") == null ? "" : d.get("description")), cur, shares, price, price, shares, price, div, System.currentTimeMillis(), icon);
+                        id, name, ticker, industry, description, cur, shares, price, price, shares, price, div,
+                        System.currentTimeMillis(), icon);
                 if (capital.signum() > 0) {
                     Ledger.transfer(tx, Acct.SYSTEM, Acct.company(id), cur, capital, "COMPANY_CAPITAL", id);
                     book(tx, id, "CAPITAL", capital, "capital inicial");
                 }
+
                 Object prods = d.get("products");
-                if (prods instanceof List<?> pl2) {
-                    for (Object o : pl2) {
-                        if (!(o instanceof Map<?, ?> pm)) continue;
-                        Material m = Material.matchMaterial(String.valueOf(pm.get("material")));
-                        if (m == null) continue;
-                        int pa = pm.get("produce-amount") == null ? 0 : Integer.parseInt(String.valueOf(pm.get("produce-amount")));
-                        int pi = pm.get("produce-interval-min") == null ? 0 : Integer.parseInt(String.valueOf(pm.get("produce-interval-min")));
-                        int cap = pm.get("produce-cap") == null ? 0 : Integer.parseInt(String.valueOf(pm.get("produce-cap")));
-                        int stock = pm.get("stock") == null ? 0 : Integer.parseInt(String.valueOf(pm.get("stock")));
-                        Sql.exec(tx, "INSERT INTO company_products(company,kind,name,material,price,stock,description,produce_amount,produce_interval_min,produce_cap,last_produce) VALUES(?,'PRODUCT',?,?,?,?,?,?,?,?,?)",
-                                id, Inv.pretty(m), m.name(), new BigDecimal(String.valueOf(pm.get("price"))), stock, "", pa, pi, cap, System.currentTimeMillis());
+                if (prods instanceof List<?> productDefs) {
+                    for (Object productDef : productDefs) {
+                        if (!(productDef instanceof Map<?, ?> pm)) continue;
+                        try {
+                            Material material = Material.matchMaterial(String.valueOf(pm.get("material")));
+                            if (material == null) continue;
+                            int produceAmount = pm.get("produce-amount") == null ? 0
+                                    : Integer.parseInt(String.valueOf(pm.get("produce-amount")));
+                            int produceInterval = pm.get("produce-interval-min") == null ? 0
+                                    : Integer.parseInt(String.valueOf(pm.get("produce-interval-min")));
+                            int produceCap = pm.get("produce-cap") == null ? 0
+                                    : Integer.parseInt(String.valueOf(pm.get("produce-cap")));
+                            int stock = pm.get("stock") == null ? 0 : Integer.parseInt(String.valueOf(pm.get("stock")));
+                            BigDecimal rawProductPrice = new BigDecimal(String.valueOf(pm.get("price") == null ? "1" : pm.get("price")));
+                            BigDecimal productPrice = Money.scale(cur, rawProductPrice);
+                            if (stock < 0 || stock > 1_000_000 || produceAmount < 0 || produceInterval < 0
+                                    || produceCap < 0 || rawProductPrice.signum() <= 0 || productPrice.signum() <= 0) {
+                                throw new IllegalArgumentException("invalid product defaults");
+                            }
+                            long productId = Sql.insert(tx,
+                                    "INSERT INTO company_products(company,kind,name,material,price,stock,stock_cost,description,produce_amount,produce_interval_min,produce_cap,last_produce) "
+                                            + "VALUES(?,'PRODUCT',?,?,?,?, '0',?,?,?,?,?)",
+                                    id, Inv.pretty(material), material.name(), productPrice, stock, "",
+                                    produceAmount, produceInterval, produceCap, System.currentTimeMillis());
+                            if (stock > 0) inventoryBook(tx, id, productId, "CONTRIBUTION", stock, BigDecimal.ZERO, null);
+                        } catch (RuntimeException invalidProduct) {
+                            pl.getLogger().warning("Se omitió un producto predeterminado de '" + id + "': " + invalidProduct.getMessage());
+                        }
                     }
                 }
             }
             return null;
         }).get();
-        for (Company c : list().get()) currencyOf.put(c.id(), c.currency());
+        for (Company company : list().get()) currencyOf.put(company.id(), company.currency());
     }
 
     public CompletableFuture<Void> disband(Player p, String id, boolean admin) {
