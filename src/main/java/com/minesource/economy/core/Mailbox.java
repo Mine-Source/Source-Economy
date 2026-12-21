@@ -717,7 +717,11 @@ public final class Mailbox implements Listener {
                     int present = countItemOperationToken(p, operation.operationId());
                     int removed = MailboxStore.recoveredItemRemoval(operation, present);
                     if (removed < 0) {
-                        SourceEconomyPlugin.get().getLogger().severe("Item operation removal is ambiguous; journal quarantined without reissuing items. owner="
+                        ACTIVE_ITEM_OPERATIONS.put(operation.operationId(), operation.owner());
+                        QUARANTINED_ITEM_OPERATIONS.add(operation.operationId());
+                        LOCKED.add(operation.owner());
+                        QUARANTINED.add(operation.owner());
+                        SourceEconomyPlugin.get().getLogger().severe("Item operation removal is ambiguous; journal quarantined without reissuing items and the player's inventory remains locked for manual recovery. owner="
                                 + operation.owner() + " operation=" + operation.operationId() + " baseline="
                                 + operation.baseline() + " present=" + present + " requested=" + operation.amount());
                         processItemOperationJournals(p, operations, index + 1, completion, 0);
