@@ -963,7 +963,8 @@ public final class CompanyService {
                     Sql.exec(tx, "UPDATE company_products SET last_produce=? WHERE id=? AND active=1", now, pr.id());
                     continue;
                 }
-                if (pr.stock() < 0 || pr.stockCostKnown() && pr.stockCost().signum() < 0
+                if (pr.stock() < 0 || (pr.stockCostKnown()
+                        ? pr.stockCost().signum() < 0 : pr.stockCost().signum() != 0)
                         || pr.produceCost().signum() < 0) {
                     pl.getLogger().warning("Stock o costo negativo en producto empresarial; producción pausada. product=" + pr.id());
                     continue;
