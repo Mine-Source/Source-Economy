@@ -23,7 +23,7 @@ for forbidden in \
   'me/clip/placeholderapi/' \
   'net/luckperms/api/' \
   'org/junit/' \
-  'com/economycore/staging/'; do
+  'com/minesource/economy/staging/'; do
   if grep -Fq "$forbidden" <<< "$CONTENTS"; then
     echo "External/test-only classes must not be shaded into the plugin: $forbidden"
     exit 1
