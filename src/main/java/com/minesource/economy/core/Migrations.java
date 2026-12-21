@@ -252,6 +252,10 @@ final class Migrations {
         },
         {
             "ALTER TABLE company_products ADD COLUMN stock_cost_known INTEGER NOT NULL DEFAULT 0"
+        },
+        {
+            "UPDATE company_ledger SET kind='LEGACY_SALE' WHERE kind='SALE'",
+            "UPDATE company_ledger SET kind='LEGACY_FEE' WHERE kind='TAX'"
         }
     };
 
