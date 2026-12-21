@@ -1103,12 +1103,17 @@ public final class CompanyService {
                 throw new EcoException("company-exists");
             }
             String cur = pl.currencies().defId();
+            BigDecimal scaledPrice = Money.scale(cur, price);
+            BigDecimal scaledCapital = Money.scale(cur, capital);
+            if (scaledPrice.signum() <= 0 || capital.signum() > 0 && scaledCapital.signum() <= 0) {
+                throw new EcoException("invalid-amount");
+            }
             String cid = t.toLowerCase(java.util.Locale.ROOT);
             Sql.exec(tx, "INSERT INTO companies(id,name,ticker,industry,description,kind,ceo,currency,total_shares,price,prev_price,listed,ipo_remaining,ipo_price,created,icon) VALUES(?,?,?,?,?,'DEFAULT','',?,?,?,?,1,?,?,?,?)",
-                    cid, cleanName, t, industry, "", cur, shares, price, price, shares, price, System.currentTimeMillis(), "GOLD_BLOCK");
-            if (capital.signum() > 0) {
-                Ledger.transferLinked(tx, Acct.SYSTEM, Acct.company(cid), cur, capital, "COMPANY_CAPITAL", cid, operationId);
-                book(tx, cid, "CAPITAL", capital, "capital inicial");
+                    cid, cleanName, t, industry, "", cur, shares, scaledPrice, scaledPrice, shares, scaledPrice, System.currentTimeMillis(), "GOLD_BLOCK");
+            if (scaledCapital.signum() > 0) {
+                Ledger.transferLinked(tx, Acct.SYSTEM, Acct.company(cid), cur, scaledCapital, "COMPANY_CAPITAL", cid, operationId);
+                book(tx, cid, "CAPITAL", scaledCapital, "capital inicial");
             }
             Audit.log(tx, actor, "company.admin-create", cid, cleanName);
             OperationStore.complete(tx, operationId, cid);
