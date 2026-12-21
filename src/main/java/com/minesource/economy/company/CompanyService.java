@@ -321,10 +321,12 @@ public final class CompanyService {
             if ("PLAYER".equals(c.kind()) && !c.ceo().isEmpty()) {
                 UUID inventoryRecipient = UUID.fromString(c.ceo());
                 for (Product product : Sql.list(tx,
-                        "SELECT * FROM company_products WHERE company=? AND active=1 AND kind='PRODUCT' AND stock>0",
+                        "SELECT * FROM company_products WHERE company=? AND active=1 AND kind='PRODUCT'",
                         CompanyModels::product, id)) {
-                    Mailbox.add(tx, inventoryRecipient, Inv.decodeOr(product.itemData(), product.material()),
-                            product.stock(), "company-disband");
+                    if (product.stock() > 0) {
+                        Mailbox.add(tx, inventoryRecipient, Inv.decodeOr(product.itemData(), product.material()),
+                                product.stock(), "company-disband");
+                    }
                     if (product.stockCost().signum() > 0) {
                         adjustDistributableProfit(tx, id, product.stockCost().negate());
                     }
