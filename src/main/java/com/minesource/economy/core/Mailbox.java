@@ -1116,6 +1116,9 @@ public final class Mailbox implements Listener {
             return CompletableFuture.failedFuture(new EcoException("player-not-found"));
         }
         UUID owner = player.getUniqueId();
+        if (!QUARANTINED.contains(owner) || BUSY.contains(owner)) {
+            return CompletableFuture.failedFuture(new EcoException("mailbox-not-quarantined"));
+        }
         CompletableFuture<List<RecoveryClaimInfo>> result = new CompletableFuture<>();
         SourceEconomyPlugin.get().db().tx(tx -> MailboxStore.claims(tx, owner))
                 .whenComplete((claims, error) -> Tasks.sync(() -> {
@@ -1145,8 +1148,10 @@ public final class Mailbox implements Listener {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
         UUID owner = player.getUniqueId();
+        if (!QUARANTINED.contains(owner) || BUSY.contains(owner)) {
+            return CompletableFuture.failedFuture(new EcoException("mailbox-not-quarantined"));
+        }
         LOCKED.add(owner);
-        QUARANTINED.add(owner);
         CompletableFuture<Boolean> result = new CompletableFuture<>();
         SourceEconomyPlugin.get().db().tx(tx -> {
             MailboxStore.Claim claim = MailboxStore.claim(tx, rowId, owner);
