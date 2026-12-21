@@ -231,14 +231,30 @@ public final class StockService {
     }
 
     public CompletableFuture<Void> setIpo(Player p, String company, int shares, BigDecimal price, boolean admin) {
-        if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        return setIpo(p, company, shares, price, admin, UUID.randomUUID().toString());
+    }
+
+    public CompletableFuture<Void> setIpo(Player p, String company, int shares, BigDecimal price,
+                                          boolean admin, String operationId) {
+        if (p == null || company == null || operationId == null || operationId.isBlank()
+                || operationId.length() > 64) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         boolean adminAllowed = admin && p.hasPermission("sourceeconomy.stock.admin");
         UUID u = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
+            String fingerprint = OperationStore.fingerprint("STOCK_IPO_SET", u.toString(), company,
+                    Integer.toString(shares), price == null ? null : price.stripTrailingZeros().toPlainString(),
+                    Boolean.toString(adminAllowed));
+            if (!OperationStore.begin(tx, operationId, "STOCK_IPO_SET", fingerprint)) {
+                if (OperationStore.result(tx, operationId) == null) throw new EcoException("operation-incomplete");
+                return null;
+            }
             Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
             if (c == null || !c.active()) throw new EcoException("company-gone");
-            Member m = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, company, u.toString());
+            Member m = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member,
+                    company, u.toString());
             boolean ceo = m != null && m.role().equals("CEO") && c.ceo().equals(u.toString());
             if (!ceo && !adminAllowed) throw new EcoException("no-permission");
             if (shares <= 0 || price == null || price.signum() <= 0 || c.totalShares() <= 0
@@ -249,7 +265,7 @@ public final class StockService {
             }
             BigDecimal scaledPrice = Money.scale(c.currency(), price);
             if (scaledPrice.signum() <= 0) throw new EcoException("invalid-amount");
-            if (ceo && !c.ceo().isEmpty()) {
+            if (ceo) {
                 int n = Sql.exec(tx,
                         "UPDATE holdings SET shares=shares-? WHERE owner=? AND company=? AND shares>=?",
                         shares, u, company, shares);
@@ -271,8 +287,8 @@ public final class StockService {
                             + "WHERE id=? AND active=1 AND ipo_remaining<=?",
                     shares, scaledPrice, company, maxRemaining);
             if (listed != 1) throw new EcoException("invalid-amount");
-            if (!adminAllowed) return null;
-            Audit.log(tx, actor, "stock.ipo", company, shares + "@" + price);
+            Audit.log(tx, actor, "stock.ipo", company, shares + "@" + scaledPrice.toPlainString());
+            OperationStore.complete(tx, operationId, "listed");
             return null;
         });
     }
