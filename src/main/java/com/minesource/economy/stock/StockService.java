@@ -315,6 +315,7 @@ public final class StockService {
             long cutoff = System.currentTimeMillis() - windowMinutes * 60_000L;
 
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE listed=1 AND active=1", CompanyModels::company)) {
+                if (c.price().signum() <= 0 || c.ipoPrice().signum() <= 0 || c.totalShares() <= 0) continue;
                 List<String[]> trades = Sql.list(tx,
                         "SELECT price,qty FROM stock_trades WHERE company=? AND seller<>'IPO' AND ts>? ORDER BY id DESC LIMIT ?",
                         rs -> new String[]{rs.getString(1), rs.getString(2)}, c.id(), cutoff, maxTrades);
