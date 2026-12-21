@@ -318,7 +318,8 @@ public final class TreasuryService {
             Sql.exec(tx, "DELETE FROM rewards WHERE id=?", id);
             Audit.log(tx, actor, "reward.delete", String.valueOf(id), "");
             return null;
-        }).thenCompose(v -> reloadRewards());
+        }).thenRun(() -> rewardCooldown.keySet().removeIf(k -> k.startsWith(id + ":")))
+                .thenCompose(v -> reloadRewards());
     }
 
     /** Called from game events (main thread). key is entity type / material / "" for JOIN. */
