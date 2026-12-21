@@ -193,7 +193,14 @@ public final class IntegrityAuditor {
                     rs -> new InventoryMovement(rs.getString(1), rs.getInt(2), rs.getString(3)),
                     product.productId())) {
                 try {
-                    journalTotal = journalTotal.add(new BigDecimal(movement.totalCost()));
+                    BigDecimal movementCost = new BigDecimal(movement.totalCost());
+                    if (("PURCHASE".equals(movement.kind()) || "CONTRIBUTION".equals(movement.kind())
+                            || "PRODUCTION".equals(movement.kind())) && movementCost.signum() < 0
+                            || ("COGS".equals(movement.kind()) || "TRANSFER_OUT".equals(movement.kind()))
+                            && movementCost.signum() > 0) {
+                        throw new IllegalArgumentException("inventory movement has an invalid cost sign");
+                    }
+                    journalTotal = journalTotal.add(movementCost);
                     journalStock += switch (movement.kind()) {
                         case "PURCHASE", "CONTRIBUTION", "PRODUCTION" -> movement.quantity();
                         case "COGS", "TRANSFER_OUT" -> -((long) movement.quantity());
