@@ -92,6 +92,11 @@ public final class OrderBook {
         boolean priceBlocked = false;
         for (Order r : book) {
             if (remaining <= 0 || processed >= 500) break;
+            if (r.amount() <= 0 || r.amount() > 10_000_000 || r.filled() < 0
+                    || r.filled() >= r.amount() || r.price() == null || r.price().signum() <= 0
+                    || r.owner() == null || r.owner().isBlank()) {
+                throw new EcoException("orderbook-corrupt");
+            }
             processed++;
             if (price != null) {
                 int c = r.price().compareTo(price);
