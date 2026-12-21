@@ -180,6 +180,7 @@ public final class VaultBridge implements InvocationHandler {
     }
 
     private static final String PENDING_MSG = "Datos pendientes de cargar, inténtalo de nuevo";
+    private static final long COMMIT_SETTLE_BUDGET_MS = 1500L;
 
     private static boolean main() { return Bukkit.isPrimaryThread(); }
 
@@ -214,7 +215,7 @@ public final class VaultBridge implements InvocationHandler {
                 return new Out<>(null, "Base de datos ocupada; operación cancelada antes del commit");
             }
             try {
-                return new Out<>(operation.future().get(2000, TimeUnit.MILLISECONDS), null);
+                return new Out<>(operation.future().get(COMMIT_SETTLE_BUDGET_MS, TimeUnit.MILLISECONDS), null);
             } catch (java.util.concurrent.TimeoutException unresolved) {
                 pl.getLogger().severe("Vault transaction crossed its commit boundary but did not resolve within 2 seconds. "
                         + "The caller received FAILURE; inspect SQLite/storage health immediately.");
