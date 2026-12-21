@@ -735,15 +735,15 @@ public final class CompanyService {
             }
             BigDecimal totalCost = Money.scale(company.currency(), unitCost.multiply(BigDecimal.valueOf(qty)));
             if (unitCost.signum() > 0 && totalCost.signum() <= 0) throw new EcoException("invalid-amount");
+            if (!pr.stockCostKnown() && pr.stock() > 0 && totalCost.signum() > 0) {
+                throw new EcoException("invalid-amount");
+            }
             if (totalCost.signum() > 0) {
                 if (!manager.role().equals("CEO") && !adminAllowed) throw new EcoException("no-permission");
                 String purchaseId = "company-inventory:" + OperationStore.fingerprint(operation.operationId()).substring(0, 40);
                 Ledger.transferOnce(tx, Acct.company(pr.company()), Acct.player(u), company.currency(), totalCost,
                         "COMPANY_INVENTORY_PURCHASE", company.name() + ": " + pr.name() + " x" + qty, purchaseId);
                 book(tx, pr.company(), "INVENTORY_PURCHASE", totalCost.negate(), actor + ": " + pr.name() + " x" + qty);
-            }
-            if (!pr.stockCostKnown() && pr.stock() > 0 && totalCost.signum() > 0) {
-                throw new EcoException("invalid-amount");
             }
             boolean nextCostKnown = pr.stockCostKnown() || pr.stock() == 0;
             BigDecimal baseCost = pr.stockCostKnown() ? pr.stockCost() : BigDecimal.ZERO;
