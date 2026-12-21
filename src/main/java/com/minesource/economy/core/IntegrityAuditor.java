@@ -368,10 +368,18 @@ public final class IntegrityAuditor {
                 "SELECT operation_id FROM economic_operations WHERE state='PENDING' ORDER BY created LIMIT 8", now);
         auditShareSupply(tx, now);
         resolveFinding(tx, "orphan:stock_sell_reservations_invalid");
-        auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with impossible quantities",
-                "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' AND (amount<=0 OR filled<0 OR filled>amount)",
+        auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with invalid quantities or prices",
+                "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR CAST(price AS REAL)<=0)",
                 "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR filled<0 OR filled>amount) ORDER BY id LIMIT 8", now);
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR CAST(price AS REAL)<=0) "
+                        + "ORDER BY id LIMIT 8", now);
+        auditRelation(tx, "bazaar_open_orders_invalid", "Open Bazaar orders with invalid quantities or prices",
+                "SELECT COUNT(*) FROM bazaar_orders WHERE state='OPEN' "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR CAST(price AS REAL)<=0)",
+                "SELECT CAST(id AS TEXT) FROM bazaar_orders WHERE state='OPEN' "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR CAST(price AS REAL)<=0) "
+                        + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "stock_negative_holdings", "Negative share holdings",
                 "SELECT COUNT(*) FROM holdings WHERE shares<0",
                 "SELECT owner || '/' || company FROM holdings WHERE shares<0 ORDER BY company,owner LIMIT 8", now);
