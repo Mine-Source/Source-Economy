@@ -543,7 +543,6 @@ public final class CompanyService {
                 Ledger.transferOnce(tx, Acct.company(id), Acct.player(u), company.currency(), totalCost,
                         "COMPANY_INVENTORY_PURCHASE", company.name() + ": " + name + " x" + stock, purchaseId);
                 book(tx, id, "INVENTORY_PURCHASE", totalCost.negate(), actor + ": " + name + " x" + stock);
-                adjustDistributableProfit(tx, id, totalCost.negate());
             }
             long productId = Sql.insert(tx,
                     "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,stock_cost,description,command,last_produce) "
@@ -593,7 +592,6 @@ public final class CompanyService {
                 Ledger.transferOnce(tx, Acct.company(pr.company()), Acct.player(u), company.currency(), totalCost,
                         "COMPANY_INVENTORY_PURCHASE", company.name() + ": " + pr.name() + " x" + qty, purchaseId);
                 book(tx, pr.company(), "INVENTORY_PURCHASE", totalCost.negate(), actor + ": " + pr.name() + " x" + qty);
-                adjustDistributableProfit(tx, pr.company(), totalCost.negate());
             }
             BigDecimal nextCost = Money.scale(company.currency(), pr.stockCost().add(totalCost));
             // Product.stock is read as a Java int; reject deposits that would overflow it or heal corrupt stock.
