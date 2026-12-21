@@ -148,6 +148,8 @@ public final class IntegrityAuditor {
             } else if (row.ownerId() == null || row.ownerId().isBlank()
                     || row.currency() == null || row.currency().isBlank()) {
                 problem = "missing account or currency identifier";
+            } else if (!SourceEconomyPlugin.get().currencies().exists(row.currency())) {
+                problem = "unknown currency identifier";
             } else {
                 try {
                     if ("PLAYER".equals(row.ownerType())
