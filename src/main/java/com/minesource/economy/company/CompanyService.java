@@ -312,6 +312,8 @@ public final class CompanyService {
             }
             int closed = Sql.exec(tx, "UPDATE companies SET active=0, listed=0 WHERE id=? AND active=1", id);
             if (closed != 1) throw new EcoException("company-gone");
+            // Stop scheduled Treasury payments to an account that has just been closed.
+            Sql.exec(tx, "UPDATE subsidies SET active=0 WHERE target_type='COMPANY' AND target_id=? AND active=1", id);
             Sql.exec(tx, "DELETE FROM company_members WHERE company=?", id);
             Sql.exec(tx, "UPDATE company_products SET active=0 WHERE company=?", id);
             Audit.log(tx, actor, "company.disband", id, c.name());
