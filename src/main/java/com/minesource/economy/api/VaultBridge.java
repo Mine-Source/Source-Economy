@@ -180,7 +180,7 @@ public final class VaultBridge implements InvocationHandler {
     }
 
     private static final String PENDING_MSG = "Datos pendientes de cargar, inténtalo de nuevo";
-    private static final long COMMIT_SETTLE_BUDGET_MS = 1500L;
+    private static final long COMMIT_SETTLE_BUDGET_MS = 750L
 
     private static boolean main() { return Bukkit.isPrimaryThread(); }
 
