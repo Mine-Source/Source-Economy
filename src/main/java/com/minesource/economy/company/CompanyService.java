@@ -6,6 +6,7 @@ import com.minesource.economy.company.CompanyModels.Product;
 import com.minesource.economy.core.Acct;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
+import com.minesource.economy.core.Db;
 import com.minesource.economy.core.SourceEconomyPlugin;
 import com.minesource.economy.core.Inv;
 import com.minesource.economy.core.ItemOperation;
