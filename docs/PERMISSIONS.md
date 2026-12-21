@@ -1,4 +1,6 @@
-# Permission reference
+# Source Economy — permission reference
+
+> Compatibility note: the current `economycore.*` permission namespace is intentionally retained during the staged rebrand. Existing LuckPerms groups and server permission files will continue to work until the new `sourceeconomy.*` namespace and legacy bridge are introduced together.
 
 Defaults below are taken from plugin.yml. A node marked true is granted to all players by Bukkit unless overridden; op is granted to operators; false is not granted automatically.
 

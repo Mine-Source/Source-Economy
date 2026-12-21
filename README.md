@@ -1,8 +1,10 @@
-# Source-Economy
+# Source Economy
+
+**By Mine Source** · Advanced Minecraft economy suite
 
 [Español](README.md) | [English](README.en.md)
 
-Plugin de economía avanzada para **Paper, Spigot y Purpur 1.21.11** con Java 21. Un solo JAR, sin NMS y sin panel web: **todo se administra dentro del juego** con menús (`/eco`). SQLite es local a una única instancia; no es una economía compartida entre servidores.
+**Source Economy** es un plugin de economía avanzada desarrollado por **Mine Source** para **Paper, Spigot y Purpur 1.21.11** con Java 21. Un solo JAR, sin NMS y sin panel web: **todo se administra dentro del juego** con menús (`/eco`). SQLite es local a una única instancia; no es una economía compartida entre servidores.
 
 Incluye: economía multimoneda, tienda, mercados personalizados, casa de subastas, bazaar, comerciantes para NPCs, intercambio entre jugadores, tiendas de jugadores, banco, bolsa de valores, empresas, tesorería e impuestos, y analítica. Se integra con **Vault** (opcional).
 

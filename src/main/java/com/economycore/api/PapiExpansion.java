@@ -25,7 +25,7 @@ public final class PapiExpansion extends PlaceholderExpansion {
     public PapiExpansion(EconomyCore pl, PlaceholderData data) { this.pl = pl; this.data = data; }
 
     @Override public @NotNull String getIdentifier() { return "economycore"; }
-    @Override public @NotNull String getAuthor() { return "Source-Economy"; }
+    @Override public @NotNull String getAuthor() { return "Mine Source"; }
     @Override public @NotNull String getVersion() { return pl.getDescription().getVersion(); }
     @Override public boolean persist() { return false; }
     @Override public boolean canRegister() { return true; }

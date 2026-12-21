@@ -1,10 +1,11 @@
+ # Stable technical plugin id: changing it would change Bukkit's data folder.
 name: Source-Economy
 version: '${project.version}'
 main: com.economycore.core.EconomyCore
 api-version: '1.21'
 softdepend: [LuckPerms, Vault, PlaceholderAPI]
-authors: [Source-Economy]
-description: Advanced economy suite - shops, auctions, bazaar, markets, traders, trading, banks, stock exchange, companies, treasury and analytics.
+authors: [Mine Source]
+description: Source Economy by Mine Source - advanced economy suite with shops, auctions, markets, banks, companies, treasury and analytics.
 folia-supported: false
 
 commands:

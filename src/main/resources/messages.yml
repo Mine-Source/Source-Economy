@@ -10,7 +10,7 @@ orderbook-busy: "&cEl libro tiene demasiadas órdenes para procesar esta operaci
 #   - Sin prefijo:             empieza el mensaje con <noprefix>
 # Los valores de {0}, {1}... se insertan como texto seguro: un jugador nunca puede colar clics ni formatos.
 # En servidores Spigot sin Adventure se usa el modo clásico (colores y botones [[...]]).
-prefix: "&6[Eco] &7"
+prefix: "&6[Source Economy] &7"
 alert: "&c[Alerta {0}] &f{1}"
 saved: "&aGuardado."
 internal-error: "&cError interno. Revisa la consola."

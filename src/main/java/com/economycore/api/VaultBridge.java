@@ -511,11 +511,11 @@ public final class VaultBridge implements InvocationHandler {
     public Object invoke(Object proxy, Method m, Object[] a) {
         String n = m.getName();
         switch (n) {
-            case "toString": return "Source-Economy-Vault";
+            case "toString": return "Source Economy Vault";
             case "hashCode": return System.identityHashCode(proxy);
             case "equals": return a != null && a.length == 1 && proxy == a[0];
             case "isEnabled": return pl.isEnabled();
-            case "getName": return "Source-Economy";
+            case "getName": return "Source Economy";
             case "hasBankSupport": return true;
             case "fractionalDigits": return pl.currencies().getOrDefault(cur()).decimals();
             case "format": return Money.plain(cur(), amt((Double) a[0]));

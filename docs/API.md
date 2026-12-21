@@ -1,6 +1,6 @@
 # Bukkit API
 
-Source-Economy exposes the public service interface com.economycore.api.EconomyAPI through Bukkit's ServicesManager. Consumer plugins should declare Source-Economy as a dependency, or a soft dependency if they can run without the service.
+Source Economy, developed by Mine Source, exposes the public service interface com.economycore.api.EconomyAPI through Bukkit's ServicesManager. Consumer plugins should declare Source-Economy as a dependency, or a soft dependency if they can run without the service.
 
 ## Obtain the service
 
@@ -68,4 +68,4 @@ PlaceholderAPI uses identifier economycore. See the README and compatibility gui
 
 ## API stability
 
-EconomyAPI is the supported public API surface for Source-Economy 1.0.x. Internal classes under com.economycore.core and module packages are implementation details and are not covered by API compatibility guarantees.
+EconomyAPI is the supported public API surface for Source Economy 1.0.x. The `com.economycore` namespace is retained during the staged compatibility migration; consumers should not treat internal implementation packages as stable. Internal classes under com.economycore.core and module packages are implementation details and are not covered by API compatibility guarantees.

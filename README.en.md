@@ -1,8 +1,10 @@
-# Source-Economy
+# Source Economy
+
+**By Mine Source** · Advanced Minecraft economy suite
 
 [Español](README.md) | [English](README.en.md)
 
-Advanced all-in-one economy suite for **Paper, Spigot, and Purpur 1.21.11** on Java 21. One JAR, no NMS, no web panel: administration is performed in-game through the /eco GUI.
+**Source Economy** is an advanced all-in-one economy suite by **Mine Source** for **Paper, Spigot, and Purpur 1.21.11** on Java 21. One JAR, no NMS, no web panel: administration is performed in-game through the /eco GUI.
 
 Features include multi-currency balances, shop, custom markets, auction house, bazaar order book, NPC traders, player trades, player shops, banks, stock exchange, companies, treasury, taxes, analytics, money sinks, personal vaults, and showcases.
 
