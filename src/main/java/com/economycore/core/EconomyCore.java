@@ -26,7 +26,7 @@ import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
-public final class EconomyCore extends JavaPlugin {
+public class EconomyCore extends JavaPlugin {
     private static EconomyCore instance;
     private Db db;
     private Currencies currencies;
@@ -170,7 +170,9 @@ public final class EconomyCore extends JavaPlugin {
         hub.registerCommand();
         Cmds.logConflicts(this);
 
-        getServer().getServicesManager().register(EconomyAPI.class, new EconomyApiImpl(this), this, ServicePriority.Normal);
+        EconomyApiImpl economyApi = new EconomyApiImpl(this);
+        getServer().getServicesManager().register(EconomyAPI.class, economyApi, this, ServicePriority.Normal);
+        getServer().getServicesManager().register(com.minesource.economy.api.SourceEconomyAPI.class, economyApi, this, ServicePriority.Normal);
         com.economycore.api.VaultBridge.tryRegister(this);
         com.economycore.api.Placeholders.tryRegister(this);
         joinListener.prepareAll();

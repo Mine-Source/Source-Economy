@@ -1,6 +1,6 @@
 # Bukkit API
 
-Source Economy, developed by Mine Source, exposes the public service interface com.economycore.api.EconomyAPI through Bukkit's ServicesManager. Consumer plugins should declare Source-Economy as a dependency, or a soft dependency if they can run without the service.
+Source Economy, developed by Mine Source, exposes `com.minesource.economy.api.SourceEconomyAPI` as its preferred public service interface through Bukkit's ServicesManager. The previous `com.economycore.api.EconomyAPI` remains available as a compatibility interface. Consumer plugins should declare Source-Economy as a dependency, or a soft dependency if they can run without the service.
 
 ## Obtain the service
 

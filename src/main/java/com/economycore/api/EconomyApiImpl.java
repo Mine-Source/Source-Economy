@@ -10,7 +10,7 @@ import java.util.Collection;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
-public final class EconomyApiImpl implements EconomyAPI {
+public final class EconomyApiImpl implements EconomyAPI, com.minesource.economy.api.SourceEconomyAPI {
     private final EconomyCore pl;
 
     public EconomyApiImpl(EconomyCore pl) { this.pl = pl; }
