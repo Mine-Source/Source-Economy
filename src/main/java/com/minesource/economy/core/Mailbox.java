@@ -56,6 +56,7 @@ public final class Mailbox implements Listener {
     private static final Set<UUID> BUSY = ConcurrentHashMap.newKeySet();
     private static final Set<UUID> LOCKED = ConcurrentHashMap.newKeySet();
     private static final Set<UUID> QUARANTINED = ConcurrentHashMap.newKeySet();
+    private static final Set<String> QUARANTINED_ITEM_OPERATIONS = ConcurrentHashMap.newKeySet();
     private static final Map<String, UUID> ACTIVE_ITEM_OPERATIONS = new ConcurrentHashMap<>();
     private static final int MAX_ROWS_PER_PASS = 200;
     private static final int MAX_JOURNAL_BYTES = 8 * 1024 * 1024;
@@ -82,6 +83,7 @@ public final class Mailbox implements Listener {
 
     public static void resetActiveOperations() {
         ACTIVE_ITEM_OPERATIONS.clear();
+        QUARANTINED_ITEM_OPERATIONS.clear();
         QUARANTINED.clear();
         LOCKED.clear();
         BUSY.clear();
@@ -477,6 +479,7 @@ public final class Mailbox implements Listener {
         }
         deleteJournal(pl, journal);
         ACTIVE_ITEM_OPERATIONS.remove(operationId);
+        QUARANTINED_ITEM_OPERATIONS.remove(operationId);
         unlockIfNoActiveOperations(owner);
         if (completion != null) completion.run();
         else deliver(p);
@@ -640,6 +643,7 @@ public final class Mailbox implements Listener {
                         }
                     }
                     ACTIVE_ITEM_OPERATIONS.put(operationId, owner);
+                    QUARANTINED_ITEM_OPERATIONS.add(operationId);
                     LOCKED.add(owner);
                     QUARANTINED.add(owner);
                     SourceEconomyPlugin.get().getLogger().log(java.util.logging.Level.SEVERE,
@@ -648,6 +652,7 @@ public final class Mailbox implements Listener {
                 } catch (Exception headerError) {
                     if (!operationId.isBlank() && countItemOperationToken(p, operationId) > 0) {
                         ACTIVE_ITEM_OPERATIONS.put(operationId, owner);
+                        QUARANTINED_ITEM_OPERATIONS.add(operationId);
                         LOCKED.add(owner);
                         QUARANTINED.add(owner);
                     }
@@ -691,6 +696,7 @@ public final class Mailbox implements Listener {
                     if (state != null) {
                         if (!MailboxStore.matches(state, operation)) {
                             ACTIVE_ITEM_OPERATIONS.put(operation.operationId(), operation.owner());
+                            QUARANTINED_ITEM_OPERATIONS.add(operation.operationId());
                             LOCKED.add(operation.owner());
                             QUARANTINED.add(operation.owner());
                             SourceEconomyPlugin.get().getLogger().severe("Item operation receipt conflicts with its durable journal; no refund was issued and the player's inventory remains locked for manual recovery. owner="
@@ -1218,6 +1224,13 @@ public final class Mailbox implements Listener {
                 return;
             }
             QUARANTINED.remove(owner);
+            for (String operationId : new HashSet<>(QUARANTINED_ITEM_OPERATIONS)) {
+                if (owner.equals(ACTIVE_ITEM_OPERATIONS.get(operationId))) {
+                    ACTIVE_ITEM_OPERATIONS.remove(operationId, owner);
+                    QUARANTINED_ITEM_OPERATIONS.remove(operationId);
+                }
+            }
+            unlockIfNoActiveOperations(owner);
             deliver(player);
             result.complete(true);
         }));
