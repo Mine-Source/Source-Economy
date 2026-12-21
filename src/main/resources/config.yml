@@ -104,8 +104,8 @@ companies:
       auto-dividend-percent: "10"
       icon: IRON_PICKAXE
       products:
-        - {material: IRON_INGOT, price: "6", stock: 200, produce-amount: 16, produce-interval-min: 10, produce-cap: 640}
-        - {material: COAL, price: "2", stock: 400, produce-amount: 32, produce-interval-min: 10, produce-cap: 1280}
+        - {material: IRON_INGOT, price: "6", stock: 200, produce-cost: "3", produce-amount: 16, produce-interval-min: 10, produce-cap: 640}
+        - {material: COAL, price: "2", stock: 400, produce-cost: "1", produce-amount: 32, produce-interval-min: 10, produce-cap: 1280}
     - id: agro
       name: AgroCorp
       ticker: AGRO
@@ -117,8 +117,8 @@ companies:
       auto-dividend-percent: "15"
       icon: WHEAT
       products:
-        - {material: WHEAT, price: "1.5", stock: 500, produce-amount: 32, produce-interval-min: 5, produce-cap: 1280}
-        - {material: BREAD, price: "3", stock: 200, produce-amount: 16, produce-interval-min: 5, produce-cap: 640}
+        - {material: WHEAT, price: "1.5", stock: 500, produce-cost: "0.75", produce-amount: 32, produce-interval-min: 5, produce-cap: 1280}
+        - {material: BREAD, price: "3", stock: 200, produce-cost: "1.5", produce-amount: 16, produce-interval-min: 5, produce-cap: 640}
     - id: forja
       name: Forja Real
       ticker: FORJ
@@ -130,8 +130,8 @@ companies:
       auto-dividend-percent: "8"
       icon: ANVIL
       products:
-        - {material: IRON_SWORD, price: "40", stock: 20, produce-amount: 2, produce-interval-min: 15, produce-cap: 60}
-        - {material: IRON_PICKAXE, price: "45", stock: 20, produce-amount: 2, produce-interval-min: 15, produce-cap: 60}
+        - {material: IRON_SWORD, price: "40", stock: 20, produce-cost: "20", produce-amount: 2, produce-interval-min: 15, produce-cap: 60}
+        - {material: IRON_PICKAXE, price: "45", stock: 20, produce-cost: "22.5", produce-amount: 2, produce-interval-min: 15, produce-cap: 60}
 
 stocks:
   commission-percent: "0.5"
