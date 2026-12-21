@@ -25,6 +25,7 @@ public final class IntegrityAuditor {
     private record IntegrityFinding(String detail, long resolvedAt) {}
     private record ShareSupply(String company, long total, long ipoRemaining, long holdings, long openSellOrders) {}
     private record CompanyAccount(String company, String currency, String balance) {}
+    private record ProductInventory(long productId, String company, String stockCost) {}
 
     /** Run one minute after startup, then hourly; the queries are bounded to active reservations. */
     public static void start(SourceEconomyPlugin plugin) {
@@ -37,6 +38,7 @@ public final class IntegrityAuditor {
             long now = System.currentTimeMillis();
             auditEscrow(tx, now);
             auditCompanyLedger(tx, now);
+            auditCompanyInventory(tx, now);
             auditOrphans(tx, now);
             return null;
         }).whenComplete((ignored, error) -> {
@@ -170,6 +172,50 @@ public final class IntegrityAuditor {
             } catch (RuntimeException invalidBalance) {
                 reportFinding(tx, key, "company-ledger-balance",
                         "Company " + company.company() + " has an unreadable account balance; no automatic repair was attempted.", now);
+            }
+        }
+    }
+
+    /** Reconciles each product's remaining cost basis against its immutable movement journal. */
+    private static void auditCompanyInventory(Tx tx, long now) throws SQLException {
+        List<ProductInventory> products = Sql.list(tx,
+                "SELECT id,company,stock_cost FROM company_products ORDER BY id",
+                rs -> new ProductInventory(rs.getLong(1), rs.getString(2), rs.getString(3)));
+        for (ProductInventory product : products) {
+            String key = "company-inventory-cost:" + product.productId();
+            BigDecimal journalTotal = BigDecimal.ZERO;
+            boolean valid = true;
+            for (String amount : Sql.list(tx,
+                    "SELECT total_cost FROM company_inventory_ledger WHERE product_id=? ORDER BY id",
+                    rs -> rs.getString(1), product.productId())) {
+                try {
+                    journalTotal = journalTotal.add(new BigDecimal(amount));
+                } catch (RuntimeException invalid) {
+                    valid = false;
+                    break;
+                }
+            }
+            if (!valid) {
+                reportFinding(tx, key, "company-inventory-cost",
+                        "Product " + product.productId() + " in company " + product.company()
+                                + " has an unreadable inventory movement cost; no automatic repair was attempted.", now);
+                continue;
+            }
+            try {
+                BigDecimal stored = new BigDecimal(product.stockCost());
+                if (stored.signum() < 0 || journalTotal.compareTo(stored) != 0) {
+                    reportFinding(tx, key, "company-inventory-cost",
+                            "Product " + product.productId() + " in company " + product.company()
+                                    + " stored cost basis=" + stored.toPlainString()
+                                    + ", movement journal total=" + journalTotal.toPlainString()
+                                    + ". No stock or cost basis was modified.", now);
+                } else {
+                    resolveFinding(tx, key);
+                }
+            } catch (RuntimeException invalidCost) {
+                reportFinding(tx, key, "company-inventory-cost",
+                        "Product " + product.productId() + " in company " + product.company()
+                                + " has an unreadable stored inventory cost; no automatic repair was attempted.", now);
             }
         }
     }
