@@ -620,11 +620,16 @@ public final class CompanyService {
         int attempts = delivery.attempts() + 1;
         long delay = Math.min(3_600_000L, 5_000L << Math.min(9, attempts - 1));
         String detail = failure.length() > 512 ? failure.substring(0, 512) : failure;
-        pl.db().tx(tx -> Sql.exec(tx,
-                "UPDATE company_service_deliveries SET attempts=?,next_attempt=?,last_error=? "
-                        + "WHERE id=? AND state='PENDING'",
-                attempts, now + delay, detail, delivery.id()))
-                .whenComplete((changed, error) -> {
+        pl.db().tx(tx -> {
+            int changed = Sql.exec(tx,
+                    "UPDATE company_service_deliveries SET attempts=?,next_attempt=?,last_error=? "
+                            + "WHERE id=? AND state='PENDING'",
+                    attempts, now + delay, detail, delivery.id());
+            if (changed == 1 && attempts == 1) {
+                Notify.to(tx, UUID.fromString(delivery.player()), "company-service-pending");
+            }
+            return changed;
+        }).whenComplete((changed, error) -> {
                     serviceDispatching.remove(delivery.id());
                     if (error != null) pl.getLogger().log(java.util.logging.Level.SEVERE,
                             "No se pudo registrar el fallo de entrega del servicio. delivery=" + delivery.id(), Db.unwrap(error));
