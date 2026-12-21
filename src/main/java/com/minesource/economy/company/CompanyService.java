@@ -125,7 +125,9 @@ public final class CompanyService {
 
     /** Records a real cash operating expense, not a shareholder withdrawal or capital movement. */
     public static void recordOperatingExpense(Tx tx, String company, BigDecimal amount) throws SQLException {
-        if (amount != null && amount.signum() > 0) adjustDistributableProfit(tx, company, amount.negate());
+        if (amount == null || amount.signum() <= 0) return;
+        adjustDistributableProfit(tx, company, amount.negate());
+        book(tx, company, "EXPENSE", amount.negate(), "mantenimiento empresarial");
     }
 
     private static boolean authorizedAdmin(Player p, boolean requested) {
