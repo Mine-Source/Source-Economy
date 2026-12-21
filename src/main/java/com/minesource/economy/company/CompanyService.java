@@ -742,8 +742,9 @@ public final class CompanyService {
                 throw new EcoException("invalid-amount");
             }
             boolean nextCostKnown = pr.stockCostKnown() || pr.stock() == 0;
+            BigDecimal baseCost = pr.stockCostKnown() ? pr.stockCost() : BigDecimal.ZERO;
             BigDecimal nextCost = nextCostKnown
-                    ? Money.scale(company.currency(), pr.stockCost().add(totalCost)) : BigDecimal.ZERO;
+                    ? Money.scale(company.currency(), baseCost.add(totalCost)) : BigDecimal.ZERO;
             // Product.stock is read as a Java int; reject deposits that would overflow it or heal corrupt stock.
             int changed = Sql.exec(tx,
                     "UPDATE company_products SET stock=stock+?,stock_cost=?,stock_cost_known=? "
