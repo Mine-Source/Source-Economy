@@ -214,7 +214,11 @@ public final class StockService {
             Ledger.transferLinked(tx, Acct.player(u), Acct.company(company), c.currency(), cost,
                     "IPO", c.ticker() + " x" + qty, operationId);
             addHolding(tx, u.toString(), company, qty, c.ipoPrice());
-            Sql.exec(tx, "UPDATE companies SET ipo_remaining=ipo_remaining-? WHERE id=?", qty, company);
+            int remaining = Sql.exec(tx,
+                    "UPDATE companies SET ipo_remaining=ipo_remaining-? "
+                            + "WHERE id=? AND active=1 AND listed=1 AND ipo_remaining>=?",
+                    qty, company, qty);
+            if (remaining != 1) throw new EcoException("ipo-unavailable");
             Sql.exec(tx, "INSERT INTO stock_trades(ts,company,buyer,seller,price,qty,operation_id) VALUES(?,?,?,?,?,?,?)",
                     System.currentTimeMillis(), company, u, "IPO", c.ipoPrice(), qty, operationId);
             Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,'INVEST',?,?)",
