@@ -25,7 +25,7 @@ public final class IntegrityAuditor {
     private record IntegrityFinding(String detail, long resolvedAt) {}
     private record ShareSupply(String company, long total, long ipoRemaining, long holdings, long openSellOrders) {}
     private record CompanyAccount(String company, String currency, String balance) {}
-    private record ProductInventory(long productId, String company, String kind, int stock, String stockCost) {}
+    private record ProductInventory(long productId, String company, String kind, int stock, String stockCost, boolean costKnown) {}
     private record InventoryMovement(String kind, int quantity, String totalCost) {}
 
     /** Run one minute after startup, then hourly; the queries are bounded to active reservations. */
@@ -180,9 +180,9 @@ public final class IntegrityAuditor {
     /** Reconciles each product's remaining cost basis against its immutable movement journal. */
     private static void auditCompanyInventory(Tx tx, long now) throws SQLException {
         List<ProductInventory> products = Sql.list(tx,
-                "SELECT id,company,kind,stock,stock_cost FROM company_products ORDER BY id",
+                "SELECT id,company,kind,stock,stock_cost,stock_cost_known FROM company_products ORDER BY id",
                 rs -> new ProductInventory(rs.getLong(1), rs.getString(2), rs.getString(3),
-                        rs.getInt(4), rs.getString(5)));
+                        rs.getInt(4), rs.getString(5), rs.getInt(6) == 1));
         for (ProductInventory product : products) {
             String key = "company-inventory-cost:" + product.productId();
             BigDecimal journalTotal = BigDecimal.ZERO;
@@ -219,13 +219,16 @@ public final class IntegrityAuditor {
             }
             try {
                 BigDecimal stored = new BigDecimal(product.stockCost());
-                boolean costMismatch = stored.signum() < 0 || journalTotal.compareTo(stored) != 0;
+                boolean costMismatch = product.costKnown()
+                        ? stored.signum() < 0 || journalTotal.compareTo(stored) != 0
+                        : journalTotal.signum() != 0;
                 boolean stockMismatch = "PRODUCT".equals(product.kind())
                         && (product.stock() < 0 || journalStock != product.stock());
                 if (costMismatch || stockMismatch) {
                     reportFinding(tx, key, "company-inventory-cost",
                             "Product " + product.productId() + " in company " + product.company()
-                                    + " stored stock/cost=" + product.stock() + "/" + stored.toPlainString()
+                                    + " stored stock/cost=" + product.stock() + "/"
+                                    + (product.costKnown() ? stored.toPlainString() : "UNKNOWN")
                                     + ", movement journal stock/cost=" + journalStock + "/" + journalTotal.toPlainString()
                                     + ". No stock or cost basis was modified.", now);
                 } else {
