@@ -637,6 +637,20 @@ public final class CompanyService {
             Company c = load(tx, pr.company());
             boolean item = pr.kind().equals("PRODUCT");
             if (item && pr.stock() < qty) throw new EcoException("out-of-stock");
+            BigDecimal cogs = BigDecimal.ZERO;
+            BigDecimal remainingStockCost = pr.stockCost();
+            if (item) {
+                if (remainingStockCost.signum() < 0) throw new EcoException("invalid-amount");
+                if (qty == pr.stock()) {
+                    cogs = remainingStockCost;
+                } else if (remainingStockCost.signum() > 0) {
+                    int costScale = Math.max(16, pl.currencies().getOrDefault(c.currency()).decimals() + 8);
+                    cogs = Money.scale(c.currency(), remainingStockCost.multiply(BigDecimal.valueOf(qty))
+                            .divide(BigDecimal.valueOf(pr.stock()), costScale, RoundingMode.HALF_UP));
+                    if (cogs.compareTo(remainingStockCost) > 0) cogs = remainingStockCost;
+                }
+                remainingStockCost = Money.scale(c.currency(), remainingStockCost.subtract(cogs));
+            }
             BigDecimal total = Money.scale(c.currency(), pr.price().multiply(BigDecimal.valueOf(qty)));
             if (pr.kind().equals("SERVICE") && pr.command() != null && qty > 64) throw new EcoException("invalid-amount");
             Ledger.Settlement st = Ledger.settleOnceResult(tx, Acct.player(id), Acct.company(c.id()),
@@ -644,17 +658,20 @@ public final class CompanyService {
                     c.name() + ": " + pr.name() + " x" + qty, operationId + ":payment");
             // Keep the company ledger gross-based: the separate TAX entry below deducts fees once.
             book(tx, c.id(), "SALE", st.gross(), pr.name() + " x" + qty + " (" + pname + ")");
-            // No cost basis is stored for inventory products or command-backed services yet.
-            // Only pure cash services are automatically eligible for distributable profit.
-            if (!item && (pr.command() == null || pr.command().isBlank())) {
+            // Product revenue is distributable only after its weighted-average inventory cost is expensed.
+            // Command-backed services remain excluded until their external fulfillment costs are accounted for.
+            if (item) {
+                adjustDistributableProfit(tx, c.id(), st.net().subtract(cogs));
+            } else if (pr.command() == null || pr.command().isBlank()) {
                 adjustDistributableProfit(tx, c.id(), st.net());
             }
             if (st.tax().add(st.commission()).signum() > 0) book(tx, c.id(), "TAX", st.commission().add(st.tax()).negate(), "impuestos y comisiones");
             if (item) {
                 // Keep the stock deduction conditional even though the product was read in this transaction.
                 int changed = Sql.exec(tx,
-                        "UPDATE company_products SET stock=stock-? WHERE id=? AND active=1 AND stock>=?",
-                        qty, pr.id(), qty);
+                        "UPDATE company_products SET stock=stock-?,stock_cost=? "
+                                + "WHERE id=? AND active=1 AND stock>=? AND stock_cost=?",
+                        qty, remainingStockCost, pr.id(), qty, pr.stockCost().toPlainString());
                 if (changed != 1) throw new EcoException("out-of-stock");
                 Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty,
                         "company:" + c.name(), operationId + ":item");
