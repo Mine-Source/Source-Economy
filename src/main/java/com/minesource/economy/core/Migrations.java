@@ -233,6 +233,10 @@ final class Migrations {
         {
             "ALTER TABLE payroll_log ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_log_operation ON payroll_log(operation_id) WHERE operation_id IS NOT NULL"
+        },
+        {
+            "CREATE TABLE company_service_deliveries(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL REFERENCES economic_operations(operation_id), sequence INTEGER NOT NULL, player TEXT NOT NULL, command TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'PENDING' CHECK(state IN ('PENDING','DELIVERED')), attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, delivered_at INTEGER, UNIQUE(operation_id,sequence))",
+            "CREATE INDEX idx_company_service_pending ON company_service_deliveries(state,next_attempt,id)"
         }
     };
 
