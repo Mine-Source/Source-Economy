@@ -960,10 +960,12 @@ public final class CompanyService {
                     Sql.exec(tx, "UPDATE company_products SET last_produce=? WHERE id=? AND active=1", now, pr.id());
                     continue;
                 }
-                if (pr.stock() < 0 || pr.stockCost().signum() < 0 || pr.produceCost().signum() < 0) {
+                if (pr.stock() < 0 || pr.stockCostKnown() && pr.stockCost().signum() < 0
+                        || pr.produceCost().signum() < 0) {
                     pl.getLogger().warning("Stock o costo negativo en producto empresarial; producción pausada. product=" + pr.id());
                     continue;
                 }
+                if (!pr.stockCostKnown()) continue; // Do not mix priced production into unvalued legacy stock.
                 long elapsed = now - pr.lastProduce();
                 long cycles = elapsed / due;
                 if (cycles <= 0) continue;
@@ -979,7 +981,7 @@ public final class CompanyService {
                         pr.produceCost().multiply(BigDecimal.valueOf(actualAdded)));
                 BigDecimal nextStockCost = Money.scale(currency, pr.stockCost().add(productionCost));
                 int changed = Sql.exec(tx, "UPDATE company_products SET stock=?,stock_cost=?,last_produce=last_produce+? "
-                                + "WHERE id=? AND active=1 AND kind='PRODUCT' AND stock=? AND stock_cost=? AND last_produce=?",
+                                + "WHERE id=? AND active=1 AND kind='PRODUCT' AND stock=? AND stock_cost=? AND stock_cost_known=1 AND last_produce=?",
                         (int) ns, nextStockCost, cycles * due, pr.id(), pr.stock(),
                         pr.stockCost().toPlainString(), pr.lastProduce());
                 if (changed == 1 && actualAdded > 0) {
