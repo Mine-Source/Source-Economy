@@ -797,18 +797,25 @@ public final class CompanyService {
             boolean item = pr.kind().equals("PRODUCT");
             if (item && pr.stock() < qty) throw new EcoException("out-of-stock");
             BigDecimal cogs = BigDecimal.ZERO;
-            BigDecimal remainingStockCost = pr.stockCost();
+            boolean remainingCostKnown = pr.stockCostKnown();
+            BigDecimal remainingStockCost = pr.stockCostKnown() ? pr.stockCost() : BigDecimal.ZERO;
             if (item) {
-                if (remainingStockCost.signum() < 0) throw new EcoException("invalid-amount");
-                if (qty == pr.stock()) {
-                    cogs = remainingStockCost;
-                } else if (remainingStockCost.signum() > 0) {
-                    int costScale = Math.max(16, pl.currencies().getOrDefault(c.currency()).decimals() + 8);
-                    cogs = Money.scale(c.currency(), remainingStockCost.multiply(BigDecimal.valueOf(qty))
-                            .divide(BigDecimal.valueOf(pr.stock()), costScale, RoundingMode.HALF_UP));
-                    if (cogs.compareTo(remainingStockCost) > 0) cogs = remainingStockCost;
+                if (pr.stockCostKnown()) {
+                    if (remainingStockCost.signum() < 0) throw new EcoException("invalid-amount");
+                    if (qty == pr.stock()) {
+                        cogs = remainingStockCost;
+                    } else if (remainingStockCost.signum() > 0) {
+                        int costScale = Math.max(16, pl.currencies().getOrDefault(c.currency()).decimals() + 8);
+                        cogs = Money.scale(c.currency(), remainingStockCost.multiply(BigDecimal.valueOf(qty))
+                                .divide(BigDecimal.valueOf(pr.stock()), costScale, RoundingMode.HALF_UP));
+                        if (cogs.compareTo(remainingStockCost) > 0) cogs = remainingStockCost;
+                    }
+                    remainingStockCost = Money.scale(c.currency(), remainingStockCost.subtract(cogs));
+                } else if (qty == pr.stock()) {
+                    // Once unknown legacy stock is exhausted, future deposits can establish a clean cost basis.
+                    remainingCostKnown = true;
+                    remainingStockCost = BigDecimal.ZERO;
                 }
-                remainingStockCost = Money.scale(c.currency(), remainingStockCost.subtract(cogs));
             }
             BigDecimal total = Money.scale(c.currency(), pr.price().multiply(BigDecimal.valueOf(qty)));
             if (pr.kind().equals("SERVICE") && pr.command() != null && qty > 64) throw new EcoException("invalid-amount");
@@ -820,7 +827,9 @@ public final class CompanyService {
                     pr.name() + " x" + qty + " (" + pname + ")");
             // Only physical product sales have a verifiable cost basis.
             // All services remain excluded until fulfillment and external costs can be audited.
-            if (item) adjustDistributableProfit(tx, c.id(), st.net().subtract(cogs));
+            if (item && pr.stockCostKnown()) {
+                adjustDistributableProfit(tx, c.id(), st.net().subtract(cogs));
+            }
             if (st.tax().add(st.commission()).signum() > 0) {
                 book(tx, c.id(), item ? "TAX" : "SERVICE_FEE",
                         st.commission().add(st.tax()).negate(), "impuestos y comisiones");
@@ -828,9 +837,10 @@ public final class CompanyService {
             if (item) {
                 // Keep the stock deduction conditional even though the product was read in this transaction.
                 int changed = Sql.exec(tx,
-                        "UPDATE company_products SET stock=stock-?,stock_cost=? "
-                                + "WHERE id=? AND active=1 AND stock>=? AND stock_cost=?",
-                        qty, remainingStockCost, pr.id(), qty, pr.stockCost().toPlainString());
+                        "UPDATE company_products SET stock=stock-?,stock_cost=?,stock_cost_known=? "
+                                + "WHERE id=? AND active=1 AND stock>=? AND stock_cost=? AND stock_cost_known=?",
+                        qty, remainingStockCost, remainingCostKnown ? 1 : 0, pr.id(), qty,
+                        pr.stockCost().toPlainString(), pr.stockCostKnown() ? 1 : 0);
                 if (changed != 1) throw new EcoException("out-of-stock");
                 inventoryBook(tx, c.id(), pr.id(), "COGS", qty, cogs.negate(), operationId);
                 Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty,
