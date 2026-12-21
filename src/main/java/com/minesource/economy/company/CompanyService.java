@@ -101,7 +101,16 @@ public final class CompanyService {
     }
 
     static void book(Tx tx, String company, String kind, BigDecimal amount, String note) throws SQLException {
-        Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,?,?,?)", company, System.currentTimeMillis(), kind, amount, note);
+        Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,?,?,?)",
+                company, System.currentTimeMillis(), kind, amount, note);
+    }
+
+    private static void inventoryBook(Tx tx, String company, long productId, String kind,
+                                      int quantity, BigDecimal totalCost, String operationId) throws SQLException {
+        if (quantity < 0 || totalCost == null) throw new EcoException("invalid-amount");
+        Sql.exec(tx, "INSERT INTO company_inventory_ledger(company,product_id,ts,kind,quantity,total_cost,operation_id) "
+                        + "VALUES(?,?,?,?,?,?,?)",
+                company, productId, System.currentTimeMillis(), kind, quantity, totalCost, operationId);
     }
 
     private static void adjustDistributableProfit(Tx tx, String company, BigDecimal delta) throws SQLException {
