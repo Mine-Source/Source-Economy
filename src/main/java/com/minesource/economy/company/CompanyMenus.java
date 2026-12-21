@@ -204,7 +204,7 @@ public final class CompanyMenus {
             lore.add("&7" + e.getKey() + ": " + (e.getValue().signum() >= 0 ? "&a" : "&c") + Money.fmt(cur, e.getValue()));
             if (!List.of("DEPOSIT", "WITHDRAW", "CAPITAL", "INVEST", "INVENTORY_PURCHASE",
                     "SUBSIDY", "DIVIDEND", "CLOSURE", "SERVICE_SALE", "SERVICE_FEE",
-                    "UNVALUED_SALE", "UNVALUED_FEE").contains(e.getKey())) {
+                    "UNVALUED_SALE", "UNVALUED_FEE", "LEGACY_SALE", "LEGACY_FEE").contains(e.getKey())) {
                 net = net.add(e.getValue());
             }
         }
