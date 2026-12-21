@@ -18,6 +18,7 @@ import com.minesource.economy.core.Msg;
 import com.minesource.economy.core.Players;
 import com.minesource.economy.core.Sql;
 import com.minesource.economy.core.Tx;
+import com.minesource.economy.core.Tasks;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.SQLException;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -35,7 +37,10 @@ import org.bukkit.inventory.ItemStack;
 
 public final class CompanyService {
     private final SourceEconomyPlugin pl;
+    private final Set<Long> serviceDispatching = ConcurrentHashMap.newKeySet();
     public final Map<String, String> currencyOf = new ConcurrentHashMap<>();
+
+    private record ServiceDelivery(long id, String player, String command, int attempts) {}
 
     public CompanyService(SourceEconomyPlugin pl) { this.pl = pl; }
 
@@ -537,9 +542,14 @@ public final class CompanyService {
                 Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty,
                         "company:" + c.name(), operationId + ":item");
             } else if (pr.command() != null && !pr.command().isEmpty()) {
-                tx.afterCommit(() -> {
-                    for (int i = 0; i < qty; i++) Bukkit.dispatchCommand(Bukkit.getConsoleSender(), pr.command().replace("%player%", pname));
-                });
+                String deliveryCommand = pr.command().replace("%player%", pname);
+                for (int i = 1; i <= qty; i++) {
+                    Sql.exec(tx, "INSERT INTO company_service_deliveries(operation_id,sequence,player,command,state,attempts,next_attempt,last_error,created) "
+                                    + "VALUES(?,?,?,?,'PENDING',0,0,'',?)",
+                            operationId, i, id.toString(), deliveryCommand, System.currentTimeMillis());
+                }
+                // Delivery is durable with the purchase. The worker retries failed dispatches after restarts.
+                tx.afterCommit(this::dispatchServiceDeliveries);
             }
             if (!c.ceo().isEmpty()) {
                 UUID ceo = UUID.fromString(c.ceo());
@@ -551,6 +561,76 @@ public final class CompanyService {
             OperationStore.complete(tx, operationId, total.toPlainString() + "|" + c.currency() + "|" + encodedName);
             return result;
         });
+    }
+
+    // ---------- durable command-service delivery ----------
+
+    /**
+     * Dispatches committed service purchases on the main thread. This is at-least-once:
+     * a process crash after a command executes but before its receipt is saved can cause a retry.
+     * Command-backed services should therefore be idempotent whenever the target plugin supports it.
+     */
+    public void dispatchServiceDeliveries() {
+        if (!pl.isEnabled()) return;
+        pl.db().tx(tx -> Sql.list(tx,
+                "SELECT id,player,command,attempts FROM company_service_deliveries "
+                        + "WHERE state='PENDING' AND next_attempt<=? ORDER BY id LIMIT 100",
+                rs -> new ServiceDelivery(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)),
+                System.currentTimeMillis()))
+                .whenComplete((pending, error) -> {
+                    if (error != null) {
+                        pl.getLogger().log(java.util.logging.Level.WARNING,
+                                "No se pudo consultar la cola de servicios empresariales.", Db.unwrap(error));
+                        return;
+                    }
+                    Tasks.sync(() -> {
+                        if (!pl.isEnabled()) return;
+                        for (ServiceDelivery delivery : pending) dispatchServiceDelivery(delivery);
+                    });
+                });
+    }
+
+    private void dispatchServiceDelivery(ServiceDelivery delivery) {
+        if (!serviceDispatching.add(delivery.id())) return;
+        String failure = null;
+        try {
+            if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), delivery.command())) {
+                failure = "command-not-handled";
+            }
+        } catch (RuntimeException | LinkageError dispatchError) {
+            failure = dispatchError.getClass().getSimpleName() + ": " + String.valueOf(dispatchError.getMessage());
+        }
+
+        long now = System.currentTimeMillis();
+        if (failure == null) {
+            pl.db().tx(tx -> Sql.exec(tx,
+                    "UPDATE company_service_deliveries SET state='DELIVERED',delivered_at=?,last_error='' "
+                            + "WHERE id=? AND state='PENDING'",
+                    now, delivery.id()))
+                    .whenComplete((changed, error) -> {
+                        serviceDispatching.remove(delivery.id());
+                        if (error != null) pl.getLogger().log(java.util.logging.Level.SEVERE,
+                                "El comando de un servicio se ejecutó, pero no se pudo guardar su recibo. "
+                                        + "Puede repetirse al recuperar la cola. delivery=" + delivery.id(), Db.unwrap(error));
+                    });
+            return;
+        }
+
+        int attempts = delivery.attempts() + 1;
+        long delay = Math.min(3_600_000L, 5_000L << Math.min(9, attempts - 1));
+        String detail = failure.length() > 512 ? failure.substring(0, 512) : failure;
+        pl.db().tx(tx -> Sql.exec(tx,
+                "UPDATE company_service_deliveries SET attempts=?,next_attempt=?,last_error=? "
+                        + "WHERE id=? AND state='PENDING'",
+                attempts, now + delay, detail, delivery.id()))
+                .whenComplete((changed, error) -> {
+                    serviceDispatching.remove(delivery.id());
+                    if (error != null) pl.getLogger().log(java.util.logging.Level.SEVERE,
+                            "No se pudo registrar el fallo de entrega del servicio. delivery=" + delivery.id(), Db.unwrap(error));
+                    else if (attempts == 1 || attempts % 10 == 0) pl.getLogger().warning(
+                            "Servicio empresarial pendiente de entrega (intento " + attempts + ", delivery="
+                                    + delivery.id() + "): " + detail);
+                });
     }
 
     // ---------- periodic jobs ----------
