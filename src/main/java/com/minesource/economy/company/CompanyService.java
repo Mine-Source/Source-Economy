@@ -479,16 +479,31 @@ public final class CompanyService {
     }
 
     // ---------- products ----------
-    public CompletableFuture<Long> addProduct(Player p, String id, String kind, String name, ItemStack tmpl, int stock, BigDecimal price, String command, boolean admin) {
+    public CompletableFuture<Long> addProduct(Player p, String id, String kind, String name, ItemStack tmpl,
+                                                  int stock, BigDecimal price, String command, boolean admin) {
+        return addProduct(p, id, kind, name, tmpl, stock, price, command, BigDecimal.ZERO, admin);
+    }
+
+    /** Inventory with a positive unit cost is purchased by the company from its contributor. */
+    public CompletableFuture<Long> addProduct(Player p, String id, String kind, String name, ItemStack tmpl,
+                                               int stock, BigDecimal price, String command,
+                                               BigDecimal unitCost, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         boolean adminAllowed = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
+        String actor = p.getName();
         boolean canCreateCommands = p.hasPermission("sourceeconomy.company.admin");
         if (!"PRODUCT".equals(kind) && !"SERVICE".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (name == null || name.isBlank() || name.length() > 64) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        if (stock < 0 || stock > 1_000_000) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        if (stock < 0 || stock > 1_000_000 || unitCost == null || unitCost.signum() < 0) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         if (tmpl == null && "PRODUCT".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        if ("SERVICE".equals(kind) && (tmpl != null || command == null || command.isBlank() || command.length() > 256)) {
+        if ("SERVICE".equals(kind) && (tmpl != null || command == null || command.isBlank() || command.length() > 256
+                || unitCost.signum() > 0)) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        if ("PRODUCT".equals(kind) && stock == 0 && unitCost.signum() > 0) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
         if (price == null || price.signum() <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
@@ -505,13 +520,30 @@ public final class CompanyService {
         if (normalized != null) normalized.setAmount(1);
         String mat = normalized == null ? null : normalized.getType().name();
         CompletableFuture<Long> f = pl.db().tx(tx -> {
-            Company c = load(tx, id);
-            need(tx, id, u, "PRODUCTS", adminAllowed);
+            Company company = load(tx, id);
+            Member manager = need(tx, id, u, "PRODUCTS", adminAllowed);
             int maxProducts = Math.max(1, Math.min(500, pl.getConfig().getInt("companies.max-products", 100)));
-            if (Sql.count(tx, "SELECT COUNT(*) FROM company_products WHERE company=? AND active=1", id) >= maxProducts) throw new EcoException("company-full");
-            if (command != null && !command.isBlank() && (!canCreateCommands || !"SERVICE".equals(kind))) throw new EcoException("no-permission");
-            long productId = Sql.insert(tx, "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,description,command,last_produce) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                    id, kind, name, data, mat, Money.scale(c.currency(), price), kind.equals("SERVICE") ? -1 : stock, "", command, System.currentTimeMillis());
+            if (Sql.count(tx, "SELECT COUNT(*) FROM company_products WHERE company=? AND active=1", id) >= maxProducts) {
+                throw new EcoException("company-full");
+            }
+            if (command != null && !command.isBlank() && (!canCreateCommands || !"SERVICE".equals(kind))) {
+                throw new EcoException("no-permission");
+            }
+            BigDecimal totalCost = stock > 0
+                    ? Money.scale(company.currency(), unitCost.multiply(BigDecimal.valueOf(stock))) : BigDecimal.ZERO;
+            if (totalCost.signum() > 0) {
+                if (!manager.role().equals("CEO") && !adminAllowed) throw new EcoException("no-permission");
+                String purchaseId = "company-inventory:" + OperationStore.fingerprint(operation.operationId()).substring(0, 40);
+                Ledger.transferOnce(tx, Acct.company(id), Acct.player(u), company.currency(), totalCost,
+                        "COMPANY_INVENTORY_PURCHASE", company.name() + ": " + name + " x" + stock, purchaseId);
+                book(tx, id, "INVENTORY_PURCHASE", totalCost.negate(), actor + ": " + name + " x" + stock);
+                adjustDistributableProfit(tx, id, totalCost.negate());
+            }
+            long productId = Sql.insert(tx,
+                    "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,stock_cost,description,command,last_produce) "
+                            + "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    id, kind, name, data, mat, Money.scale(company.currency(), price),
+                    kind.equals("SERVICE") ? -1 : stock, totalCost, "", command, System.currentTimeMillis());
             if (operation != null) Mailbox.commitItemOperation(tx, operation);
             return productId;
         });
@@ -521,10 +553,18 @@ public final class CompanyService {
 
     /** Reserves stock deposits durably before updating the company inventory. */
     public CompletableFuture<Void> addStock(Player p, long productId, ItemStack template, int qty, boolean admin) {
+        return addStock(p, productId, template, qty, BigDecimal.ZERO, admin);
+    }
+
+    public CompletableFuture<Void> addStock(Player p, long productId, ItemStack template, int qty,
+                                              BigDecimal unitCost, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         boolean adminAllowed = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
-        if (qty <= 0 || qty > 100_000 || template == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        String actor = p.getName();
+        if (qty <= 0 || qty > 100_000 || template == null || unitCost == null || unitCost.signum() < 0) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         final ItemOperation operation;
         try {
             operation = Mailbox.prepareRemoval(p, template, qty, "company-stock");
@@ -534,13 +574,26 @@ public final class CompanyService {
         CompletableFuture<Void> f = pl.db().tx(tx -> {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
             if (pr == null || !pr.active()) throw new EcoException("product-gone");
-            load(tx, pr.company());
-            need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
-            if (!"PRODUCT".equals(pr.kind()) || !operation.itemData().equals(pr.itemData())) throw new EcoException("invalid-amount");
-            // Product.stock is read as a Java int; reject deposits that would overflow it.
+            Company company = load(tx, pr.company());
+            Member manager = need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
+            if (!"PRODUCT".equals(pr.kind()) || !operation.itemData().equals(pr.itemData())) {
+                throw new EcoException("invalid-amount");
+            }
+            BigDecimal totalCost = Money.scale(company.currency(), unitCost.multiply(BigDecimal.valueOf(qty)));
+            if (totalCost.signum() > 0) {
+                if (!manager.role().equals("CEO") && !adminAllowed) throw new EcoException("no-permission");
+                String purchaseId = "company-inventory:" + OperationStore.fingerprint(operation.operationId()).substring(0, 40);
+                Ledger.transferOnce(tx, Acct.company(pr.company()), Acct.player(u), company.currency(), totalCost,
+                        "COMPANY_INVENTORY_PURCHASE", company.name() + ": " + pr.name() + " x" + qty, purchaseId);
+                book(tx, pr.company(), "INVENTORY_PURCHASE", totalCost.negate(), actor + ": " + pr.name() + " x" + qty);
+                adjustDistributableProfit(tx, pr.company(), totalCost.negate());
+            }
+            BigDecimal nextCost = Money.scale(company.currency(), pr.stockCost().add(totalCost));
+            // Product.stock is read as a Java int; reject deposits that would overflow it or heal corrupt stock.
             int changed = Sql.exec(tx,
-                    "UPDATE company_products SET stock=stock+? WHERE id=? AND active=1 AND stock>=0 AND stock<=?",
-                    qty, productId, Integer.MAX_VALUE - qty);
+                    "UPDATE company_products SET stock=stock+?,stock_cost=? "
+                            + "WHERE id=? AND active=1 AND stock>=0 AND stock<=? AND stock_cost=?",
+                    qty, nextCost, productId, Integer.MAX_VALUE - qty, pr.stockCost().toPlainString());
             if (changed != 1) throw new EcoException("invalid-amount");
             Mailbox.commitItemOperation(tx, operation);
             return null;
