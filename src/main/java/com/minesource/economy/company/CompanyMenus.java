@@ -191,7 +191,9 @@ public final class CompanyMenus {
                     Btn.of(14, report("&eTotal", all.join(), c.currency()), () -> {}),
                     Btn.of(16, Items.of(Material.EMERALD, "&aBeneficio distribuible",
                             "&7Disponible para dividendos: &f" + Money.fmt(c.currency(), profit.join())), () -> {}),
-                    Btn.of(22, Items.of(Material.BOOK, "&bLibro mayor", "&7Últimos 300 movimientos"), () -> ledger(p, c, self)))).back(back).open();
+                    Btn.of(22, Items.of(Material.BOOK, "&bLibro mayor", "&7Últimos 300 movimientos"), () -> ledger(p, c, self)),
+                    Btn.of(24, Items.of(Material.CHEST, "&eMovimientos de inventario",
+                            "&7Compras, aportes, producción, costo vendido y bajas"), () -> inventoryLedger(p, c, self)))).back(back).open();
         }));
     }
 
@@ -211,6 +213,19 @@ public final class CompanyMenus {
         new PagedMenu<LedgerRow>(pl, p, "&bLibro mayor", () -> svc.ledger(c.id()), r ->
                 Items.of(r.amount().signum() >= 0 ? Material.LIME_DYE : Material.RED_DYE, "&f" + r.kind(), "&7Importe: " + Money.fmt(c.currency(), r.amount()), "&7" + r.note(), "&8" + Fmt.dateFull(r.ts())), (r, ci) -> {})
                 .searchable(r -> r.kind() + " " + r.note()).back(back).load();
+    }
+
+    private void inventoryLedger(Player p, Company c, Runnable back) {
+        new PagedMenu<CompanyService.InventoryLedgerRow>(pl, p, "&eInventario contable",
+                () -> svc.inventoryLedger(c.id()), row ->
+                Items.of(row.totalCost().signum() >= 0 ? Material.LIME_DYE : Material.RED_DYE,
+                        "&f" + row.kind() + " · " + row.product(),
+                        "&7Cantidad: &f" + row.quantity(),
+                        "&7Variación de costo: &f" + Money.fmt(c.currency(), row.totalCost()),
+                        row.operationId().isBlank() ? "" : "&8Operación: " + row.operationId(),
+                        "&8" + Fmt.dateFull(row.ts())), (row, ci) -> {})
+                .searchable(row -> row.kind() + " " + row.product() + " " + row.operationId())
+                .back(back).load();
     }
 
     // ---------- dividends ----------
