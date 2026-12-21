@@ -203,10 +203,13 @@ public final class CompanyService {
         if (cleanName.length() < 3 || cleanName.length() > 32) {
             return CompletableFuture.failedFuture(new EcoException("company-bad-name"));
         }
-        BigDecimal cost = Money.dec(pl.getConfig().getString("companies.creation-cost", "5000"), BigDecimal.ZERO);
+        String cur = pl.currencies().defId();
+        BigDecimal rawCost = Money.dec(pl.getConfig().getString("companies.creation-cost", "5000"), BigDecimal.ZERO);
+        BigDecimal rawPrice = Money.dec(pl.getConfig().getString("companies.initial-share-price", "10"), BigDecimal.TEN);
+        BigDecimal cost = Money.scale(cur, rawCost);
+        BigDecimal price = Money.scale(cur, rawPrice);
         int shares = pl.getConfig().getInt("companies.initial-shares", 1000);
-        BigDecimal price = Money.dec(pl.getConfig().getString("companies.initial-share-price", "10"), BigDecimal.TEN);
-        int max = pl.getConfig().getInt("companies.max-per-player", 3);
+        int max = Math.max(1, pl.getConfig().getInt("companies.max-per-player", 3));
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("COMPANY_CREATE", id.toString(), cleanName, t);
             if (!OperationStore.begin(tx, operationId, "COMPANY_CREATE", fingerprint)) {
@@ -214,14 +217,14 @@ public final class CompanyService {
                 if (previous == null || previous.isBlank()) throw new EcoException("operation-incomplete");
                 return previous;
             }
-            if (shares <= 0 || price.signum() <= 0 || cost.signum() < 0) throw new EcoException("invalid-amount");
+            if (shares <= 0 || rawPrice.signum() <= 0 || price.signum() <= 0 || rawCost.signum() < 0
+                    || rawCost.signum() > 0 && cost.signum() <= 0) throw new EcoException("invalid-amount");
             if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ceo=? AND active=1", id.toString()) >= max) {
                 throw new EcoException("company-limit", max);
             }
             if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR name=? COLLATE NOCASE", t, cleanName) > 0) {
                 throw new EcoException("company-exists");
             }
-            String cur = pl.currencies().defId();
             String cid = t.toLowerCase(java.util.Locale.ROOT);
             if (cost.signum() > 0) {
                 Ledger.transferLinked(tx, Acct.player(id), Acct.TREASURY, cur, cost,
