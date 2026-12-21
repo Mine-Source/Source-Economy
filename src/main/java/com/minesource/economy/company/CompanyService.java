@@ -164,6 +164,9 @@ public final class CompanyService {
                 || operationId.isBlank() || operationId.length() > 120) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        if (!p.hasPermission("sourceeconomy.company.create")) {
+            return CompletableFuture.failedFuture(new EcoException("no-permission"));
+        }
         UUID id = p.getUniqueId();
         String pname = p.getName();
         String t = ticker.trim().toUpperCase(java.util.Locale.ROOT);
