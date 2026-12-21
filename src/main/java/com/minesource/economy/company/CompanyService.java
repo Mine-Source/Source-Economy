@@ -906,10 +906,16 @@ public final class CompanyService {
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
-            if (pr == null) throw new EcoException("product-gone");
+            if (pr == null || !pr.active()) throw new EcoException("product-gone");
+            Company company = load(tx, pr.company());
             need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
-            if (pr.kind().equals("PRODUCT") && pr.stock() > 0) Mailbox.add(tx, u, Inv.decodeOr(pr.itemData(), pr.material()), pr.stock(), "company-return");
-            Sql.exec(tx, "UPDATE company_products SET active=0, stock=0 WHERE id=?", productId);
+            UUID stockRecipient = company.ceo().isEmpty() ? u : UUID.fromString(company.ceo());
+            if (pr.kind().equals("PRODUCT") && pr.stock() > 0) {
+                // Company inventory belongs to the company, not whichever director removes the listing.
+                Mailbox.add(tx, stockRecipient, Inv.decodeOr(pr.itemData(), pr.material()), pr.stock(), "company-return");
+            }
+            int removed = Sql.exec(tx, "UPDATE company_products SET active=0, stock=0 WHERE id=? AND active=1", productId);
+            if (removed != 1) throw new EcoException("product-gone");
             return null;
         });
     }
