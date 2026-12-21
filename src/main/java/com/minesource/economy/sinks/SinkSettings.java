@@ -49,10 +49,13 @@ public final class SinkSettings {
     public boolean burn() { return !get("destination").equalsIgnoreCase("TREASURY"); }
 
     public java.util.concurrent.CompletableFuture<Void> set(String key, String value) {
-        values.put(key, value);
+        if (key == null || !DEFS.containsKey(key) || value == null) {
+            return java.util.concurrent.CompletableFuture.failedFuture(new IllegalArgumentException("Unknown sink setting"));
+        }
         return pl.db().tx(tx -> {
-            Sql.exec(tx, "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", "sinks." + key, value);
+            Sql.exec(tx, "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                    "sinks." + key, value);
             return null;
-        });
+        }).thenRun(() -> values.put(key, value));
     }
 }
