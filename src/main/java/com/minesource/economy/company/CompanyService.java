@@ -467,7 +467,7 @@ public final class CompanyService {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         boolean adminAllowed = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
-        boolean canCreateCommands = p.hasPermission("sourceeconomy.admin");
+        boolean canCreateCommands = p.hasPermission("sourceeconomy.company.admin");
         if (!"PRODUCT".equals(kind) && !"SERVICE".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (name == null || name.isBlank() || name.length() > 64) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (stock < 0 || stock > 1_000_000) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
