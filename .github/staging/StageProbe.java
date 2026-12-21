@@ -1,9 +1,9 @@
-package com.economycore.staging;
+package com.minesource.economy.staging;
 
-import com.economycore.api.EconomyAPI;
-import com.economycore.core.EconomyCore;
-import com.economycore.core.ItemOperation;
-import com.economycore.core.Mailbox;
+import com.minesource.economy.api.SourceEconomyAPI;
+import com.minesource.economy.core.SourceEconomyPlugin;
+import com.minesource.economy.core.ItemOperation;
+import com.minesource.economy.core.Mailbox;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,7 +39,7 @@ public final class StageProbe extends JavaPlugin {
                 return true;
             }
             if ("commit-crash".equalsIgnoreCase(args[0])) {
-                EconomyCore.get().db().tx(tx -> {
+                SourceEconomyPlugin.get().db().tx(tx -> {
                     Mailbox.commitItemOperation(tx, operation);
                     return null;
                 }).get(15, TimeUnit.SECONDS);
@@ -56,7 +56,7 @@ public final class StageProbe extends JavaPlugin {
     }
 
     private void runStress() {
-        EconomyAPI api = getServer().getServicesManager().load(EconomyAPI.class);
+        SourceEconomyAPI api = getServer().getServicesManager().load(SourceEconomyAPI.class);
         if (api == null) {
             getLogger().severe("STAGE_STRESS_FAIL: EconomyAPI service unavailable");
             return;
