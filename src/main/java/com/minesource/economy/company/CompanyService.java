@@ -843,11 +843,13 @@ public final class CompanyService {
             }
             if (item) {
                 // Keep the stock deduction conditional even though the product was read in this transaction.
+                long nextLastProduce = !pr.stockCostKnown() && remainingCostKnown
+                        ? System.currentTimeMillis() : pr.lastProduce();
                 int changed = Sql.exec(tx,
-                        "UPDATE company_products SET stock=stock-?,stock_cost=?,stock_cost_known=? "
+                        "UPDATE company_products SET stock=stock-?,stock_cost=?,stock_cost_known=?,last_produce=? "
                                 + "WHERE id=? AND active=1 AND stock>=? AND stock_cost=? AND stock_cost_known=?",
-                        qty, remainingStockCost, remainingCostKnown ? 1 : 0, pr.id(), qty,
-                        pr.stockCost().toPlainString(), pr.stockCostKnown() ? 1 : 0);
+                        qty, remainingStockCost, remainingCostKnown ? 1 : 0, nextLastProduce,
+                        pr.id(), qty, pr.stockCost().toPlainString(), pr.stockCostKnown() ? 1 : 0);
                 if (changed != 1) throw new EcoException("out-of-stock");
                 inventoryBook(tx, c.id(), pr.id(), "COGS", qty, cogs.negate(), operationId);
                 Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty,
