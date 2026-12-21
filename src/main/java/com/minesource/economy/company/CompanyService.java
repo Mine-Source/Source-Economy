@@ -734,6 +734,8 @@ public final class CompanyService {
                         Notify.to(tx, employee, "company-salary", Money.fmt(c.currency(), m.salary()), c.name());
                     } else {
                         unpaid = unpaid.add(m.salary());
+                        Notify.to(tx, employee, "company-salary-unpaid",
+                                Money.fmt(c.currency(), m.salary()), c.name());
                     }
                 }
                 Sql.exec(tx, "INSERT INTO payroll_log(company,ts,paid,unpaid,employees,operation_id) VALUES(?,?,?,?,?,?)",
