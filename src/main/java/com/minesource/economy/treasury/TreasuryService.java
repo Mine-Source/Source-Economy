@@ -279,14 +279,29 @@ public final class TreasuryService {
         return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM rewards WHERE active=1", TreasuryService::reward)).thenAccept(l -> rewardCache = l);
     }
 
-    public CompletableFuture<Void> createReward(Player p, String name, String trigger, String key, String cur, BigDecimal amount, String source, int cooldown) {
+    public CompletableFuture<Void> createReward(Player p, String name, String trigger, String key,
+                                                   String cur, BigDecimal amount, String source, int cooldown) {
+        if (p == null || name == null || trigger == null || key == null || cur == null
+                || amount == null || source == null) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        String safeName = name.trim();
+        String safeTrigger = trigger.trim().toUpperCase(java.util.Locale.ROOT);
+        String safeKey = key.trim().toUpperCase(java.util.Locale.ROOT);
+        String safeSource = source.trim().toUpperCase(java.util.Locale.ROOT);
+        if (safeName.isBlank() || safeName.length() > 48 || !List.of("JOIN", "KILL_MOB", "BREAK").contains(safeTrigger)
+                || !safeKey.isEmpty() && !safeKey.equals("*") && !safeKey.matches("[A-Z0-9_:-]{1,64}")
+                || !List.of("SYSTEM", "TREASURY").contains(safeSource)
+                || cooldown < 0 || cooldown > 31_536_000 || amount.signum() <= 0) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         String actor = p.getName();
         return pl.db().tx(tx -> {
-            if (amount.signum() <= 0 || cooldown < 0) throw new EcoException("invalid-amount");
-            if (!List.of("JOIN", "KILL_MOB", "BREAK").contains(trigger)) throw new EcoException("invalid-number");
+            BigDecimal scaled = Money.scale(cur, amount);
+            if (scaled.signum() <= 0) throw new EcoException("invalid-amount");
             Sql.exec(tx, "INSERT INTO rewards(name,trigger_type,trigger_key,currency,amount,source,cooldown_sec,active) VALUES(?,?,?,?,?,?,?,1)",
-                    name, trigger, key.toUpperCase(), cur, Money.scale(cur, amount), source, cooldown);
-            Audit.log(tx, actor, "reward.create", name, trigger + ":" + key);
+                    safeName, safeTrigger, safeKey, cur, scaled, safeSource, cooldown);
+            Audit.log(tx, actor, "reward.create", safeName, safeTrigger + ":" + safeKey);
             return null;
         }).thenCompose(v -> reloadRewards());
     }
