@@ -358,6 +358,10 @@ public final class IntegrityAuditor {
                 "SELECT COUNT(*) FROM bank_members m LEFT JOIN bank_accounts a ON a.id=m.account WHERE a.id IS NULL",
                 "SELECT m.account || '/' || m.uuid FROM bank_members m LEFT JOIN bank_accounts a ON a.id=m.account "
                         + "WHERE a.id IS NULL ORDER BY m.account,m.uuid LIMIT 8", now);
+        auditRelation(tx, "bank_interest_runs_account", "Bank interest runs without an account",
+                "SELECT COUNT(*) FROM bank_interest_runs r LEFT JOIN bank_accounts a ON a.id=r.account WHERE a.id IS NULL",
+                "SELECT r.account || '/' || r.period_key FROM bank_interest_runs r LEFT JOIN bank_accounts a ON a.id=r.account "
+                        + "WHERE a.id IS NULL ORDER BY r.account,r.period_key LIMIT 8", now);
         auditRelation(tx, "trader_bindings_trader", "NPC bindings without a trader",
                 "SELECT COUNT(*) FROM trader_bindings b LEFT JOIN traders t ON t.id=b.trader WHERE t.id IS NULL",
                 "SELECT b.npc_key FROM trader_bindings b LEFT JOIN traders t ON t.id=b.trader "
