@@ -292,7 +292,9 @@ public final class CompanyMenus {
         String cur = svc.cur(id);
         new PagedMenu<Product>(pl, p, "&eProductos y servicios", () -> svc.products(id, false), pr -> {
             ItemStack base = pr.kind().equals("PRODUCT") ? Inv.decodeOr(pr.itemData(), pr.material()) : Items.of(Material.NAME_TAG, "&e" + pr.name());
-            return Items.withLore(base, "&7Precio: &f" + Money.fmt(cur, pr.price()), pr.kind().equals("PRODUCT") ? "&7Stock: &f" + pr.stock() : "&7Servicio",
+            return Items.withLore(base, "&7Precio: &f" + Money.fmt(cur, pr.price()),
+                    pr.kind().equals("PRODUCT") ? "&7Stock: &f" + pr.stock() : "&7Servicio",
+                    pr.kind().equals("PRODUCT") ? "&7Costo de inventario: &f" + Money.fmt(cur, pr.stockCost()) : "",
                     pr.produceAmount() > 0 ? "&7Produce &f" + pr.produceAmount() + " &7cada &f" + pr.produceInterval() + " min" : "",
                     "&aIzq: reponer stock desde tu mano", "&eDer: cambiar precio", "&cShift+Der: quitar");
         }, (pr, ci) -> {
@@ -309,12 +311,15 @@ public final class CompanyMenus {
                     Integer n = parseInt(s);
                     ItemStack proto = Inv.decodeOr(pr.itemData(), pr.material());
                     if (n == null) { Msg.send(p, "invalid-number"); self.run(); return; }
-                    svc.addStock(p, pr.id(), proto, n, adm).whenComplete((r, t) -> Tasks.sync(() -> {
-                        if (t != null) {
-                            Msg.error(p, t);
-                        } else Msg.send(p, "saved");
-                        self.run();
-                    }));
+                    Prompt.ask(p, "Costo de compra por unidad (0 = donación)", costText -> {
+                        BigDecimal cost = Money.parse(costText);
+                        if (cost == null || cost.signum() < 0) { Msg.send(p, "invalid-amount"); self.run(); return; }
+                        svc.addStock(p, pr.id(), proto, n, cost, adm).whenComplete((r, t) -> Tasks.sync(() -> {
+                            if (t != null) Msg.error(p, t);
+                            else Msg.send(p, "saved");
+                            self.run();
+                        }));
+                    }, self);
                 }, self);
             }
         }).searchable(pr -> pr.name() + " " + pr.kind())
@@ -325,12 +330,17 @@ public final class CompanyMenus {
                         if (Inv.isEmpty(hand)) { Msg.send(p, "hold-item"); return; }
                         ItemStack tmpl = hand.clone();
                         tmpl.setAmount(1);
-                        Form.of(p).ask("price", "Precio por unidad").ask("stock", "Cantidad inicial (0 = ninguna)").onCancel(self).then(a -> {
+                        Form.of(p).ask("price", "Precio por unidad")
+                                .ask("stock", "Cantidad inicial (0 = ninguna)")
+                                .ask("cost", "Costo de compra por unidad (0 = donación)").onCancel(self).then(a -> {
                             BigDecimal pr = Money.parse(a.get("price"));
+                            BigDecimal cost = Money.parse(a.get("cost"));
                             int st;
                             try { st = Integer.parseInt(a.get("stock").trim()); } catch (NumberFormatException e) { st = -1; }
-                            if (pr == null || st < 0) { Msg.send(p, "invalid-number"); self.run(); return; }
-                            act(p, svc.addProduct(p, id, "PRODUCT", Inv.name(tmpl), tmpl, st, pr, null, adm), "saved", self);
+                            if (pr == null || cost == null || cost.signum() < 0 || st < 0) {
+                                Msg.send(p, "invalid-number"); self.run(); return;
+                            }
+                            act(p, svc.addProduct(p, id, "PRODUCT", Inv.name(tmpl), tmpl, st, pr, null, cost, adm), "saved", self);
                         });
                     }));
                     l.add(Btn.of(51, Items.of(Material.NAME_TAG, "&bAñadir servicio", "&7Ejecuta un comando al comprarlo", "&7Sólo administradores; admite %player% y %operation%"), () ->
