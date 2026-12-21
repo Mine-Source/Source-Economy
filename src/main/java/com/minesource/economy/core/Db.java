@@ -77,7 +77,7 @@ public final class Db {
             s.execute("PRAGMA journal_mode=WAL");
             s.execute("PRAGMA synchronous=" + synchronous.toUpperCase(java.util.Locale.ROOT));
             s.execute("PRAGMA foreign_keys=ON");
-            s.execute("PRAGMA busy_timeout=1000");
+            s.execute("PRAGMA busy_timeout=500");
         }
         Migrations.run(this, conn);
     }
