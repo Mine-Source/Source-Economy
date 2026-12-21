@@ -13,6 +13,7 @@ import com.minesource.economy.core.Tx;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -274,7 +275,14 @@ public final class BankService {
                 || (personalRate.signum() <= 0 && sharedRate.signum() <= 0)) return;
 
         pl.db().tx(tx -> {
-            for (Account account : Sql.list(tx, SEL + "'' AS role FROM bank_accounts a WHERE a.interest_enabled=1", BankService::map)) {
+            List<Account> accounts = Sql.list(tx,
+                    SEL + "'' AS role FROM bank_accounts a WHERE a.interest_enabled=1 ORDER BY a.id",
+                    BankService::map);
+            if (!accounts.isEmpty()) {
+                int offset = (int) Math.floorMod(periodKey, (long) accounts.size());
+                Collections.rotate(accounts, -offset);
+            }
+            for (Account account : accounts) {
                 if (account.balance().signum() <= 0) continue;
 
                 BigDecimal rate = account.type().equals("SHARED") ? sharedRate : personalRate;
