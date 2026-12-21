@@ -356,8 +356,14 @@ public final class TreasuryService {
                 Sql.exec(tx, "INSERT INTO reward_cooldowns(reward_id,player,last) VALUES(?,?,?) ON CONFLICT(reward_id,player) DO UPDATE SET last=excluded.last", r.id(), u.toString(), now);
                 tx.afterCommit(() -> { Player pp = Bukkit.getPlayer(u); if (pp != null) Msg.send(pp, "reward-received", r.name(), Money.fmt(r.currency(), r.amount())); });
                 return true;
-            }).thenAccept(applied -> {
-                if (applied) rewardCooldown.put(ck, now);
+            }).whenComplete((applied, error) -> {
+                if (error != null) {
+                    pl.getLogger().log(java.util.logging.Level.SEVERE,
+                            "Failed to process reward " + r.id() + " for player " + u,
+                            Db.unwrap(error));
+                } else if (Boolean.TRUE.equals(applied)) {
+                    rewardCooldown.put(ck, now);
+                }
             });
         }
     }
