@@ -993,7 +993,13 @@ public final class CompanyService {
                 // Company inventory belongs to the company, not whichever director removes the listing.
                 Mailbox.add(tx, stockRecipient, Inv.decodeOr(pr.itemData(), pr.material()), pr.stock(), "company-return");
             }
-            int removed = Sql.exec(tx, "UPDATE company_products SET active=0, stock=0 WHERE id=? AND active=1", productId);
+            if (pr.stockCost().signum() > 0) {
+                // Returning inventory removes its asset basis; do not leave it eligible for dividends.
+                adjustDistributableProfit(tx, pr.company(), pr.stockCost().negate());
+            }
+            int removed = Sql.exec(tx,
+                    "UPDATE company_products SET active=0,stock=0,stock_cost='0' WHERE id=? AND active=1",
+                    productId);
             if (removed != 1) throw new EcoException("product-gone");
             return null;
         });
