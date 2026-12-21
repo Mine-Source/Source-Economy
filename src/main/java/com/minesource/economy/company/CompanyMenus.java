@@ -183,7 +183,8 @@ public final class CompanyMenus {
         long now = System.currentTimeMillis();
         CompletableFuture<Map<String, BigDecimal>> d = svc.report(c.id(), now - 86_400_000L), w = svc.report(c.id(), now - 7 * 86_400_000L), all = svc.report(c.id(), 0);
         CompletableFuture<BigDecimal> profit = svc.distributableProfit(c.id());
-        CompletableFuture.allOf(d, w, all, profit).whenComplete((v, t) -> Tasks.sync(() -> {
+        CompletableFuture<BigDecimal> legacy = svc.legacyDistributableProfit(c.id());
+        CompletableFuture.allOf(d, w, all, profit, legacy).whenComplete((v, t) -> Tasks.sync(() -> {
             if (t != null) { Msg.error(p, t); return; }
             new ButtonMenu(pl, p, "&bContabilidad: " + c.name(), 3, true, () -> List.of(
                     Btn.of(10, report("&e24 horas", d.join(), c.currency()), () -> {}),
@@ -191,10 +192,36 @@ public final class CompanyMenus {
                     Btn.of(14, report("&eTotal", all.join(), c.currency()), () -> {}),
                     Btn.of(16, Items.of(Material.EMERALD, "&aBeneficio distribuible",
                             "&7Disponible para dividendos: &f" + Money.fmt(c.currency(), profit.join())), () -> {}),
+                    Btn.of(18, Items.of(Material.CLOCK, "&eBeneficio heredado pendiente",
+                            "&7Importe retenido para revisión: &f" + Money.fmt(c.currency(), legacy.join()),
+                            "&7No financia retiros ni dividendos hasta aprobación administrativa"), () ->
+                            reviewLegacyProfit(p, c, legacy.join(), self)),
                     Btn.of(22, Items.of(Material.BOOK, "&bLibro mayor", "&7Últimos 300 movimientos"), () -> ledger(p, c, self)),
                     Btn.of(24, Items.of(Material.CHEST, "&eMovimientos de inventario",
                             "&7Compras, aportes, producción, costo vendido y bajas"), () -> inventoryLedger(p, c, self)))).back(back).open();
         }));
+    }
+
+    private void reviewLegacyProfit(Player p, Company c, BigDecimal amount, Runnable back) {
+        if (!p.hasPermission("sourceeconomy.company.admin")) {
+            Msg.send(p, "no-permission");
+            return;
+        }
+        if (amount == null || amount.signum() <= 0) {
+            Msg.send(p, "company-legacy-profit-empty");
+            back.run();
+            return;
+        }
+        ConfirmMenu.ask(pl, p, "&eAprobar beneficio heredado",
+                List.of("&7Se habilitará para dividendos y retiros:",
+                        "&f" + Money.fmt(c.currency(), amount),
+                        "&cConfirma sólo después de revisar sus costos y movimientos históricos."),
+                () -> svc.approveLegacyProfit(p, c.id(), amount, UUID.randomUUID().toString())
+                        .whenComplete((r, t) -> Tasks.sync(() -> {
+                            if (t != null) Msg.error(p, t);
+                            else Msg.send(p, "saved");
+                            accounting(p, c, back);
+                        })), () -> accounting(p, c, back));
     }
 
     private ItemStack report(String title, Map<String, BigDecimal> m, String cur) {
