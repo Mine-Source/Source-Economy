@@ -65,6 +65,8 @@ public final class Mailbox implements Listener {
     public record Row(long id, String itemData, int amount, String source, long ts) {}
     private record Journal(String operationId, UUID owner, String itemData, int amount, String source) {}
     private record ItemJournal(ItemOperation operation, boolean baselineSaved) {}
+    private record ItemJournalHeader(String operationId, UUID owner, String source, int amount,
+                                     int baseline, boolean baselineSaved) {}
 
     private static NamespacedKey deliveryKey() {
         return new NamespacedKey(SourceEconomyPlugin.get(), "mailbox-delivery");
@@ -419,6 +421,23 @@ public final class Mailbox implements Listener {
         return target;
     }
 
+    private static ItemJournalHeader readItemOperationHeader(File file) throws IOException {
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
+            int version = in.readInt();
+            if (version != 1) throw new IOException("Unsupported item operation journal version " + version);
+            String operationId = in.readUTF();
+            UUID owner = UUID.fromString(in.readUTF());
+            String source = in.readUTF();
+            int amount = in.readInt();
+            int baseline = in.readInt();
+            boolean baselineSaved = in.readBoolean();
+            if (operationId.isBlank() || source.isBlank() || amount <= 0 || baseline < amount) {
+                throw new IOException("Invalid item operation journal header");
+            }
+            return new ItemJournalHeader(operationId, owner, source, amount, baseline, baselineSaved);
+        }
+    }
+
     private static ItemJournal readItemOperationJournal(File file) throws IOException {
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file)))) {
             int version = in.readInt();
@@ -605,20 +624,35 @@ public final class Mailbox implements Listener {
                 if (journal.operation().owner().equals(p.getUniqueId())
                         && !ACTIVE_ITEM_OPERATIONS.containsKey(journal.operation().operationId())) operations.add(journal);
             } catch (Exception error) {
-                String fileName = file.getName();
-                String operationId = fileName.endsWith(".itemop")
-                        ? fileName.substring(0, fileName.length() - ".itemop".length()) : "";
-                if (!operationId.isBlank() && countItemOperationToken(p, operationId) > 0) {
-                    UUID owner = p.getUniqueId();
+                UUID owner = p.getUniqueId();
+                String operationId = file.getName().endsWith(".itemop")
+                        ? file.getName().substring(0, file.getName().length() - ".itemop".length()) : "";
+                try {
+                    ItemJournalHeader header = readItemOperationHeader(file);
+                    if (!header.owner().equals(owner)) continue;
+                    operationId = header.operationId();
+                    if (!header.baselineSaved()) {
+                        // The durable baseline was written, but the removal stage never began.
+                        stripItemOperationToken(p, operationId);
+                        if (savePlayerData(p, "corrupt pre-removal item journal cleanup")) {
+                            deleteJournal(SourceEconomyPlugin.get(), file);
+                            continue;
+                        }
+                    }
                     ACTIVE_ITEM_OPERATIONS.put(operationId, owner);
                     LOCKED.add(owner);
                     QUARANTINED.add(owner);
                     SourceEconomyPlugin.get().getLogger().log(java.util.logging.Level.SEVERE,
-                            "Corrupt item-operation journal matches tagged inventory; player inventory remains locked for manual recovery. owner="
+                            "Corrupt item-operation journal is ambiguous; player inventory remains locked for manual recovery. owner="
                                     + owner + " operation=" + operationId, error);
-                } else {
+                } catch (Exception headerError) {
+                    if (!operationId.isBlank() && countItemOperationToken(p, operationId) > 0) {
+                        ACTIVE_ITEM_OPERATIONS.put(operationId, owner);
+                        LOCKED.add(owner);
+                        QUARANTINED.add(owner);
+                    }
                     SourceEconomyPlugin.get().getLogger().log(java.util.logging.Level.SEVERE,
-                            "Item operation journal is corrupt and requires manual review: " + file.getName(), error);
+                            "Item operation journal is corrupt and requires manual review: " + file.getName(), headerError);
                 }
             }
         }
