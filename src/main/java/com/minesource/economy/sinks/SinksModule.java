@@ -100,7 +100,7 @@ public final class SinksModule extends Module implements Listener {
                     Tx.Mark mark = tx.savepoint("sinkshop");
                     try {
                         Ledger.transferOnce(tx, Acct.player(owner), dest, s[3], Money.scale(s[3], shopFee),
-                                "SINK_SHOP_UPKEEP", s[2], "sink-shop:" + periodKey + ":" + s[0]);
+                                "SINK_SHOP_UPKEEP", s[2], "sink-shop:" + intervalMin + ":" + periodKey + ":" + s[0]);
                         tx.release(mark);
                     } catch (EcoException ex) {
                         tx.rollbackTo(mark);
@@ -115,7 +115,7 @@ public final class SinksModule extends Module implements Listener {
                     try {
                         BigDecimal fee = Money.scale(c[2], compFee);
                         Ledger.transferOnce(tx, Acct.company(c[0]), dest, c[2], fee,
-                                "SINK_COMPANY_UPKEEP", c[1], "sink-company:" + periodKey + ":" + c[0]);
+                                "SINK_COMPANY_UPKEEP", c[1], "sink-company:" + intervalMin + ":" + periodKey + ":" + c[0]);
                         CompanyService.recordOperatingExpense(tx, c[0], fee);
                         tx.release(mark);
                     } catch (EcoException ex) {
@@ -167,7 +167,7 @@ public final class SinksModule extends Module implements Listener {
                                 .divide(BigDecimal.valueOf(100), 8, RoundingMode.DOWN));
                         if (decay.signum() <= 0) continue;
                         Ledger.transferOnce(tx, Acct.player(r[0]), dest, r[1], decay,
-                                "SINK_INACTIVITY", "inactividad", "sink-decay:" + periodKey + ":" + r[0] + ":" + r[1]);
+                                "SINK_INACTIVITY", "inactividad", "sink-decay:" + intervalMin + ":" + periodKey + ":" + r[0] + ":" + r[1]);
                     }
                 } else {
                     Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.owner','')");
