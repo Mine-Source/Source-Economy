@@ -31,9 +31,9 @@ public final class CompanyModels {
     }
 
     public record Product(long id, String company, String kind, String name, String itemData, String material,
-                          BigDecimal price, int stock, BigDecimal stockCost, String description, String command,
-                          int produceAmount, int produceInterval, int produceCap, BigDecimal produceCost,
-                          long lastProduce, boolean active) {}
+                          BigDecimal price, int stock, BigDecimal stockCost, boolean stockCostKnown,
+                          String description, String command, int produceAmount, int produceInterval,
+                          int produceCap, BigDecimal produceCost, long lastProduce, boolean active) {}
 
     public static String defaultFlags(String role) {
         return switch (role) {
@@ -59,8 +59,8 @@ public final class CompanyModels {
     public static Product product(ResultSet rs) throws SQLException {
         return new Product(rs.getLong("id"), rs.getString("company"), rs.getString("kind"), rs.getString("name"), rs.getString("item_data"), rs.getString("material"),
                 Sql.decOr0(rs, "price"), rs.getInt("stock"), Sql.decOr0(rs, "stock_cost"),
-                rs.getString("description"), rs.getString("command"), rs.getInt("produce_amount"),
-                rs.getInt("produce_interval_min"), rs.getInt("produce_cap"), Sql.decOr0(rs, "produce_cost"),
-                rs.getLong("last_produce"), rs.getInt("active") == 1);
+                rs.getInt("stock_cost_known") == 1, rs.getString("description"), rs.getString("command"),
+                rs.getInt("produce_amount"), rs.getInt("produce_interval_min"), rs.getInt("produce_cap"),
+                Sql.decOr0(rs, "produce_cost"), rs.getLong("last_produce"), rs.getInt("active") == 1);
     }
 }
