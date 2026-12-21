@@ -301,9 +301,9 @@ public final class CompanyService {
         List<Map<?, ?>> defs = pl.getConfig().getMapList("companies.defaults");
         pl.db().tx(tx -> {
             for (Map<?, ?> d : defs) {
-                String id = String.valueOf(d.get("id")).toLowerCase(java.util.Locale.ROOT);
-                final String ticker = String.valueOf(d.get("ticker")).toUpperCase(java.util.Locale.ROOT);
-                final String name = String.valueOf(d.get("name"));
+                String id = String.valueOf(d.get("id")).trim().toLowerCase(java.util.Locale.ROOT);
+                final String ticker = String.valueOf(d.get("ticker")).trim().toUpperCase(java.util.Locale.ROOT);
+                final String name = String.valueOf(d.get("name")).trim();
                 String[] existing = Sql.one(tx, "SELECT kind,currency FROM companies WHERE id=?",
                         rs -> new String[]{rs.getString(1), rs.getString(2)}, id);
                 if (existing != null) {
@@ -362,8 +362,11 @@ public final class CompanyService {
                 final BigDecimal capital;
                 final BigDecimal div;
                 try {
-                    if (!id.matches("[a-z0-9_-]{1,64}") || !ticker.matches("[A-Z]{2,5}")
-                            || name.length() < 3 || name.length() > 32) throw new IllegalArgumentException("invalid identity");
+                    if (d.get("id") == null || d.get("ticker") == null || d.get("name") == null
+                            || !id.matches("[a-z0-9_-]{1,64}") || !ticker.matches("[A-Z]{2,5}")
+                            || name.isBlank() || name.length() < 3 || name.length() > 32) {
+                        throw new IllegalArgumentException("invalid identity");
+                    }
                     shares = d.get("shares") == null ? 1000 : Integer.parseInt(String.valueOf(d.get("shares")));
                     BigDecimal rawPrice = new BigDecimal(String.valueOf(d.get("price") == null ? "10" : d.get("price")));
                     BigDecimal rawCapital = new BigDecimal(String.valueOf(d.get("capital") == null ? "10000" : d.get("capital")));
