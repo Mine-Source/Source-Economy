@@ -327,6 +327,7 @@ public final class TreasuryService {
 
     /** Called from game events (main thread). key is entity type / material / "" for JOIN. */
     public void trigger(Player p, String trigger, String key) {
+        if (p == null || trigger == null || key == null) return;
         List<Reward> rs = rewardCache;
         if (rs.isEmpty()) return;
         long now = System.currentTimeMillis();
