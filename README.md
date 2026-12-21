@@ -143,7 +143,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 
 | Comando | Alias | Descripción |
 |---|---|---|
-| `/eco` | economy, sourceeconomy, ecocore | Centro administrativo. Incluye `give`, `take`, `set`, `reload`, `backup`, `restore`, `open` y los editores de módulos. Restore solo desde consola y sin jugadores conectados. |
+| `/eco` | economy, sourceeconomy | Centro administrativo. Incluye `give`, `take`, `set`, `reload`, `backup`, `restore`, `open` y los editores de módulos. Restore solo desde consola y sin jugadores conectados. |
 | `/balance [jugador]` | bal, money | Ver saldos |
 | `/pay <jugador> <cantidad> [moneda]` | | Pagar a otro jugador |
 | `/baltop [moneda]` | balancetop | Ranking de riqueza |
@@ -166,7 +166,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 
 ## Permisos
 
-El namespace moderno es `sourceeconomy.*`. Los permisos `sourceeconomy.*` se mantienen como compatibilidad heredada y ambos funcionan. Los límites dinámicos de subastas y tiendas (`*.limit.N`) conservan temporalmente el identificador antiguo.
+Todos los permisos utilizan exclusivamente el namespace `sourceeconomy.*`. Los límites dinámicos de subastas y tiendas también usan `sourceeconomy.ah.limit.N` y `sourceeconomy.pshop.limit.N`; no se registran permisos ni alias del identificador anterior.
 
 **Jugadores**
 
