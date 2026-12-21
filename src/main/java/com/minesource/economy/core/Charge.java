@@ -11,8 +11,9 @@ import org.bukkit.entity.Player;
 
 /**
  * Synchronous-event charge gate. It reserves funds in memory, then uses a cancellable
- * database transaction. A timeout cancels the transaction before commit whenever possible,
- * preventing a cancelled inventory action from being debited later.
+ * database transaction. Before commit, timeouts cancel the charge. If commit has already
+ * started and cannot be confirmed in time, the action is allowed and the reservation remains
+ * until SQLite resolves, preventing a later debit for a denied action.
  */
 public final class Charge {
     private Charge() {}
@@ -109,6 +110,21 @@ public final class Charge {
                     });
                     pl.getLogger().severe("Interrupted Charge commit did not settle in time. "
                             + "The action is allowed to prevent a later debit after a denied action; reservation retained until outcome.");
+                    return true;
+                } catch (InterruptedException unresolvedInterrupt) {
+                    releaseImmediately = false;
+                    operation.future().whenComplete((result, error) -> {
+                        releasePending(pendingKey, a);
+                        if (error != null) {
+                            pl.getLogger().log(java.util.logging.Level.SEVERE,
+                                    "Interrupted anvil action was allowed while its fee commit was unresolved; the transaction later failed.",
+                                    Db.unwrap(error));
+                            Tasks.sync(() -> {
+                                if (p.isOnline()) Msg.send(p, "sink-charge-unconfirmed");
+                            });
+                        }
+                    });
+                    pl.getLogger().severe("Anvil fee commit remained unresolved after repeated interruption; action allowed and reservation retained.");
                     return true;
                 } catch (Exception failure) {
                     return false;
