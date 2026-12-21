@@ -605,8 +605,21 @@ public final class Mailbox implements Listener {
                 if (journal.operation().owner().equals(p.getUniqueId())
                         && !ACTIVE_ITEM_OPERATIONS.containsKey(journal.operation().operationId())) operations.add(journal);
             } catch (Exception error) {
-                SourceEconomyPlugin.get().getLogger().log(java.util.logging.Level.SEVERE,
-                        "Item operation journal is corrupt and requires manual review: " + file.getName(), error);
+                String fileName = file.getName();
+                String operationId = fileName.endsWith(".itemop")
+                        ? fileName.substring(0, fileName.length() - ".itemop".length()) : "";
+                if (!operationId.isBlank() && countItemOperationToken(p, operationId) > 0) {
+                    UUID owner = p.getUniqueId();
+                    ACTIVE_ITEM_OPERATIONS.put(operationId, owner);
+                    LOCKED.add(owner);
+                    QUARANTINED.add(owner);
+                    SourceEconomyPlugin.get().getLogger().log(java.util.logging.Level.SEVERE,
+                            "Corrupt item-operation journal matches tagged inventory; player inventory remains locked for manual recovery. owner="
+                                    + owner + " operation=" + operationId, error);
+                } else {
+                    SourceEconomyPlugin.get().getLogger().log(java.util.logging.Level.SEVERE,
+                            "Item operation journal is corrupt and requires manual review: " + file.getName(), error);
+                }
             }
         }
         processItemOperationJournals(p, operations, 0, completion, attempt);
@@ -643,7 +656,10 @@ public final class Mailbox implements Listener {
 
                     if (state != null) {
                         if (!MailboxStore.matches(state, operation)) {
-                            SourceEconomyPlugin.get().getLogger().severe("Item operation receipt conflicts with its durable journal; no refund was issued. owner="
+                            ACTIVE_ITEM_OPERATIONS.put(operation.operationId(), operation.owner());
+                            LOCKED.add(operation.owner());
+                            QUARANTINED.add(operation.owner());
+                            SourceEconomyPlugin.get().getLogger().severe("Item operation receipt conflicts with its durable journal; no refund was issued and the player's inventory remains locked for manual recovery. owner="
                                     + operation.owner() + " operation=" + operation.operationId() + " state=" + state.state());
                             processItemOperationJournals(p, operations, index + 1, completion, 0);
                             return;
