@@ -276,11 +276,37 @@ public final class CompanyService {
                 throw new EcoException("company-has-shareholders");
             }
             BigDecimal balance = Ledger.bal(tx, Acct.company(id), c.currency());
+            if (balance.signum() < 0) throw new EcoException("company-insufficient");
             if (balance.signum() > 0) {
-                Acct destination = c.ceo().isEmpty() ? Acct.TREASURY : Acct.player(c.ceo());
-                Ledger.transferLinked(tx, Acct.company(id), destination, c.currency(), balance,
-                        "COMPANY_CLOSE", c.name(), operationId);
-                book(tx, id, "CLOSURE", balance.negate(), "liquidación y cierre de empresa");
+                List<String[]> holders = Sql.list(tx,
+                        "SELECT owner,shares FROM holdings WHERE company=? AND shares>0 ORDER BY owner",
+                        rs -> new String[]{rs.getString(1), rs.getString(2)}, id);
+                BigDecimal totalHeld = BigDecimal.ZERO;
+                for (String[] holder : holders) totalHeld = totalHeld.add(new BigDecimal(holder[1]));
+
+                BigDecimal distributed = BigDecimal.ZERO;
+                if (totalHeld.signum() > 0) {
+                    int scale = Math.max(16, pl.currencies().getOrDefault(c.currency()).decimals() + 8);
+                    for (String[] holder : holders) {
+                        BigDecimal payout = Money.scale(c.currency(), balance
+                                .multiply(new BigDecimal(holder[1]))
+                                .divide(totalHeld, scale, RoundingMode.DOWN));
+                        if (payout.signum() <= 0) continue;
+                        String payoutId = "company-close:" + OperationStore.fingerprint(operationId, holder[0]).substring(0, 40);
+                        Ledger.transferOnce(tx, Acct.company(id), Acct.player(holder[0]), c.currency(), payout,
+                                "COMPANY_CLOSE", "Liquidación de " + c.name(), payoutId);
+                        distributed = distributed.add(payout);
+                    }
+                }
+                // Currency rounding dust, or the full balance when there are no holders, goes to the CEO/Treasury.
+                BigDecimal remainder = balance.subtract(distributed);
+                if (remainder.signum() > 0) {
+                    Acct destination = c.ceo().isEmpty() ? Acct.TREASURY : Acct.player(c.ceo());
+                    String payoutId = "company-close:" + OperationStore.fingerprint(operationId, destination.type(), destination.id()).substring(0, 40);
+                    Ledger.transferOnce(tx, Acct.company(id), destination, c.currency(), remainder,
+                            "COMPANY_CLOSE", "Remanente de liquidación de " + c.name(), payoutId);
+                }
+                book(tx, id, "CLOSURE", balance.negate(), "liquidación distribuida a accionistas y cierre");
             }
             int closed = Sql.exec(tx, "UPDATE companies SET active=0, listed=0 WHERE id=? AND active=1", id);
             if (closed != 1) throw new EcoException("company-gone");
