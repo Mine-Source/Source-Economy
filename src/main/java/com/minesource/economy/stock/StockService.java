@@ -231,14 +231,29 @@ public final class StockService {
             Member m = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, company, u.toString());
             boolean ceo = m != null && m.role().equals("CEO");
             if (!ceo && !admin) throw new EcoException("no-permission");
-            if (shares <= 0 || price.signum() <= 0) throw new EcoException("invalid-amount");
-            if (ceo && !c.ceo().isEmpty()) {
-                int n = Sql.exec(tx, "UPDATE holdings SET shares=shares-? WHERE owner=? AND company=? AND shares>=?", shares, u, company, shares);
-                if (n == 0) throw new EcoException("not-enough-shares");
-            } else {
-                Sql.exec(tx, "UPDATE companies SET total_shares=total_shares+? WHERE id=?", shares, company);
+            if (shares <= 0 || price == null || price.signum() <= 0
+                    || c.ipoRemaining() < 0 || c.ipoRemaining() > Integer.MAX_VALUE - shares) {
+                throw new EcoException("invalid-amount");
             }
-            Sql.exec(tx, "UPDATE companies SET ipo_remaining=ipo_remaining+?, ipo_price=?, listed=1 WHERE id=?", shares, Money.scale(c.currency(), price), company);
+            if (ceo && !c.ceo().isEmpty()) {
+                int n = Sql.exec(tx,
+                        "UPDATE holdings SET shares=shares-? WHERE owner=? AND company=? AND shares>=?",
+                        shares, u, company, shares);
+                if (n != 1) throw new EcoException("not-enough-shares");
+            } else {
+                if (c.totalShares() <= 0 || c.totalShares() > Integer.MAX_VALUE - shares) {
+                    throw new EcoException("invalid-amount");
+                }
+                int n = Sql.exec(tx,
+                        "UPDATE companies SET total_shares=total_shares+? WHERE id=? AND active=1 AND total_shares<=?",
+                        shares, company, Integer.MAX_VALUE - shares);
+                if (n != 1) throw new EcoException("invalid-amount");
+            }
+            int listed = Sql.exec(tx,
+                    "UPDATE companies SET ipo_remaining=ipo_remaining+?, ipo_price=?, listed=1 "
+                            + "WHERE id=? AND active=1 AND ipo_remaining<=?",
+                    shares, Money.scale(c.currency(), price), company, Integer.MAX_VALUE - shares);
+            if (listed != 1) throw new EcoException("invalid-amount");
             if (!admin) return null;
             Audit.log(tx, actor, "stock.ipo", company, shares + "@" + price);
             return null;
