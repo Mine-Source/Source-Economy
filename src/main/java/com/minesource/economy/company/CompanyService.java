@@ -543,8 +543,9 @@ public final class CompanyService {
                 Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty,
                         "company:" + c.name(), operationId + ":item");
             } else if (pr.command() != null && !pr.command().isEmpty()) {
-                String deliveryCommand = pr.command().replace("%player%", pname);
                 for (int i = 1; i <= qty; i++) {
+                    String deliveryCommand = pr.command().replace("%player%", pname)
+                            .replace("%operation%", operationId + ":" + i);
                     Sql.exec(tx, "INSERT INTO company_service_deliveries(operation_id,sequence,player,command,state,attempts,next_attempt,last_error,created) "
                                     + "VALUES(?,?,?,?,'PENDING',0,0,'',?)",
                             operationId, i, id.toString(), deliveryCommand, System.currentTimeMillis());
