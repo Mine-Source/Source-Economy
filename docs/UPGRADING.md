@@ -3,14 +3,13 @@
 ## Before every upgrade
 
 1. Announce maintenance and stop the server cleanly.
-2. Copy the complete plugins/Source-Economy directory to a dated location outside the live plugin folder.
-3. If upgrading from the legacy plugin name, also preserve plugins/EconomyCore/.
+2. Copy the complete plugins/SourceEconomy directory to a dated location outside the live plugin folder.
 4. Record the current JAR version and keep that JAR until the new version is accepted.
 5. Do not edit economy.db, WAL files, or recovery journals while the server is running.
 
 ## Install the new version
 
-1. Remove the old Source-Economy JAR; leave only one version in plugins/.
+1. Remove the old Source Economy JAR; leave only one version in plugins/.
 2. Copy the new JAR into plugins/.
 3. Start the server and wait for migrations and modules to finish.
 4. Inspect startup logs for migration failures, SQLite errors, module failures, and compatibility warnings.

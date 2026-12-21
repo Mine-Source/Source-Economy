@@ -1,0 +1,316 @@
+package com.minesource.economy.core;
+
+import java.math.BigDecimal;
+import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Read-only financial and referential-integrity reconciliation.
+ * It records discrepancies and alerts staff, but never moves money or deletes rows.
+ */
+public final class IntegrityAuditor {
+    private static final AtomicBoolean RUNNING = new AtomicBoolean();
+
+    private IntegrityAuditor() {}
+
+    private record EscrowKey(String account, String currency) {}
+    private record EscrowReservation(String rowId, String currency, String price, int amount, int filled) {}
+    private record EscrowBalance(String account, String currency, String amount) {}
+    private record EscrowFinding(String expected, String actual, int active) {}
+    private record IntegrityFinding(String detail, long resolvedAt) {}
+    private record ShareSupply(String company, long total, long ipoRemaining, long holdings, long openSellOrders) {}
+
+    /** Run one minute after startup, then hourly; the queries are bounded to active reservations. */
+    public static void start(SourceEconomyPlugin plugin) {
+        plugin.track(Tasks.timer(1_200L, 72_000L, () -> audit(plugin)));
+    }
+
+    private static void audit(SourceEconomyPlugin plugin) {
+        if (!plugin.isEnabled() || !RUNNING.compareAndSet(false, true)) return;
+        plugin.db().tx(tx -> {
+            long now = System.currentTimeMillis();
+            auditEscrow(tx, now);
+            auditOrphans(tx, now);
+            return null;
+        }).whenComplete((ignored, error) -> {
+            RUNNING.set(false);
+            if (error != null && plugin.isEnabled()) {
+                plugin.getLogger().log(java.util.logging.Level.WARNING,
+                        "Economic integrity audit could not complete; no balances or rows were modified.", error);
+            }
+        });
+    }
+
+    private static void auditEscrow(Tx tx, long now) throws SQLException {
+        Map<EscrowKey, BigDecimal> expected = new HashMap<>();
+        collectReservations(tx, expected, "AH",
+                "SELECT id,currency,current_bid,1,0 FROM auctions "
+                        + "WHERE state='ACTIVE' AND bidder IS NOT NULL AND current_bid IS NOT NULL");
+        collectReservations(tx, expected, "BAZAAR",
+                "SELECT o.id,p.currency,o.price,o.amount,o.filled FROM bazaar_orders o "
+                        + "JOIN bazaar_products p ON p.id=o.product WHERE o.state='OPEN' AND o.side='BUY'");
+        collectReservations(tx, expected, "STOCKS",
+                "SELECT o.id,c.currency,o.price,o.amount,o.filled FROM stock_orders o "
+                        + "JOIN companies c ON c.id=o.product WHERE o.state='OPEN' AND o.side='BUY'");
+
+        Map<EscrowKey, BigDecimal> actual = new HashMap<>();
+        List<EscrowBalance> rows = Sql.list(tx,
+                "SELECT owner_id,currency,amount FROM balances WHERE owner_type='ESCROW'",
+                rs -> new EscrowBalance(rs.getString(1), rs.getString(2), rs.getString(3)));
+        for (EscrowBalance row : rows) {
+            try {
+                actual.put(new EscrowKey(row.account(), row.currency()), new BigDecimal(row.amount()));
+            } catch (RuntimeException invalidAmount) {
+                reportFinding(tx, "escrow-invalid-balance:" + row.account() + ":" + row.currency(),
+                        "escrow-balance", "ESCROW account " + row.account() + " has an unreadable balance for " + row.currency(), now);
+            }
+        }
+
+        Set<EscrowKey> keys = new HashSet<>(expected.keySet());
+        keys.addAll(actual.keySet());
+        for (EscrowKey key : keys) {
+            BigDecimal reserved = expected.getOrDefault(key, BigDecimal.ZERO);
+            BigDecimal balance = actual.getOrDefault(key, BigDecimal.ZERO);
+            if (reserved.compareTo(balance) == 0) {
+                Sql.exec(tx, "UPDATE escrow_audit_findings SET active=0,last_seen=? WHERE account=? AND currency=? AND active=1",
+                        now, key.account(), key.currency());
+                continue;
+            }
+
+            EscrowFinding prior = Sql.one(tx,
+                    "SELECT expected,actual,active FROM escrow_audit_findings WHERE account=? AND currency=?",
+                    rs -> new EscrowFinding(rs.getString(1), rs.getString(2), rs.getInt(3)),
+                    key.account(), key.currency());
+            boolean notify = prior == null || prior.active() == 0
+                    || new BigDecimal(prior.expected()).compareTo(reserved) != 0
+                    || new BigDecimal(prior.actual()).compareTo(balance) != 0;
+            Sql.exec(tx, "INSERT INTO escrow_audit_findings(account,currency,expected,actual,delta,first_seen,last_seen,active) "
+                            + "VALUES(?,?,?,?,?,?,?,1) ON CONFLICT(account,currency) DO UPDATE SET "
+                            + "expected=excluded.expected,actual=excluded.actual,delta=excluded.delta,last_seen=excluded.last_seen,active=1",
+                    key.account(), key.currency(), reserved.toPlainString(), balance.toPlainString(),
+                    balance.subtract(reserved).toPlainString(), now, now);
+            if (notify) {
+                Alerts.raise(tx, "WARN", "escrow-balance-mismatch",
+                        key.account() + " / " + key.currency() + ": reserved=" + reserved.toPlainString()
+                                + ", ledger=" + balance.toPlainString()
+                                + ". No automatic correction was made; manual reconciliation is required.");
+            }
+        }
+    }
+
+    private static void collectReservations(Tx tx, Map<EscrowKey, BigDecimal> expected,
+                                            String account, String query) throws SQLException {
+        List<EscrowReservation> rows = Sql.list(tx, query,
+                rs -> new EscrowReservation(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4), rs.getInt(5)));
+        for (EscrowReservation row : rows) {
+            int remaining = row.amount() - row.filled();
+            try {
+                if (row.currency() == null || row.currency().isBlank() || row.price() == null
+                        || row.amount() < 0 || row.filled() < 0 || row.filled() > row.amount() || remaining < 0) {
+                    throw new IllegalArgumentException("invalid reservation fields");
+                }
+                BigDecimal price = new BigDecimal(row.price());
+                if (price.signum() < 0) throw new IllegalArgumentException("negative reservation price");
+                BigDecimal value = price.multiply(BigDecimal.valueOf(remaining));
+                expected.merge(new EscrowKey(account, row.currency()), value, BigDecimal::add);
+                resolveFinding(tx, "escrow-invalid-reservation:" + account + ":" + row.rowId());
+            } catch (RuntimeException invalid) {
+                reportFinding(tx, "escrow-invalid-reservation:" + account + ":" + row.rowId(),
+                        "escrow-reservation", "Invalid " + account + " reservation row " + row.rowId()
+                                + "; it was excluded from expected escrow totals and retained for manual review.", System.currentTimeMillis());
+            }
+        }
+    }
+
+    private static void auditOrphans(Tx tx, long now) throws SQLException {
+        auditRelation(tx, "auction_active_bid_state", "Active auctions with an inconsistent bidder/price pair",
+                "SELECT COUNT(*) FROM auctions WHERE state='ACTIVE' AND "
+                        + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
+                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR CAST(current_bid AS REAL)<=0)))",
+                "SELECT CAST(id AS TEXT) FROM auctions WHERE state='ACTIVE' AND "
+                        + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
+                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR CAST(current_bid AS REAL)<=0))) "
+                        + "ORDER BY id LIMIT 8", now);
+        auditRelation(tx, "bazaar_orders_product", "Open Bazaar orders without a product",
+                "SELECT COUNT(*) FROM bazaar_orders o LEFT JOIN bazaar_products p ON p.id=o.product "
+                        + "WHERE p.id IS NULL AND o.state='OPEN'",
+                "SELECT CAST(o.id AS TEXT) FROM bazaar_orders o LEFT JOIN bazaar_products p ON p.id=o.product "
+                        + "WHERE p.id IS NULL AND o.state='OPEN' ORDER BY o.id LIMIT 8", now);
+        auditRelation(tx, "stock_orders_company", "Open stock orders without a company",
+                "SELECT COUNT(*) FROM stock_orders o LEFT JOIN companies c ON c.id=o.product "
+                        + "WHERE c.id IS NULL AND o.state='OPEN'",
+                "SELECT CAST(o.id AS TEXT) FROM stock_orders o LEFT JOIN companies c ON c.id=o.product "
+                        + "WHERE c.id IS NULL AND o.state='OPEN' ORDER BY o.id LIMIT 8", now);
+        auditRelation(tx, "auction_bids_auction", "Auction bids without an auction",
+                "SELECT COUNT(*) FROM auction_bids b LEFT JOIN auctions a ON a.id=b.auction_id WHERE a.id IS NULL",
+                "SELECT CAST(b.id AS TEXT) FROM auction_bids b LEFT JOIN auctions a ON a.id=b.auction_id "
+                        + "WHERE a.id IS NULL ORDER BY b.id LIMIT 8", now);
+        auditRelation(tx, "auction_favorites_auction", "Auction favorites without an auction",
+                "SELECT COUNT(*) FROM auction_favorites f LEFT JOIN auctions a ON a.id=f.auction_id WHERE a.id IS NULL",
+                "SELECT CAST(f.auction_id AS TEXT) FROM auction_favorites f LEFT JOIN auctions a ON a.id=f.auction_id "
+                        + "WHERE a.id IS NULL ORDER BY f.auction_id LIMIT 8", now);
+        auditRelation(tx, "pshop_items_shop", "Personal-shop inventory without a shop",
+                "SELECT COUNT(*) FROM pshop_items i LEFT JOIN pshops s ON s.id=i.shop_id WHERE s.id IS NULL",
+                "SELECT CAST(i.id AS TEXT) FROM pshop_items i LEFT JOIN pshops s ON s.id=i.shop_id "
+                        + "WHERE s.id IS NULL ORDER BY i.id LIMIT 8", now);
+        auditRelation(tx, "pshop_managers_shop", "Personal-shop managers without a shop",
+                "SELECT COUNT(*) FROM pshop_managers m LEFT JOIN pshops s ON s.id=m.shop_id WHERE s.id IS NULL",
+                "SELECT CAST(m.shop_id AS TEXT) FROM pshop_managers m LEFT JOIN pshops s ON s.id=m.shop_id "
+                        + "WHERE s.id IS NULL ORDER BY m.shop_id LIMIT 8", now);
+        auditRelation(tx, "market_limits_product", "Market limits without a product",
+                "SELECT COUNT(*) FROM market_limits l LEFT JOIN market_products p ON p.id=l.product_id WHERE p.id IS NULL",
+                "SELECT CAST(l.product_id AS TEXT) FROM market_limits l LEFT JOIN market_products p ON p.id=l.product_id "
+                        + "WHERE p.id IS NULL ORDER BY l.product_id LIMIT 8", now);
+        auditRelation(tx, "market_products_market", "Market products without a market",
+                "SELECT COUNT(*) FROM market_products p LEFT JOIN markets m ON m.id=p.market WHERE m.id IS NULL",
+                "SELECT CAST(p.id AS TEXT) FROM market_products p LEFT JOIN markets m ON m.id=p.market "
+                        + "WHERE m.id IS NULL ORDER BY p.id LIMIT 8", now);
+        auditRelation(tx, "market_categories_market", "Market categories without a market",
+                "SELECT COUNT(*) FROM market_categories c LEFT JOIN markets m ON m.id=c.market WHERE m.id IS NULL",
+                "SELECT c.market || '/' || c.id FROM market_categories c LEFT JOIN markets m ON m.id=c.market "
+                        + "WHERE m.id IS NULL ORDER BY c.market,c.id LIMIT 8", now);
+        auditRelation(tx, "trader_uses_offer", "Trader usage records without an offer",
+                "SELECT COUNT(*) FROM trader_uses u LEFT JOIN trader_offers o ON o.id=u.offer_id WHERE o.id IS NULL",
+                "SELECT CAST(u.offer_id AS TEXT) FROM trader_uses u LEFT JOIN trader_offers o ON o.id=u.offer_id "
+                        + "WHERE o.id IS NULL ORDER BY u.offer_id LIMIT 8", now);
+        auditRelation(tx, "bank_members_account", "Bank members without an account",
+                "SELECT COUNT(*) FROM bank_members m LEFT JOIN bank_accounts a ON a.id=m.account WHERE a.id IS NULL",
+                "SELECT m.account || '/' || m.uuid FROM bank_members m LEFT JOIN bank_accounts a ON a.id=m.account "
+                        + "WHERE a.id IS NULL ORDER BY m.account,m.uuid LIMIT 8", now);
+        auditRelation(tx, "trader_bindings_trader", "NPC bindings without a trader",
+                "SELECT COUNT(*) FROM trader_bindings b LEFT JOIN traders t ON t.id=b.trader WHERE t.id IS NULL",
+                "SELECT b.npc_key FROM trader_bindings b LEFT JOIN traders t ON t.id=b.trader "
+                        + "WHERE t.id IS NULL ORDER BY b.npc_key LIMIT 8", now);
+        auditRelation(tx, "trader_offers_trader", "Trader offers without a trader",
+                "SELECT COUNT(*) FROM trader_offers o LEFT JOIN traders t ON t.id=o.trader WHERE t.id IS NULL",
+                "SELECT CAST(o.id AS TEXT) FROM trader_offers o LEFT JOIN traders t ON t.id=o.trader "
+                        + "WHERE t.id IS NULL ORDER BY o.id LIMIT 8", now);
+        auditRelation(tx, "company_members_company", "Company members without a company",
+                "SELECT COUNT(*) FROM company_members m LEFT JOIN companies c ON c.id=m.company WHERE c.id IS NULL",
+                "SELECT m.company || '/' || m.uuid FROM company_members m LEFT JOIN companies c ON c.id=m.company "
+                        + "WHERE c.id IS NULL ORDER BY m.company,m.uuid LIMIT 8", now);
+        auditRelation(tx, "company_products_company", "Company products without a company",
+                "SELECT COUNT(*) FROM company_products p LEFT JOIN companies c ON c.id=p.company WHERE c.id IS NULL",
+                "SELECT CAST(p.id AS TEXT) FROM company_products p LEFT JOIN companies c ON c.id=p.company "
+                        + "WHERE c.id IS NULL ORDER BY p.id LIMIT 8", now);
+        auditRelation(tx, "company_ledger_company", "Company ledger rows without a company",
+                "SELECT COUNT(*) FROM company_ledger l LEFT JOIN companies c ON c.id=l.company WHERE c.id IS NULL",
+                "SELECT CAST(l.id AS TEXT) FROM company_ledger l LEFT JOIN companies c ON c.id=l.company "
+                        + "WHERE c.id IS NULL ORDER BY l.id LIMIT 8", now);
+        auditRelation(tx, "holdings_company", "Share holdings without a company",
+                "SELECT COUNT(*) FROM holdings h LEFT JOIN companies c ON c.id=h.company WHERE c.id IS NULL",
+                "SELECT h.owner || '/' || h.company FROM holdings h LEFT JOIN companies c ON c.id=h.company "
+                        + "WHERE c.id IS NULL ORDER BY h.company,h.owner LIMIT 8", now);
+        auditRelation(tx, "stock_trades_company", "Stock trades without a company",
+                "SELECT COUNT(*) FROM stock_trades t LEFT JOIN companies c ON c.id=t.company WHERE c.id IS NULL",
+                "SELECT CAST(t.id AS TEXT) FROM stock_trades t LEFT JOIN companies c ON c.id=t.company "
+                        + "WHERE c.id IS NULL ORDER BY t.id LIMIT 8", now);
+        auditRelation(tx, "stock_history_company", "Stock history without a company",
+                "SELECT COUNT(*) FROM stock_history h LEFT JOIN companies c ON c.id=h.company WHERE c.id IS NULL",
+                "SELECT h.company FROM stock_history h LEFT JOIN companies c ON c.id=h.company "
+                        + "WHERE c.id IS NULL ORDER BY h.company LIMIT 8", now);
+        auditRelation(tx, "dividends_company", "Dividend records without a company",
+                "SELECT COUNT(*) FROM dividends d LEFT JOIN companies c ON c.id=d.company WHERE c.id IS NULL",
+                "SELECT CAST(d.id AS TEXT) FROM dividends d LEFT JOIN companies c ON c.id=d.company "
+                        + "WHERE c.id IS NULL ORDER BY d.id LIMIT 8", now);
+        auditRelation(tx, "payroll_log_company", "Payroll records without a company",
+                "SELECT COUNT(*) FROM payroll_log p LEFT JOIN companies c ON c.id=p.company WHERE c.id IS NULL",
+                "SELECT CAST(p.id AS TEXT) FROM payroll_log p LEFT JOIN companies c ON c.id=p.company "
+                        + "WHERE c.id IS NULL ORDER BY p.id LIMIT 8", now);
+        auditRelation(tx, "reward_cooldowns_reward", "Reward cooldowns without a reward",
+                "SELECT COUNT(*) FROM reward_cooldowns c LEFT JOIN rewards r ON r.id=c.reward_id WHERE r.id IS NULL",
+                "SELECT CAST(c.reward_id AS TEXT) FROM reward_cooldowns c LEFT JOIN rewards r ON r.id=c.reward_id "
+                        + "WHERE r.id IS NULL ORDER BY c.reward_id LIMIT 8", now);
+        auditRelation(tx, "treasury_votes_project", "Treasury votes without a project",
+                "SELECT COUNT(*) FROM treasury_votes v LEFT JOIN treasury_projects p ON p.id=v.project_id WHERE p.id IS NULL",
+                "SELECT CAST(v.project_id AS TEXT) FROM treasury_votes v LEFT JOIN treasury_projects p ON p.id=v.project_id "
+                        + "WHERE p.id IS NULL ORDER BY v.project_id LIMIT 8", now);
+        auditRelation(tx, "subsidies_budget", "Subsidies with missing budget references",
+                "SELECT COUNT(*) FROM subsidies s LEFT JOIN treasury_budgets b ON b.id=s.budget_id "
+                        + "WHERE s.budget_id>0 AND b.id IS NULL",
+                "SELECT CAST(s.id AS TEXT) FROM subsidies s LEFT JOIN treasury_budgets b ON b.id=s.budget_id "
+                        + "WHERE s.budget_id>0 AND b.id IS NULL ORDER BY s.id LIMIT 8", now);
+        auditRelation(tx, "mailbox_quarantine_open", "Mailbox payloads awaiting manual recovery",
+                "SELECT COUNT(*) FROM mailbox_quarantine WHERE status='OPEN'",
+                "SELECT CAST(id AS TEXT) FROM mailbox_quarantine WHERE status='OPEN' ORDER BY detected_at LIMIT 8", now);
+        auditRelation(tx, "economic_operations_pending", "Economic operation receipts left pending",
+                "SELECT COUNT(*) FROM economic_operations WHERE state='PENDING'",
+                "SELECT operation_id FROM economic_operations WHERE state='PENDING' ORDER BY created LIMIT 8", now);
+        auditShareSupply(tx, now);
+        auditRelation(tx, "stock_sell_reservations_invalid", "Open stock SELL orders with impossible quantities",
+                "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' AND side='SELL' "
+                        + "AND (amount<0 OR filled<0 OR filled>amount)",
+                "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' AND side='SELL' "
+                        + "AND (amount<0 OR filled<0 OR filled>amount) ORDER BY id LIMIT 8", now);
+        auditRelation(tx, "stock_negative_holdings", "Negative share holdings",
+                "SELECT COUNT(*) FROM holdings WHERE shares<0",
+                "SELECT owner || '/' || company FROM holdings WHERE shares<0 ORDER BY company,owner LIMIT 8", now);
+        auditRelation(tx, "stock_negative_company_supply", "Companies with negative issued or IPO share counts",
+                "SELECT COUNT(*) FROM companies WHERE total_shares<0 OR ipo_remaining<0",
+                "SELECT id FROM companies WHERE total_shares<0 OR ipo_remaining<0 ORDER BY id LIMIT 8", now);
+    }
+
+    /**
+     * Share supply must be represented by player holdings, shares committed to
+     * open SELL orders, and unsold IPO inventory. The audit is read-only.
+     */
+    private static void auditShareSupply(Tx tx, long now) throws SQLException {
+        List<ShareSupply> rows = Sql.list(tx,
+                "SELECT c.id,c.total_shares,c.ipo_remaining,"
+                        + "COALESCE((SELECT SUM(h.shares) FROM holdings h WHERE h.company=c.id),0),"
+                        + "COALESCE((SELECT SUM(o.amount-o.filled) FROM stock_orders o "
+                        + "WHERE o.product=c.id AND o.state='OPEN' AND o.side='SELL'),0) "
+                        + "FROM companies c ORDER BY c.id",
+                rs -> new ShareSupply(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5)));
+        for (ShareSupply row : rows) {
+            String key = "stock-share-supply:" + row.company();
+            long represented = row.ipoRemaining() + row.holdings() + row.openSellOrders();
+            if (row.total() == represented && row.total() >= 0 && row.ipoRemaining() >= 0
+                    && row.holdings() >= 0 && row.openSellOrders() >= 0) {
+                resolveFinding(tx, key);
+                continue;
+            }
+            String detail = "Company " + row.company() + ": issued=" + row.total()
+                    + ", holdings=" + row.holdings() + ", open SELL reservations=" + row.openSellOrders()
+                    + ", unsold IPO=" + row.ipoRemaining() + ", represented=" + represented
+                    + ". No shares were created, deleted, or reassigned.";
+            reportFinding(tx, key, "stock-share-supply", detail, now);
+        }
+    }
+
+    private static void auditRelation(Tx tx, String key, String relationship, String countQuery,
+                                      String sampleQuery, long now) throws SQLException {
+        long count = Sql.count(tx, countQuery);
+        String findingKey = "orphan:" + key;
+        if (count == 0) {
+            resolveFinding(tx, findingKey);
+            return;
+        }
+        List<String> samples = Sql.list(tx, sampleQuery, rs -> rs.getString(1));
+        String detail = relationship + ": " + count + " row(s); sample IDs=" + String.join(",", samples)
+                + ". Rows were retained; no automatic deletion or reassignment was performed.";
+        reportFinding(tx, findingKey, relationship, detail, now);
+    }
+
+    private static void reportFinding(Tx tx, String key, String relationship, String detail, long now) throws SQLException {
+        IntegrityFinding prior = Sql.one(tx,
+                "SELECT detail,COALESCE(resolved_at,0) FROM economy_integrity_findings WHERE finding_key=?",
+                rs -> new IntegrityFinding(rs.getString(1), rs.getLong(2)), key);
+        boolean notify = prior == null || prior.resolvedAt() > 0 || !detail.equals(prior.detail());
+        Sql.exec(tx, "INSERT INTO economy_integrity_findings(finding_key,relationship,detail,first_seen,last_seen,resolved_at) "
+                        + "VALUES(?,?,?,?,?,NULL) ON CONFLICT(finding_key) DO UPDATE SET "
+                        + "relationship=excluded.relationship,detail=excluded.detail,last_seen=excluded.last_seen,resolved_at=NULL",
+                key, relationship, detail, now, now);
+        if (notify) Alerts.raise(tx, "WARN", "data-integrity", detail);
+    }
+
+    private static void resolveFinding(Tx tx, String key) throws SQLException {
+        Sql.exec(tx, "UPDATE economy_integrity_findings SET resolved_at=? WHERE finding_key=? AND resolved_at IS NULL",
+                System.currentTimeMillis(), key);
+    }
+}

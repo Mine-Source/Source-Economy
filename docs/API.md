@@ -1,71 +1,55 @@
-# Bukkit API
+# Source Economy Bukkit API
 
-Source Economy, developed by Mine Source, exposes `com.minesource.economy.api.SourceEconomyAPI` as its preferred public service interface through Bukkit's ServicesManager. The previous `com.economycore.api.EconomyAPI` remains available as a compatibility interface. Consumer plugins should declare Source-Economy as a dependency, or a soft dependency if they can run without the service.
+Source Economy by Mine Source exposes one public service interface: `com.minesource.economy.api.SourceEconomyAPI`. It is registered through Bukkit's ServicesManager. Internal implementation classes are not part of the public contract.
 
 ## Obtain the service
 
-    RegisteredServiceProvider<SourceEconomyAPI> registration =
-        Bukkit.getServicesManager().getRegistration(SourceEconomyAPI.class);
-    if (registration == null) return;
-    SourceEconomyAPI economy = registration.getProvider();
+```java
+RegisteredServiceProvider<SourceEconomyAPI> registration =
+    Bukkit.getServicesManager().getRegistration(SourceEconomyAPI.class);
+if (registration == null) return;
+SourceEconomyAPI economy = registration.getProvider();
+```
 
 ## Read balances
 
-    UUID playerId = player.getUniqueId();
-    String currency = economy.defaultCurrency();
+```java
+UUID playerId = player.getUniqueId();
+String currency = economy.defaultCurrency();
 
-    BigDecimal cached = economy.getCachedBalance(playerId, currency);
-    economy.getBalance(playerId, currency).thenAccept(balance -> {
-        Bukkit.getScheduler().runTask(plugin, () ->
-            player.sendMessage(economy.format(currency, balance)));
-    });
+BigDecimal cached = economy.getCachedBalance(playerId, currency);
+economy.getBalance(playerId, currency).thenAccept(balance -> {
+    Bukkit.getScheduler().runTask(plugin, () ->
+        player.sendMessage(economy.format(currency, balance)));
+});
+```
 
-- defaultCurrency(): configured default currency ID.
-- currencies(): immutable collection of currency IDs.
-- format(currency, amount): formats an amount; throws IllegalArgumentException for an unknown currency.
-- getCachedBalance(uuid, currency): last committed cached balance for an online/known player; zero for offline/unknown players.
-- getBalance(uuid, currency): asynchronous database read. Invalid currency completes exceptionally.
+- `defaultCurrency()`: configured default currency ID.
+- `currencies()`: immutable collection of currency IDs.
+- `format(currency, amount)`: formats an amount; throws for an unknown currency.
+- `getCachedBalance(uuid, currency)`: last committed cached balance.
+- `getBalance(uuid, currency)`: asynchronous database read.
 
 ## Money operations
 
-    BigDecimal amount = new BigDecimal("12.50");
+```java
+BigDecimal amount = new BigDecimal("12.50");
 
-    economy.has(playerId, "coins", amount).thenAccept(hasFunds -> {
-        // Do not block the main server thread.
-    });
+economy.has(playerId, "coins", amount);
+economy.transfer(fromUuid, toUuid, "coins", amount, "my-plugin:purchase");
+economy.deposit(playerId, "coins", amount, "my-plugin:quest-reward");
+economy.withdraw(playerId, "coins", amount, "my-plugin:fee");
+```
 
-    economy.transfer(fromUuid, toUuid, "coins", amount, "my-plugin:purchase")
-        .thenAccept(success -> {
-            // true means committed; false means rejected.
-        });
+All writes return `CompletableFuture<Boolean>`. A true result means the transaction committed. Use positive `BigDecimal` values; never use `double` for money. Idempotent overloads accept an operation ID for safe retries.
 
-    economy.deposit(playerId, "coins", amount, "my-plugin:reward");
-    economy.withdraw(playerId, "coins", amount, "my-plugin:fee");
+## Threading and integrations
 
-| Method | Contract |
-|---|---|
-| has(uuid, currency, amount) | Asynchronous funds check; negative amounts return false |
-| deposit(uuid, currency, amount, reason) | Creates money from the system account; trusted integrations only |
-| withdraw(uuid, currency, amount, reason) | Removes money to the system account; fails if funds are insufficient |
-| transfer(from, to, currency, amount, reason) | Atomic player-to-player transfer without Vault fees or transfer fees |
-
-Writes are asynchronous and return CompletableFuture<Boolean>. A true result is returned only after commit. Invalid currencies or rejected writes return false for write operations. Use positive BigDecimal values; never use double for money.
-
-The reason is stored as the transaction note. Keep it short and namespaced, for example my-plugin:quest-reward.
-
-## Threading
-
-- Never call get() or join() on an API future from the main server thread.
+- Never call `get()` or `join()` on an API future from the main server thread.
 - Schedule Bukkit/player/inventory work back onto the main thread from completion callbacks.
-- Cached balance reads are for immediate UI display; use getBalance for a fresh committed read.
-- A returned false means the write did not commit.
-
-## Vault and PlaceholderAPI
-
-Vault is a separate optional bridge. Vault consumers use the configured Vault currency and provider priority. Direct EconomyAPI.transfer does not apply Vault fees.
-
-PlaceholderAPI's preferred identifier is `sourceeconomy`. The legacy `economycore` identifier is registered in parallel for existing server configurations; both expose the same placeholder suffixes. See the README and compatibility guide.
+- Vault is an optional separate bridge. Direct API transfers do not apply Vault fees.
+- PlaceholderAPI uses the single identifier `sourceeconomy`, for example `%sourceeconomy_balance%`.
 
 ## API stability
 
-`SourceEconomyAPI` is the preferred public API surface for Source Economy 1.0.x. The original `EconomyAPI` remains registered as a compatibility service for existing integrations. The `com.economycore` namespace is retained during the staged compatibility migration; consumers should not treat internal implementation packages as stable. Internal classes under com.economycore.core and module packages are implementation details and are not covered by API compatibility guarantees.
+`SourceEconomyAPI` is the public integration contract. Packages below `com.minesource.economy.core` and the module packages are implementation details and may change between releases.

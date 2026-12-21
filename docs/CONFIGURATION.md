@@ -180,7 +180,7 @@ The personal-vault blacklist defaults to BARRIER, command blocks, structure bloc
 | placeholders.enabled | true |
 | placeholders.refresh-seconds | 30 |
 
-BURN destroys removed money. TREASURY routes it to the treasury account. The anvil bypass permission is economycore.sinks.bypass.
+BURN destroys removed money. TREASURY routes it to the treasury account. The anvil bypass permission is sourceeconomy.sinks.bypass.
 
 ## GUI
 

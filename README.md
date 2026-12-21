@@ -27,9 +27,9 @@ Incluye: economía multimoneda, tienda, mercados personalizados, casa de subasta
 ---
 
 ## Instalación
-1. Pon `Source-Economy-<versión>.jar` en `plugins/`.
-2. Reinicia el servidor. Se crean `config.yml`, `messages.yml` y la base de datos en `plugins/Source-Economy/data/economy.db`.
-3. Entra y escribe `/eco`. Si tienes `economycore.admin` verás el centro administrativo con un botón por cada módulo.
+1. Pon `SourceEconomy-<versión>.jar` en `plugins/`.
+2. Reinicia el servidor. Se crean `config.yml`, `messages.yml` y la base de datos en `plugins/SourceEconomy/data/economy.db`.
+3. Entra y escribe `/eco`. Si tienes `sourceeconomy.admin` verás el centro administrativo con un botón por cada módulo.
 
 Al actualizar el JAR, **tus datos y tu configuración se conservan**: las claves nuevas se añaden solas a `config.yml` y `messages.yml` sin pisar tus valores, y la base de datos se migra con backup previo.
 
@@ -78,7 +78,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 - `/ah sell <precio> [horas] [bin|auction]` vende el objeto de tu mano.
 - Filtros por tipo y búsqueda, **favoritos**, comisión y tarifa de publicación.
 - **Anti-sniping**: una puja en los últimos segundos alarga la subasta (hasta un máximo de extensiones).
-- Límite de publicaciones configurable y por permiso (`economycore.ah.limit.N`).
+- Límite de publicaciones configurable y por permiso (`sourceeconomy.ah.limit.N`).
 - Lo ganado, lo vendido y los objetos no vendidos se reclaman desde el menú.
 
 ### Bazaar (`/bazaar`)
@@ -103,7 +103,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 - Antes de ejecutar se vuelven a verificar las ofertas y los fondos. La retirada de objetos se protege con el diario durable de operaciones y el movimiento de dinero/creación de entregas se confirma en SQLite; la recuperación tras cierre abrupto se reconcilia mediante recibos idempotentes.
 
 ### Tiendas de jugadores (`/pshop`)
-- Cada jugador crea sus tiendas (coste y límite configurables y por permiso `economycore.pshop.limit.N`).
+- Cada jugador crea sus tiendas (coste y límite configurables y por permiso `sourceeconomy.pshop.limit.N`).
 - Productos con precio y stock, comisión para el servidor, y retirada de stock y ganancias.
 
 ### Banco (`/bank`)
@@ -135,7 +135,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 ### Analítica (`/ecostats`)
 - Masa monetaria, circulación, **inflación** y velocidad del dinero, con instantáneas periódicas.
 - **Rankings** (saldo, patrimonio, comerciantes) y estadísticas.
-- **Alertas** configurables (transferencias grandes, concentración de riqueza, crecimiento de la masa monetaria, tesorería baja). Los administradores con `economycore.alerts` las reciben y pueden marcarlas como atendidas.
+- **Alertas** configurables (transferencias grandes, concentración de riqueza, crecimiento de la masa monetaria, tesorería baja). Los administradores con `sourceeconomy.alerts` las reciben y pueden marcarlas como atendidas.
 
 ---
 
@@ -166,45 +166,45 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 
 ## Permisos
 
-El namespace moderno es `sourceeconomy.*`. Los permisos `economycore.*` se mantienen como compatibilidad heredada y ambos funcionan. Los límites dinámicos de subastas y tiendas (`*.limit.N`) conservan temporalmente el identificador antiguo.
+El namespace moderno es `sourceeconomy.*`. Los permisos `sourceeconomy.*` se mantienen como compatibilidad heredada y ambos funcionan. Los límites dinámicos de subastas y tiendas (`*.limit.N`) conservan temporalmente el identificador antiguo.
 
 **Jugadores**
 
 | Permiso | Para qué |
 |---|---|
-| `economycore.use` | Usar las funciones de jugador |
-| `economycore.pay` | `/pay` |
-| `economycore.trade` | Intercambios |
-| `economycore.ah.sell` | Vender en la casa de subastas |
-| `economycore.company.create` | Crear empresas |
-| `economycore.pshop.create` | Crear tiendas de jugador |
-| `economycore.bank.create` | Crear cuentas de banco |
-| `economycore.ah.limit.N` | Límite de publicaciones en subastas (N = número) |
-| `economycore.pshop.limit.N` | Límite de tiendas de jugador (N = número) |
-| `economycore.market.*` | Acceso a todos los mercados, ignorando sus permisos |
-| `economycore.tax.exempt` | Exento de impuestos |
+| `sourceeconomy.use` | Usar las funciones de jugador |
+| `sourceeconomy.pay` | `/pay` |
+| `sourceeconomy.trade` | Intercambios |
+| `sourceeconomy.ah.sell` | Vender en la casa de subastas |
+| `sourceeconomy.company.create` | Crear empresas |
+| `sourceeconomy.pshop.create` | Crear tiendas de jugador |
+| `sourceeconomy.bank.create` | Crear cuentas de banco |
+| `sourceeconomy.ah.limit.N` | Límite de publicaciones en subastas (N = número) |
+| `sourceeconomy.pshop.limit.N` | Límite de tiendas de jugador (N = número) |
+| `sourceeconomy.market.*` | Acceso a todos los mercados, ignorando sus permisos |
+| `sourceeconomy.tax.exempt` | Exento de impuestos |
 
 **Administración**
 
 | Permiso | Para qué |
 |---|---|
-| `economycore.admin` | Todo (incluye los de abajo) |
-| `economycore.alerts` | Recibir alertas económicas |
-| `economycore.shop.admin` | Administrar la tienda |
-| `economycore.market.admin` | Administrar mercados |
-| `economycore.ah.admin` | Administrar la casa de subastas |
-| `economycore.bazaar.admin` | Administrar el bazaar |
-| `economycore.trader.admin` | Administrar comerciantes |
-| `economycore.bank.admin` | Administrar el banco |
-| `economycore.stock.admin` | Administrar la bolsa |
-| `economycore.company.admin` | Administrar empresas |
-| `economycore.treasury.admin` | Administrar la tesorería |
-| `economycore.analytics.admin` | Ver y gestionar analítica |
-| `economycore.showcase.admin` | Administrar vitrinas |
-| `economycore.vault.use` / `economycore.vault.admin` | Usar bóveda / administrar bóvedas |
-| `economycore.vault.page.N` | Desbloquear páginas extra |
-| `economycore.sinks.bypass` | Exención del sumidero de yunque |
-| `economycore.tax.exempt` | Exención fiscal |
+| `sourceeconomy.admin` | Todo (incluye los de abajo) |
+| `sourceeconomy.alerts` | Recibir alertas económicas |
+| `sourceeconomy.shop.admin` | Administrar la tienda |
+| `sourceeconomy.market.admin` | Administrar mercados |
+| `sourceeconomy.ah.admin` | Administrar la casa de subastas |
+| `sourceeconomy.bazaar.admin` | Administrar el bazaar |
+| `sourceeconomy.trader.admin` | Administrar comerciantes |
+| `sourceeconomy.bank.admin` | Administrar el banco |
+| `sourceeconomy.stock.admin` | Administrar la bolsa |
+| `sourceeconomy.company.admin` | Administrar empresas |
+| `sourceeconomy.treasury.admin` | Administrar la tesorería |
+| `sourceeconomy.analytics.admin` | Ver y gestionar analítica |
+| `sourceeconomy.showcase.admin` | Administrar vitrinas |
+| `sourceeconomy.vault.use` / `sourceeconomy.vault.admin` | Usar bóveda / administrar bóvedas |
+| `sourceeconomy.vault.page.N` | Desbloquear páginas extra |
+| `sourceeconomy.sinks.bypass` | Exención del sumidero de yunque |
+| `sourceeconomy.tax.exempt` | Exención fiscal |
 
 Cada mercado puede además exigir un permiso propio, definido al crearlo.
 
@@ -242,27 +242,27 @@ Esto solo afecta a lo que pasa por Vault. Si otro plugin trae comandos con el mi
 ---
 
 ## PlaceholderAPI
-Si PlaceholderAPI está instalado se registran dos identificadores con los mismos placeholders: el nuevo `sourceeconomy` (por ejemplo, `%sourceeconomy_balance%`) y el heredado `economycore` para no romper scoreboards, hologramas ni menús existentes. Ambos se refrescan en segundo plano cada `placeholders.refresh-seconds`:
+Si PlaceholderAPI está instalado se registran dos identificadores con los mismos placeholders: el nuevo `sourceeconomy` (por ejemplo, `%sourceeconomy_balance%`) y el heredado `sourceeconomy` para no romper scoreboards, hologramas ni menús existentes. Ambos se refrescan en segundo plano cada `placeholders.refresh-seconds`:
 
 | Placeholder | Resultado |
 |---|---|
-| `%economycore_balance%`, `_balance_formatted`, `_balance_compact` | Saldo en la moneda por defecto |
-| `%economycore_balance_<moneda>%` (+ `_formatted` / `_compact`) | Saldo en otra moneda |
-| `%economycore_rank%`, `%economycore_rank_<moneda>%` | Puesto en el ranking de riqueza |
-| `%economycore_top_<n>_name%`, `_top_<n>_balance%` (+ `_formatted`) | Top de jugadores (también `top_<moneda>_<n>_...`) |
-| `%economycore_stock_<TICKER>_price%`, `_prev`, `_change`, `_volume` | Datos de una acción |
-| `%economycore_index%` | Índice de la bolsa |
-| `%economycore_treasury%`, `%economycore_treasury_<moneda>%` | Saldo de la tesorería |
-| `%economycore_symbol%` | Símbolo de la moneda por defecto |
+| `%sourceeconomy_balance%`, `_balance_formatted`, `_balance_compact` | Saldo en la moneda por defecto |
+| `%sourceeconomy_balance_<moneda>%` (+ `_formatted` / `_compact`) | Saldo en otra moneda |
+| `%sourceeconomy_rank%`, `%sourceeconomy_rank_<moneda>%` | Puesto en el ranking de riqueza |
+| `%sourceeconomy_top_<n>_name%`, `_top_<n>_balance%` (+ `_formatted`) | Top de jugadores (también `top_<moneda>_<n>_...`) |
+| `%sourceeconomy_stock_<TICKER>_price%`, `_prev`, `_change`, `_volume` | Datos de una acción |
+| `%sourceeconomy_index%` | Índice de la bolsa |
+| `%sourceeconomy_treasury%`, `%sourceeconomy_treasury_<moneda>%` | Saldo de la tesorería |
+| `%sourceeconomy_symbol%` | Símbolo de la moneda por defecto |
 
 ## Sumideros de dinero
-Módulo **Sumideros** (`/eco` → Sumideros, valores editables en el juego y por defecto en `config.yml` → `sinks`): tarifa de yunque por nivel, mantenimiento diario de tiendas de jugador y de empresas de jugador, y decaimiento por inactividad sobre saldos grandes. El dinero se destruye (`BURN`) o va a la tesorería (`TREASURY`). Permiso de exención del yunque: `economycore.sinks.bypass`.
+Módulo **Sumideros** (`/eco` → Sumideros, valores editables en el juego y por defecto en `config.yml` → `sinks`): tarifa de yunque por nivel, mantenimiento diario de tiendas de jugador y de empresas de jugador, y decaimiento por inactividad sobre saldos grandes. El dinero se destruye (`BURN`) o va a la tesorería (`TREASURY`). Permiso de exención del yunque: `sourceeconomy.sinks.bypass`.
 
 ## Notificaciones
 Los jugadores reciben aviso (mensaje y sonido) cuando se llena una orden del bazaar o de la bolsa, los superan en una subasta, venden o ganan una subasta, cobran salario o dividendos. Si están desconectados, el aviso queda guardado y se entrega al entrar.
 
 ## Detección de manipulación
-La analítica vigila la bolsa y lanza alertas (`economycore.alerts`) por *wash trading* entre dos cuentas y por precios movidos por una sola cuenta. Se ajusta en `analytics.manipulation`.
+La analítica vigila la bolsa y lanza alertas (`sourceeconomy.alerts`) por *wash trading* entre dos cuentas y por precios movidos por una sola cuenta. Se ajusta en `analytics.manipulation`.
 
 ## Interfaz
 Todos los menús siguen la distribución de Hypixel SkyBlock:
@@ -276,7 +276,7 @@ Paleta moderna (colores hex) en todos los menús y mensajes, marcos, botones de 
 
 ## Integración con NPCs
 
-Source-Economy no crea NPCs. Se enlaza con los de otros plugins de dos formas:
+Source Economy no crea NPCs. Se enlaza con los de otros plugins de dos formas:
 
 1. **Por comando.** En el NPC configura la acción de comando `trader open <id> %player%`.
 2. **Por identificador.** En `/eco` → Comerciantes, vincula un NPC a un comerciante. El clic derecho sobre el NPC abre la tienda. Hay un **modo captura** que lee el identificador del NPC al que haces clic. Se admiten claves `uuid:`, `name:`, `tag:` y `citizens:` (leyendo el metadato de Citizens si existe, sin depender de él).
@@ -285,7 +285,7 @@ Source-Economy no crea NPCs. Se enlaza con los de otros plugins de dos formas:
 
 ## Datos, backups y seguridad
 
-- **Base de datos:** SQLite en `plugins/Source-Economy/data/economy.db`, con WAL, índices y migraciones versionadas.
+- **Base de datos:** SQLite en `plugins/SourceEconomy/data/economy.db`, con WAL, índices y migraciones versionadas.
 - **Backups:** se hacen automáticamente al arrancar, cada `interval-hours`, al apagar limpiamente y antes de migraciones/restauraciones. Se guardan en `data/backups` y se rotan según `keep`. También con `/eco backup`; `/eco restore <archivo>` se ejecuta desde consola y requiere que no haya jugadores conectados.
 - **Asíncrono:** todas las operaciones de base de datos corren fuera del hilo principal, con un único escritor que serializa las transacciones; el servidor no se bloquea.
 - **Concurrencia y consistencia:** transacciones SQLite serializadas, reservas de dinero en escrow, reverificación de ofertas, diarios de operaciones de inventario y recibos idempotentes. CI ejecuta 1.000 transferencias concurrentes y termina el proceso de forma forzada antes y después del commit para comprobar que no haya pérdida ni duplicación de objetos.
@@ -293,7 +293,7 @@ Source-Economy no crea NPCs. Se enlaza con los de otros plugins de dos formas:
 
 ---
 
-## Novedades Source-Economy
+## Novedades Source Economy
 
 ### Monedas sin ambigüedad
 - `/eco give|take|set <jugador> <cantidad> [moneda]`: si hay **más de una moneda**, la moneda es obligatoria (el orden de los argumentos es libre). Todos los mensajes indican el nombre de la moneda.
@@ -312,13 +312,15 @@ Source-Economy no crea NPCs. Se enlaza con los de otros plugins de dos formas:
 
 ### Bóveda (`/vault [jugador]`)
 8 páginas de 45 espacios con objetos reales (NBT incluido). Pestañas arriba, páginas extra desbloqueables (confirmación con precio), lista negra configurable en `personal-vault`, una sola sesión por dueño y guardado al cambiar/cerrar/apagar.
-Permisos: `economycore.vault.use`, `economycore.vault.admin`, `economycore.vault.page.N`.
+Permisos: `sourceeconomy.vault.use`, `sourceeconomy.vault.admin`, `sourceeconomy.vault.page.N`.
 
 ### Vitrinas (`/showcase`)
-Pantallas físicas (item + texto + zona clicable) que muestran subastas o productos de **cualquier tienda**, con elección manual o **rotación automática** que no repite objetos entre vitrinas. Clic abre el detalle. Permiso `economycore.showcase.admin`; límite en `showcases.max`.
+Pantallas físicas (item + texto + zona clicable) que muestran subastas o productos de **cualquier tienda**, con elección manual o **rotación automática** que no repite objetos entre vitrinas. Clic abre el detalle. Permiso `sourceeconomy.showcase.admin`; límite en `showcases.max`.
 
-### Compatibilidad
-El nombre visible es Source-Economy, pero se conservan el paquete Java, los permisos `economycore.*`, el identificador de PlaceholderAPI y los comandos para no romper servidores existentes. Al primer arranque, `plugins/EconomyCore` se **copia** a `plugins/Source-Economy`.
+### Identidad del plugin
+
+El nombre técnico, el paquete Java, la API pública, los permisos y los placeholders utilizan una única identidad: Source Economy. No se mantienen alias técnicos del nombre anterior.
+
 
 ---
 
@@ -332,7 +334,7 @@ La CI incluye compilación contra Paper y Spigot, arranque real en Paper/Purpur/
 mvn -B clean verify
 ```
 
-El JAR queda en `target/Source-Economy-<versión>.jar`.
+El JAR queda en `target/SourceEconomy-<versión>.jar`.
 
 El workflow de GitHub Actions ejecuta pruebas unitarias con perfiles Paper y Spigot, compara dos builds byte a byte para verificar reproducibilidad, arranca Paper/Purpur/Spigot 1.21.11, prueba Vault/PlaceholderAPI/LuckPerms y ejecuta staging de concurrencia y crash recovery. En pull requests sube el JAR validado como artefacto. La publicación oficial ocurre únicamente con una etiqueta que coincida con la revisión Maven (por ejemplo, revisión 1.0.0 y tag v1.0.0).
 

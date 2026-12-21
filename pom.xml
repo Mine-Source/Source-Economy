@@ -5,7 +5,7 @@
   <modelVersion>4.0.0</modelVersion>
 
   <groupId>com.minesource.economy</groupId>
-  <artifactId>Source-Economy</artifactId>
+  <artifactId>SourceEconomy</artifactId>
   <version>${revision}</version>
   <packaging>jar</packaging>
   <name>Source Economy</name>

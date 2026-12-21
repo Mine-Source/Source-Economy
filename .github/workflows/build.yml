@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          JAR="$(find target -maxdepth 1 -type f -name 'Source Economy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$JAR"
           jar tf "$JAR" | grep -qx 'plugin.yml'
           jar tf "$JAR" | grep -qx 'config.yml'
@@ -62,13 +62,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          FIRST_JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          FIRST_JAR="$(find target -maxdepth 1 -type f -name 'Source Economy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$FIRST_JAR"
-          cp "$FIRST_JAR" "$RUNNER_TEMP/Source-Economy-first.jar"
+          cp "$FIRST_JAR" "$RUNNER_TEMP/Source Economy-first.jar"
           mvn -B -ntp -Pspigot-api clean package -DskipTests
-          SECOND_JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          SECOND_JAR="$(find target -maxdepth 1 -type f -name 'Source Economy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$SECOND_JAR"
-          cmp --silent "$RUNNER_TEMP/Source-Economy-first.jar" "$SECOND_JAR"
+          cmp --silent "$RUNNER_TEMP/Source Economy-first.jar" "$SECOND_JAR"
           sha256sum "$SECOND_JAR"
           echo "Reproducible JAR verification passed."
 
@@ -76,27 +76,27 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          JAR="$(find target -maxdepth 1 -type f -name 'Source Economy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$JAR"
           jar tf "$JAR" | grep -qx 'plugin.yml'
           jar tf "$JAR" | grep -qx 'org/sqlite/JDBC.class'
           echo "Verified final cross-platform package: $JAR"
 
       - name: Verify ecosystem and shaded-JAR boundaries
-        run: bash .github/scripts/verify-jar-boundaries.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+        run: bash .github/scripts/verify-jar-boundaries.sh "$(find target -maxdepth 1 -type f -name 'Source Economy-*.jar' ! -name '*-original.jar' -print -quit)"
 
       - name: Smoke test on Paper 1.21.11 with integrations
         env:
           COMPATIBILITY_PROBE: "true"
-        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source Economy-*.jar' ! -name '*-original.jar' -print -quit)"
 
       - name: Smoke test on Purpur 1.21.11
-        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)" purpur
+        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source Economy-*.jar' ! -name '*-original.jar' -print -quit)" purpur
 
       - name: Smoke test on Spigot 1.21.11
         env:
           SPIGOT_SERVER_ARTIFACT: "true"
-        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)" spigot
+        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source Economy-*.jar' ! -name '*-original.jar' -print -quit)" spigot
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -105,7 +105,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Concurrent ledger and mailbox crash-recovery staging
-        run: bash .github/scripts/staging-crash-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+        run: bash .github/scripts/staging-crash-test.sh "$(find target -maxdepth 1 -type f -name 'Source Economy-*.jar' ! -name '*-original.jar' -print -quit)"
 
       - name: Validate semantic release tag
         if: startsWith(github.ref, 'refs/tags/')
@@ -120,17 +120,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          JAR="$(find target -maxdepth 1 -type f -name 'Source Economy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$JAR"
           (cd target && sha256sum "$(basename "$JAR")" > "$(basename "$JAR").sha256")
           cat "$JAR.sha256"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: Source-Economy
+          name: Source Economy
           path: |
-            target/Source-Economy-*.jar
-            target/Source-Economy-*.jar.sha256
+            target/Source Economy-*.jar
+            target/Source Economy-*.jar.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -160,14 +160,14 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Source-Economy
+          name: Source Economy
           path: dist
 
       - name: Verify plugin artifact checksum
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
+          JAR="$(find dist -maxdepth 1 -type f -name 'Source Economy-*.jar' -print -quit)"
           test -n "$JAR"
           (cd dist && sha256sum -c "$(basename "$JAR").sha256")
 
@@ -188,7 +188,7 @@ jobs:
         env:
           SPIGOT_SERVER_JAR: ${{ matrix.server == 'spigot' && format('{0}/dist/spigot/spigot-1.21.11.jar', github.workspace) || '' }}
         run: |
-          JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
+          JAR="$(find dist -maxdepth 1 -type f -name 'Source Economy-*.jar' -print -quit)"
           bash .github/scripts/paper-smoke-test.sh "$JAR" "${{ matrix.server }}"
 
   verify-release-artifact:
@@ -202,13 +202,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Source-Economy
+          name: Source Economy
           path: dist
       - name: Validate downloaded artifact
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
+          JAR="$(find dist -maxdepth 1 -type f -name 'Source Economy-*.jar' -print -quit)"
           test -n "$JAR"
           test -s "$JAR"
           CHECKSUM="$JAR.sha256"
@@ -230,14 +230,14 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Source-Economy
+          name: Source Economy
           path: dist
 
       - name: Verify checksum before publishing
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
+          JAR="$(find dist -maxdepth 1 -type f -name 'Source Economy-*.jar' -print -quit)"
           test -n "$JAR"
           test -s "$JAR"
           (cd dist && sha256sum -c "$(basename "$JAR").sha256")
@@ -265,7 +265,7 @@ jobs:
           fi
 
           gh release create "$TAG" "${TARGET_ARGS[@]}" \
-            --title "Source-Economy v$VERSION" \
+            --title "Source Economy v$VERSION" \
             --generate-notes \
-            dist/Source-Economy-*.jar \
-            dist/Source-Economy-*.jar.sha256
+            dist/Source Economy-*.jar \
+            dist/Source Economy-*.jar.sha256

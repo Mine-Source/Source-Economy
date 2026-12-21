@@ -2,7 +2,7 @@
 
 ## Versioning
 
-Source-Economy uses Semantic Versioning: MAJOR.MINOR.PATCH.
+Source Economy uses Semantic Versioning: MAJOR.MINOR.PATCH.
 
 - MAJOR: incompatible configuration, data, or public API changes.
 - MINOR: backward-compatible features.
@@ -22,14 +22,14 @@ The Maven revision in pom.xml is the source of truth. The Git tag must match exa
 
 Push an annotated tag matching the Maven revision:
 
-    git tag -a v1.0.0 -m "Source-Economy v1.0.0"
+    git tag -a v1.0.0 -m "Source Economy v1.0.0"
     git push origin v1.0.0
 
 The Build & Release workflow rebuilds and validates the artifact. It publishes the JAR only if the build job succeeds and the tag matches the Maven revision. Do not upload a manually built JAR as the official release artifact.
 
 ## After publication
 
-- Confirm the GitHub Release contains exactly Source-Economy-1.0.0.jar.
+- Confirm the GitHub Release contains exactly Source Economy-1.0.0.jar.
 - Verify the release download and SHA-256 digest.
 - Keep the matching source tag, changelog, and CI artifact.
 - Do not retag or replace a published release; issue a new PATCH version for corrections.

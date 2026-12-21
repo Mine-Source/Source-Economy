@@ -1,8 +1,8 @@
 name: SourceEconomyStageProbe
 version: 1.0.0
-main: com.economycore.staging.StageProbe
+main: com.minesource.economy.staging.StageProbe
 api-version: '1.21'
-depend: [Source-Economy]
+depend: [Source Economy]
 commands:
   stage:
     description: CI-only durable mailbox crash probe

@@ -19,10 +19,10 @@ Spigot API compilation is also run separately. Paper Adventure messaging is isol
 | Integration | CI version/source | Verified behavior |
 |---|---|---|
 | Vault | 1.7.3 | Provider registration, account creation, committed deposit/withdraw, provider selection |
-| PlaceholderAPI | 2.12.3 | economycore expansion resolves and re-registers after Source-Economy restore |
+| PlaceholderAPI | 2.12.3 | sourceeconomy expansion resolves and re-registers after Source Economy restore |
 | LuckPerms | Current stable Bukkit build from official download metadata | Plugin load and Bukkit ServicesManager API availability |
 
-Vault is optional. By default Source-Economy registers at NORMAL priority and coexists with other providers. vault.force-priority true deliberately removes competing Vault economy providers; enable it only when Source-Economy should be authoritative.
+Vault is optional. By default Source Economy registers at NORMAL priority and coexists with other providers. vault.force-priority true deliberately removes competing Vault economy providers; enable it only when Source Economy should be authoritative.
 
 LuckPerms is an optional soft dependency. Permissions use Bukkit's permission system and can be assigned by Bukkit-compatible permission managers.
 

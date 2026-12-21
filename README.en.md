@@ -13,7 +13,7 @@ SQLite is local to one server instance. Shared multi-server databases and Folia 
 ## Quick start
 
 1. Stop the server.
-2. Place one Source-Economy JAR in the plugins folder.
+2. Place one SourceEconomy JAR in the plugins folder.
 3. Start the server and check the console for successful module enablement and migration/SQLite errors.
 4. Open /eco as an administrator.
 5. Review the default currency, fees, taxes, sinks, and module settings before opening the server to players.
@@ -85,11 +85,11 @@ Restore is available as /eco restore <backup-file.db> from the console only and 
 
 ## Vault, PlaceholderAPI, and LuckPerms
 
-- The preferred PlaceholderAPI identifier is `sourceeconomy` (for example, `%sourceeconomy_balance%`). The legacy `economycore` identifier remains registered for existing scoreboards, holograms, and menus.
-- The preferred permission namespace is `sourceeconomy.*`; legacy `economycore.*` nodes remain supported. Dynamic `.limit.N` permission nodes are retained under the old prefix during migration.
+- PlaceholderAPI uses the single identifier `sourceeconomy` (for example, `%sourceeconomy_balance%`).
+- All permissions use the `sourceeconomy.*` namespace, including dynamic `.limit.N` nodes.
 
 - Vault is optional. Source Economy registers at NORMAL priority by default and coexists with other economy providers. Set vault.force-priority true only when Source Economy must replace them.
-- PlaceholderAPI is optional and registers the economycore expansion.
+- PlaceholderAPI is optional and registers the sourceeconomy expansion.
 - LuckPerms is an optional soft dependency. Permissions are exposed through Bukkit's permission system and can also be assigned by other Bukkit-compatible permission managers.
 - Startup detects declared command/alias collisions and reports the namespaced Source Economy command to use.
 
@@ -97,7 +97,7 @@ See [Ecosystem compatibility](docs/ECOSYSTEM-COMPATIBILITY.md).
 
 ## Data, backups, and upgrades
 
-Data is stored under plugins/Source-Economy/. Automatic backups run on startup, periodically, on normal shutdown, and before migrations. Use /eco backup to create one manually. Do not edit SQLite or recovery journal files while the server is running.
+Data is stored under plugins/SourceEconomy/. Automatic backups run on startup, periodically, on normal shutdown, and before migrations. Use /eco backup to create one manually. Do not edit SQLite or recovery journal files while the server is running.
 
 Do not use /reload or PlugMan. Stop the server before replacing the JAR. Migrations are forward-oriented; restore the complete pre-upgrade data directory and matching old JAR to roll back.
 
@@ -105,7 +105,7 @@ See [Configuration](docs/CONFIGURATION.md), [Permissions](docs/PERMISSIONS.md), 
 
 ## Public Bukkit API
 
-The preferred service interface is `com.minesource.economy.api.SourceEconomyAPI`, registered through Bukkit's ServicesManager. The legacy `com.economycore.api.EconomyAPI` remains available for compatibility. Reads and writes return CompletableFuture; do not block the main server thread. Use BigDecimal for all amounts.
+The public service interface is `com.minesource.economy.api.SourceEconomyAPI`, registered through Bukkit's ServicesManager. API reads and writes return CompletableFuture; do not block the main server thread. Use BigDecimal for all amounts.
 
 See [API documentation](docs/API.md).
 

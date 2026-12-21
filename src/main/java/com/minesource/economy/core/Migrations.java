@@ -1,0 +1,274 @@
+package com.minesource.economy.core;
+
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+
+/** Versioned schema. Append new arrays to STEPS; never edit shipped ones. */
+final class Migrations {
+    private Migrations() {}
+
+    private static final String ORDERS = "(id INTEGER PRIMARY KEY AUTOINCREMENT, product TEXT, owner TEXT, owner_name TEXT, side TEXT, price TEXT, pnum REAL, amount INTEGER, filled INTEGER DEFAULT 0, state TEXT, created INTEGER, updated INTEGER)";
+
+    private static final String[][] STEPS = {
+        {
+            "CREATE TABLE IF NOT EXISTS players(uuid TEXT PRIMARY KEY, name TEXT NOT NULL, first_seen INTEGER, last_seen INTEGER)",
+            "CREATE INDEX IF NOT EXISTS idx_players_name ON players(name COLLATE NOCASE)",
+            "CREATE TABLE IF NOT EXISTS currencies(id TEXT PRIMARY KEY, name TEXT, symbol TEXT, decimals INTEGER, start_balance TEXT, transferable INTEGER, is_default INTEGER, color TEXT)",
+            "CREATE TABLE IF NOT EXISTS balances(owner_type TEXT, owner_id TEXT, currency TEXT, amount TEXT NOT NULL, PRIMARY KEY(owner_type, owner_id, currency))",
+            "CREATE INDEX IF NOT EXISTS idx_bal_cur ON balances(currency, owner_type)",
+            "CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, type TEXT, from_type TEXT, from_id TEXT, to_type TEXT, to_id TEXT, currency TEXT, amount TEXT, fee TEXT, tax TEXT, note TEXT)",
+            "CREATE INDEX IF NOT EXISTS idx_tx_ts ON transactions(ts)",
+            "CREATE INDEX IF NOT EXISTS idx_tx_from ON transactions(from_id, ts)",
+            "CREATE INDEX IF NOT EXISTS idx_tx_to ON transactions(to_id, ts)",
+            "CREATE INDEX IF NOT EXISTS idx_tx_type ON transactions(type, ts)",
+            "CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, actor TEXT, action TEXT, target TEXT, detail TEXT)",
+            "CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit(ts)",
+            "CREATE TABLE IF NOT EXISTS tax_brackets(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, currency TEXT, min_amount TEXT, rate TEXT)",
+            "CREATE TABLE IF NOT EXISTS tax_exemptions(id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT, kind TEXT, note TEXT, UNIQUE(subject, kind))",
+            "CREATE TABLE IF NOT EXISTS pending_items(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, item_data TEXT, amount INTEGER, source TEXT, ts INTEGER)",
+            "CREATE INDEX IF NOT EXISTS idx_pending_owner ON pending_items(owner)",
+            "CREATE TABLE IF NOT EXISTS alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, level TEXT, kind TEXT, message TEXT, ack INTEGER DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS analytics(ts INTEGER, currency TEXT, supply TEXT, players TEXT, banks TEXT, companies TEXT, treasury TEXT, escrow TEXT, tx_count INTEGER, tx_volume TEXT, accounts INTEGER, PRIMARY KEY(ts, currency))",
+
+            "CREATE TABLE IF NOT EXISTS treasury_budgets(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, currency TEXT, allocated TEXT, spent TEXT, created INTEGER)",
+            "CREATE TABLE IF NOT EXISTS treasury_projects(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, description TEXT, currency TEXT, cost TEXT, payee_type TEXT, payee_id TEXT, creator TEXT, created INTEGER, voting_ends INTEGER, status TEXT, yes_votes INTEGER DEFAULT 0, no_votes INTEGER DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS treasury_votes(project_id INTEGER, voter TEXT, vote INTEGER, ts INTEGER, PRIMARY KEY(project_id, voter))",
+            "CREATE TABLE IF NOT EXISTS subsidies(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, target_type TEXT, target_id TEXT, currency TEXT, amount TEXT, interval_min INTEGER, last_paid INTEGER, active INTEGER DEFAULT 1, budget_id INTEGER DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS rewards(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, trigger_type TEXT, trigger_key TEXT, currency TEXT, amount TEXT, source TEXT, cooldown_sec INTEGER DEFAULT 0, active INTEGER DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS reward_cooldowns(reward_id INTEGER, player TEXT, last INTEGER, PRIMARY KEY(reward_id, player))",
+
+            "CREATE TABLE IF NOT EXISTS markets(id TEXT PRIMARY KEY, name TEXT, icon TEXT, currency TEXT, tax_pct TEXT DEFAULT '0', commission_pct TEXT DEFAULT '0', permission TEXT, open_min INTEGER DEFAULT -1, close_min INTEGER DEFAULT -1, days TEXT DEFAULT '', rot_enabled INTEGER DEFAULT 0, rot_size INTEGER DEFAULT 10, rot_interval_min INTEGER DEFAULT 60, last_rot INTEGER DEFAULT 0, enabled INTEGER DEFAULT 1, discount_pct TEXT DEFAULT '0', is_shop INTEGER DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS market_categories(market TEXT, id TEXT, name TEXT, icon TEXT, sort INTEGER DEFAULT 0, PRIMARY KEY(market, id))",
+            "CREATE TABLE IF NOT EXISTS market_products(id INTEGER PRIMARY KEY AUTOINCREMENT, market TEXT, category TEXT, material TEXT, item_data TEXT, name TEXT, buy_price TEXT, sell_price TEXT, stock INTEGER DEFAULT -1, max_stock INTEGER DEFAULT -1, restock_per_hour INTEGER DEFAULT 0, last_restock INTEGER DEFAULT 0, discount_pct TEXT DEFAULT '0', limit_per_player INTEGER DEFAULT 0, limit_hours INTEGER DEFAULT 24, permission TEXT, active INTEGER DEFAULT 1, in_rotation INTEGER DEFAULT 1)",
+            "CREATE INDEX IF NOT EXISTS idx_mp_market ON market_products(market, category)",
+            "CREATE TABLE IF NOT EXISTS market_limits(product_id INTEGER, player TEXT, window_start INTEGER, count INTEGER, PRIMARY KEY(product_id, player))",
+
+            "CREATE TABLE IF NOT EXISTS auctions(id INTEGER PRIMARY KEY AUTOINCREMENT, seller TEXT, seller_name TEXT, item_data TEXT, material TEXT, item_name TEXT, amount INTEGER, category TEXT, currency TEXT, type TEXT, start_price TEXT, buy_now TEXT, current_bid TEXT, bidder TEXT, bidder_name TEXT, bid_count INTEGER DEFAULT 0, created INTEGER, ends INTEGER, extensions INTEGER DEFAULT 0, state TEXT)",
+            "CREATE INDEX IF NOT EXISTS idx_auc_state ON auctions(state, ends)",
+            "CREATE INDEX IF NOT EXISTS idx_auc_seller ON auctions(seller, state)",
+            "CREATE INDEX IF NOT EXISTS idx_auc_cat ON auctions(state, category)",
+            "CREATE TABLE IF NOT EXISTS auction_bids(id INTEGER PRIMARY KEY AUTOINCREMENT, auction_id INTEGER, bidder TEXT, bidder_name TEXT, amount TEXT, ts INTEGER)",
+            "CREATE INDEX IF NOT EXISTS idx_bids_auc ON auction_bids(auction_id)",
+            "CREATE TABLE IF NOT EXISTS auction_favorites(player TEXT, auction_id INTEGER, PRIMARY KEY(player, auction_id))",
+
+            "CREATE TABLE IF NOT EXISTS bazaar_products(id TEXT PRIMARY KEY, name TEXT, material TEXT, category TEXT, currency TEXT, active INTEGER DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS bazaar_orders" + ORDERS,
+            "CREATE INDEX IF NOT EXISTS idx_bzo_book ON bazaar_orders(product, state, side, pnum)",
+            "CREATE INDEX IF NOT EXISTS idx_bzo_owner ON bazaar_orders(owner, state)",
+            "CREATE TABLE IF NOT EXISTS bazaar_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, product TEXT, buyer TEXT, seller TEXT, price TEXT, qty INTEGER)",
+            "CREATE INDEX IF NOT EXISTS idx_bzt ON bazaar_trades(product, ts)",
+
+            "CREATE TABLE IF NOT EXISTS traders(id TEXT PRIMARY KEY, name TEXT, permission TEXT, enabled INTEGER DEFAULT 1, icon TEXT)",
+            "CREATE TABLE IF NOT EXISTS trader_bindings(npc_key TEXT PRIMARY KEY, trader TEXT)",
+            "CREATE TABLE IF NOT EXISTS trader_offers(id INTEGER PRIMARY KEY AUTOINCREMENT, trader TEXT, cost_item TEXT, cost_item_amt INTEGER DEFAULT 0, cost_money TEXT, cost_currency TEXT, res_item TEXT, res_item_amt INTEGER DEFAULT 0, res_money TEXT, res_currency TEXT, max_uses INTEGER DEFAULT 0, global_stock INTEGER DEFAULT -1, enabled INTEGER DEFAULT 1, sort INTEGER DEFAULT 0)",
+            "CREATE TABLE IF NOT EXISTS trader_uses(offer_id INTEGER, player TEXT, uses INTEGER, PRIMARY KEY(offer_id, player))",
+
+            "CREATE TABLE IF NOT EXISTS trade_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, a TEXT, a_name TEXT, b TEXT, b_name TEXT, a_items TEXT, b_items TEXT, a_money TEXT, b_money TEXT, currency TEXT, status TEXT)",
+            "CREATE INDEX IF NOT EXISTS idx_trade_a ON trade_log(a, ts)",
+            "CREATE INDEX IF NOT EXISTS idx_trade_b ON trade_log(b, ts)",
+
+            "CREATE TABLE IF NOT EXISTS pshops(id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT, owner_name TEXT, name TEXT, description TEXT, icon TEXT, open INTEGER DEFAULT 1, currency TEXT, created INTEGER)",
+            "CREATE TABLE IF NOT EXISTS pshop_items(id INTEGER PRIMARY KEY AUTOINCREMENT, shop_id INTEGER, item_data TEXT, material TEXT, item_name TEXT, price TEXT, stock INTEGER, sold INTEGER DEFAULT 0)",
+            "CREATE INDEX IF NOT EXISTS idx_psi_shop ON pshop_items(shop_id)",
+            "CREATE TABLE IF NOT EXISTS pshop_managers(shop_id INTEGER, uuid TEXT, name TEXT, PRIMARY KEY(shop_id, uuid))",
+
+            "CREATE TABLE IF NOT EXISTS bank_accounts(id TEXT PRIMARY KEY, name TEXT, type TEXT, owner TEXT, currency TEXT, created INTEGER, interest_enabled INTEGER DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS bank_members(account TEXT, uuid TEXT, name TEXT, role TEXT, PRIMARY KEY(account, uuid))",
+            "CREATE INDEX IF NOT EXISTS idx_bm_uuid ON bank_members(uuid)",
+
+            "CREATE TABLE IF NOT EXISTS companies(id TEXT PRIMARY KEY, name TEXT, ticker TEXT UNIQUE, industry TEXT, description TEXT, kind TEXT, ceo TEXT, currency TEXT, total_shares INTEGER, price TEXT, prev_price TEXT, listed INTEGER DEFAULT 0, ipo_remaining INTEGER DEFAULT 0, ipo_price TEXT, auto_div_pct TEXT DEFAULT '0', created INTEGER, icon TEXT, active INTEGER DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS company_members(company TEXT, uuid TEXT, name TEXT, role TEXT, salary TEXT DEFAULT '0', flags TEXT DEFAULT '', hired INTEGER, PRIMARY KEY(company, uuid))",
+            "CREATE INDEX IF NOT EXISTS idx_cm_uuid ON company_members(uuid)",
+            "CREATE TABLE IF NOT EXISTS company_products(id INTEGER PRIMARY KEY AUTOINCREMENT, company TEXT, kind TEXT, name TEXT, item_data TEXT, material TEXT, price TEXT, stock INTEGER DEFAULT 0, description TEXT, command TEXT, produce_amount INTEGER DEFAULT 0, produce_interval_min INTEGER DEFAULT 0, produce_cap INTEGER DEFAULT 0, last_produce INTEGER DEFAULT 0, active INTEGER DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS company_ledger(id INTEGER PRIMARY KEY AUTOINCREMENT, company TEXT, ts INTEGER, kind TEXT, amount TEXT, note TEXT)",
+            "CREATE INDEX IF NOT EXISTS idx_cl ON company_ledger(company, ts)",
+            "CREATE TABLE IF NOT EXISTS holdings(owner TEXT, company TEXT, shares INTEGER, avg_cost TEXT, PRIMARY KEY(owner, company))",
+            "CREATE TABLE IF NOT EXISTS stock_orders" + ORDERS,
+            "CREATE INDEX IF NOT EXISTS idx_sto_book ON stock_orders(product, state, side, pnum)",
+            "CREATE INDEX IF NOT EXISTS idx_sto_owner ON stock_orders(owner, state)",
+            "CREATE TABLE IF NOT EXISTS stock_trades(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER, company TEXT, buyer TEXT, seller TEXT, price TEXT, qty INTEGER)",
+            "CREATE INDEX IF NOT EXISTS idx_stt ON stock_trades(company, ts)",
+            "CREATE TABLE IF NOT EXISTS stock_history(company TEXT, ts INTEGER, price TEXT, volume INTEGER, PRIMARY KEY(company, ts))",
+            "CREATE TABLE IF NOT EXISTS stock_index(ts INTEGER PRIMARY KEY, value TEXT, volume INTEGER)",
+            "CREATE TABLE IF NOT EXISTS dividends(id INTEGER PRIMARY KEY AUTOINCREMENT, company TEXT, ts INTEGER, per_share TEXT, total TEXT, holders INTEGER)",
+            "CREATE TABLE IF NOT EXISTS payroll_log(id INTEGER PRIMARY KEY AUTOINCREMENT, company TEXT, ts INTEGER, paid TEXT, unpaid TEXT, employees INTEGER)"
+        },
+        {
+            "CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, uuid TEXT, ts INTEGER, key TEXT, args TEXT)",
+            "CREATE INDEX IF NOT EXISTS idx_notif_uuid ON notifications(uuid)"
+        },
+        {
+            "ALTER TABLE traders ADD COLUMN ui TEXT DEFAULT 'AUTO'",
+            "ALTER TABLE trader_offers ADD COLUMN cost_item2 TEXT",
+            "ALTER TABLE trader_offers ADD COLUMN cost_item2_amt INTEGER DEFAULT 0",
+            "ALTER TABLE trader_offers ADD COLUMN cooldown_sec INTEGER DEFAULT 0",
+            "ALTER TABLE trader_offers ADD COLUMN permission TEXT",
+            "ALTER TABLE trader_offers ADD COLUMN command TEXT",
+            "ALTER TABLE trader_uses ADD COLUMN last_use INTEGER DEFAULT 0"
+        },
+        {
+            "CREATE TABLE IF NOT EXISTS vault_items(owner TEXT NOT NULL, page INTEGER NOT NULL, slot INTEGER NOT NULL, item_data TEXT NOT NULL, PRIMARY KEY(owner, page, slot))",
+            "CREATE TABLE IF NOT EXISTS vault_pages(owner TEXT NOT NULL, page INTEGER NOT NULL, ts INTEGER, PRIMARY KEY(owner, page))",
+            "CREATE TABLE IF NOT EXISTS showcases(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, world TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL, z INTEGER NOT NULL, yaw REAL DEFAULT 0, "
+                    + "source TEXT NOT NULL DEFAULT 'AUCTION', market TEXT, product_ids TEXT, category TEXT, auction_type TEXT DEFAULT 'ALL', rotate_sec INTEGER DEFAULT 60, label INTEGER DEFAULT 1, enabled INTEGER DEFAULT 1, created INTEGER, creator TEXT)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_showcase_pos ON showcases(world, x, y, z)"
+        },
+        {
+            "ALTER TABLE pending_items ADD COLUMN delivery_key TEXT",
+            "ALTER TABLE pending_items ADD COLUMN claim_token TEXT",
+            "ALTER TABLE pending_items ADD COLUMN claim_amount INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE pending_items ADD COLUMN claim_baseline INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE pending_items ADD COLUMN claimed_at INTEGER NOT NULL DEFAULT 0",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_delivery_key ON pending_items(delivery_key) WHERE delivery_key IS NOT NULL",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_pending_claim_token ON pending_items(claim_token) WHERE claim_token IS NOT NULL",
+            "CREATE TABLE IF NOT EXISTS mailbox_receipts(operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, amount INTEGER NOT NULL, source TEXT NOT NULL, created INTEGER NOT NULL)"
+        },
+        {
+            "CREATE TABLE IF NOT EXISTS item_operations(operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, amount INTEGER NOT NULL, baseline INTEGER NOT NULL, source TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL)",
+            "CREATE INDEX IF NOT EXISTS idx_item_operations_owner_state ON item_operations(owner,state)"
+        },
+        {
+            "ALTER TABLE companies ADD COLUMN distributable_profit TEXT NOT NULL DEFAULT '0'",
+            "UPDATE bank_accounts SET interest_enabled=0",
+            "CREATE TABLE IF NOT EXISTS bank_interest_runs(account TEXT NOT NULL, period_key INTEGER NOT NULL, currency TEXT NOT NULL, amount TEXT NOT NULL DEFAULT '0', ts INTEGER NOT NULL, PRIMARY KEY(account, period_key))",
+            "CREATE INDEX IF NOT EXISTS idx_bank_interest_runs_period ON bank_interest_runs(period_key)"
+        },
+        {
+            "CREATE TABLE IF NOT EXISTS economic_operations(operation_id TEXT PRIMARY KEY, kind TEXT NOT NULL, fingerprint TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('PENDING','COMMITTED')), result TEXT NOT NULL DEFAULT '', created INTEGER NOT NULL, completed_at INTEGER NOT NULL DEFAULT 0)",
+            "ALTER TABLE transactions ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_operation_id ON transactions(operation_id) WHERE operation_id IS NOT NULL",
+            "ALTER TABLE trade_log ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_trade_log_operation ON trade_log(operation_id) WHERE operation_id IS NOT NULL",
+            "ALTER TABLE auctions ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_auction_operation ON auctions(operation_id) WHERE operation_id IS NOT NULL",
+            "ALTER TABLE pending_items ADD COLUMN quarantined INTEGER NOT NULL DEFAULT 0 CHECK(quarantined IN (0,1))",
+            "ALTER TABLE pending_items ADD COLUMN quarantine_reason TEXT NOT NULL DEFAULT ''",
+            "CREATE INDEX IF NOT EXISTS idx_pending_claimable ON pending_items(owner,quarantined,claim_token,id)",
+            "CREATE TABLE IF NOT EXISTS mailbox_quarantine(id INTEGER PRIMARY KEY AUTOINCREMENT, pending_item_id INTEGER NOT NULL UNIQUE, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, source TEXT NOT NULL, reason TEXT NOT NULL, detected_at INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN', resolved_at INTEGER, FOREIGN KEY(pending_item_id) REFERENCES pending_items(id) ON DELETE RESTRICT)",
+            "CREATE INDEX IF NOT EXISTS idx_mailbox_quarantine_status ON mailbox_quarantine(status,detected_at)",
+            "CREATE TABLE IF NOT EXISTS escrow_audit_findings(account TEXT NOT NULL,currency TEXT NOT NULL,expected TEXT NOT NULL,actual TEXT NOT NULL,delta TEXT NOT NULL,first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),PRIMARY KEY(account,currency))",
+            "CREATE TABLE IF NOT EXISTS economy_integrity_findings(finding_key TEXT PRIMARY KEY,relationship TEXT NOT NULL,detail TEXT NOT NULL,first_seen INTEGER NOT NULL,last_seen INTEGER NOT NULL,resolved_at INTEGER)",
+            "CREATE TRIGGER IF NOT EXISTS trg_auction_bids_parent_insert BEFORE INSERT ON auction_bids WHEN NOT EXISTS(SELECT 1 FROM auctions WHERE id=NEW.auction_id) BEGIN SELECT RAISE(ABORT,'fk_auction_bids_auction'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_auction_bids_parent_update BEFORE UPDATE OF auction_id ON auction_bids WHEN NOT EXISTS(SELECT 1 FROM auctions WHERE id=NEW.auction_id) BEGIN SELECT RAISE(ABORT,'fk_auction_bids_auction'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_auction_favorites_parent_insert BEFORE INSERT ON auction_favorites WHEN NOT EXISTS(SELECT 1 FROM auctions WHERE id=NEW.auction_id) BEGIN SELECT RAISE(ABORT,'fk_auction_favorites_auction'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_auction_favorites_parent_update BEFORE UPDATE OF auction_id ON auction_favorites WHEN NOT EXISTS(SELECT 1 FROM auctions WHERE id=NEW.auction_id) BEGIN SELECT RAISE(ABORT,'fk_auction_favorites_auction'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_bazaar_orders_parent_insert BEFORE INSERT ON bazaar_orders WHEN NOT EXISTS(SELECT 1 FROM bazaar_products WHERE id=NEW.product) BEGIN SELECT RAISE(ABORT,'fk_bazaar_orders_product'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_bazaar_orders_parent_update BEFORE UPDATE OF product ON bazaar_orders WHEN NOT EXISTS(SELECT 1 FROM bazaar_products WHERE id=NEW.product) BEGIN SELECT RAISE(ABORT,'fk_bazaar_orders_product'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_stock_orders_parent_insert BEFORE INSERT ON stock_orders WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.product) BEGIN SELECT RAISE(ABORT,'fk_stock_orders_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_stock_orders_parent_update BEFORE UPDATE OF product ON stock_orders WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.product) BEGIN SELECT RAISE(ABORT,'fk_stock_orders_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_pshop_items_parent_insert BEFORE INSERT ON pshop_items WHEN NOT EXISTS(SELECT 1 FROM pshops WHERE id=NEW.shop_id) BEGIN SELECT RAISE(ABORT,'fk_pshop_items_shop'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_pshop_items_parent_update BEFORE UPDATE OF shop_id ON pshop_items WHEN NOT EXISTS(SELECT 1 FROM pshops WHERE id=NEW.shop_id) BEGIN SELECT RAISE(ABORT,'fk_pshop_items_shop'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_pshop_managers_parent_insert BEFORE INSERT ON pshop_managers WHEN NOT EXISTS(SELECT 1 FROM pshops WHERE id=NEW.shop_id) BEGIN SELECT RAISE(ABORT,'fk_pshop_managers_shop'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_pshop_managers_parent_update BEFORE UPDATE OF shop_id ON pshop_managers WHEN NOT EXISTS(SELECT 1 FROM pshops WHERE id=NEW.shop_id) BEGIN SELECT RAISE(ABORT,'fk_pshop_managers_shop'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_market_limits_parent_insert BEFORE INSERT ON market_limits WHEN NOT EXISTS(SELECT 1 FROM market_products WHERE id=NEW.product_id) BEGIN SELECT RAISE(ABORT,'fk_market_limits_product'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_market_limits_parent_update BEFORE UPDATE OF product_id ON market_limits WHEN NOT EXISTS(SELECT 1 FROM market_products WHERE id=NEW.product_id) BEGIN SELECT RAISE(ABORT,'fk_market_limits_product'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_market_products_parent_insert BEFORE INSERT ON market_products WHEN NOT EXISTS(SELECT 1 FROM markets WHERE id=NEW.market) BEGIN SELECT RAISE(ABORT,'fk_market_products_market'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_market_products_parent_update BEFORE UPDATE OF market ON market_products WHEN NOT EXISTS(SELECT 1 FROM markets WHERE id=NEW.market) BEGIN SELECT RAISE(ABORT,'fk_market_products_market'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_market_categories_parent_insert BEFORE INSERT ON market_categories WHEN NOT EXISTS(SELECT 1 FROM markets WHERE id=NEW.market) BEGIN SELECT RAISE(ABORT,'fk_market_categories_market'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_market_categories_parent_update BEFORE UPDATE OF market ON market_categories WHEN NOT EXISTS(SELECT 1 FROM markets WHERE id=NEW.market) BEGIN SELECT RAISE(ABORT,'fk_market_categories_market'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_trader_uses_parent_insert BEFORE INSERT ON trader_uses WHEN NOT EXISTS(SELECT 1 FROM trader_offers WHERE id=NEW.offer_id) BEGIN SELECT RAISE(ABORT,'fk_trader_uses_offer'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_trader_uses_parent_update BEFORE UPDATE OF offer_id ON trader_uses WHEN NOT EXISTS(SELECT 1 FROM trader_offers WHERE id=NEW.offer_id) BEGIN SELECT RAISE(ABORT,'fk_trader_uses_offer'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_markets_restrict_delete BEFORE DELETE ON markets WHEN EXISTS(SELECT 1 FROM market_products WHERE market=OLD.id) OR EXISTS(SELECT 1 FROM market_categories WHERE market=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_markets_restrict'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_market_products_restrict_delete BEFORE DELETE ON market_products WHEN EXISTS(SELECT 1 FROM market_limits WHERE product_id=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_market_products_restrict'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_pshops_restrict_delete BEFORE DELETE ON pshops WHEN EXISTS(SELECT 1 FROM pshop_items WHERE shop_id=OLD.id) OR EXISTS(SELECT 1 FROM pshop_managers WHERE shop_id=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_pshops_restrict'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_trader_offers_restrict_delete BEFORE DELETE ON trader_offers WHEN EXISTS(SELECT 1 FROM trader_uses WHERE offer_id=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_trader_offers_restrict'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_bank_members_parent_insert BEFORE INSERT ON bank_members WHEN NOT EXISTS(SELECT 1 FROM bank_accounts WHERE id=NEW.account) BEGIN SELECT RAISE(ABORT,'fk_bank_members_account'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_bank_members_parent_update BEFORE UPDATE OF account ON bank_members WHEN NOT EXISTS(SELECT 1 FROM bank_accounts WHERE id=NEW.account) BEGIN SELECT RAISE(ABORT,'fk_bank_members_account'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_bank_accounts_restrict_delete BEFORE DELETE ON bank_accounts WHEN EXISTS(SELECT 1 FROM bank_members WHERE account=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_bank_accounts_restrict'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_trader_bindings_parent_insert BEFORE INSERT ON trader_bindings WHEN NOT EXISTS(SELECT 1 FROM traders WHERE id=NEW.trader) BEGIN SELECT RAISE(ABORT,'fk_trader_bindings_trader'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_trader_bindings_parent_update BEFORE UPDATE OF trader ON trader_bindings WHEN NOT EXISTS(SELECT 1 FROM traders WHERE id=NEW.trader) BEGIN SELECT RAISE(ABORT,'fk_trader_bindings_trader'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_trader_offers_parent_insert BEFORE INSERT ON trader_offers WHEN NOT EXISTS(SELECT 1 FROM traders WHERE id=NEW.trader) BEGIN SELECT RAISE(ABORT,'fk_trader_offers_trader'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_trader_offers_parent_update BEFORE UPDATE OF trader ON trader_offers WHEN NOT EXISTS(SELECT 1 FROM traders WHERE id=NEW.trader) BEGIN SELECT RAISE(ABORT,'fk_trader_offers_trader'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_traders_restrict_delete BEFORE DELETE ON traders WHEN EXISTS(SELECT 1 FROM trader_offers WHERE trader=OLD.id) OR EXISTS(SELECT 1 FROM trader_bindings WHERE trader=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_traders_restrict'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_company_members_parent_insert BEFORE INSERT ON company_members WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_company_members_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_company_members_parent_update BEFORE UPDATE OF company ON company_members WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_company_members_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_company_products_parent_insert BEFORE INSERT ON company_products WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_company_products_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_company_products_parent_update BEFORE UPDATE OF company ON company_products WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_company_products_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_company_ledger_parent_insert BEFORE INSERT ON company_ledger WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_company_ledger_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_company_ledger_parent_update BEFORE UPDATE OF company ON company_ledger WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_company_ledger_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_holdings_parent_insert BEFORE INSERT ON holdings WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_holdings_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_holdings_parent_update BEFORE UPDATE OF company ON holdings WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_holdings_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_stock_trades_parent_insert BEFORE INSERT ON stock_trades WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_stock_trades_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_stock_trades_parent_update BEFORE UPDATE OF company ON stock_trades WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_stock_trades_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_stock_history_parent_insert BEFORE INSERT ON stock_history WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_stock_history_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_stock_history_parent_update BEFORE UPDATE OF company ON stock_history WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_stock_history_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_dividends_parent_insert BEFORE INSERT ON dividends WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_dividends_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_dividends_parent_update BEFORE UPDATE OF company ON dividends WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_dividends_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_payroll_log_parent_insert BEFORE INSERT ON payroll_log WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_payroll_log_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_payroll_log_parent_update BEFORE UPDATE OF company ON payroll_log WHEN NOT EXISTS(SELECT 1 FROM companies WHERE id=NEW.company) BEGIN SELECT RAISE(ABORT,'fk_payroll_log_company'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_companies_restrict_delete BEFORE DELETE ON companies WHEN EXISTS(SELECT 1 FROM company_members WHERE company=OLD.id) OR EXISTS(SELECT 1 FROM company_products WHERE company=OLD.id) OR EXISTS(SELECT 1 FROM company_ledger WHERE company=OLD.id) OR EXISTS(SELECT 1 FROM holdings WHERE company=OLD.id) OR EXISTS(SELECT 1 FROM stock_trades WHERE company=OLD.id) OR EXISTS(SELECT 1 FROM stock_history WHERE company=OLD.id) OR EXISTS(SELECT 1 FROM dividends WHERE company=OLD.id) OR EXISTS(SELECT 1 FROM payroll_log WHERE company=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_companies_restrict'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_reward_cooldowns_parent_insert BEFORE INSERT ON reward_cooldowns WHEN NOT EXISTS(SELECT 1 FROM rewards WHERE id=NEW.reward_id) BEGIN SELECT RAISE(ABORT,'fk_reward_cooldowns_reward'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_reward_cooldowns_parent_update BEFORE UPDATE OF reward_id ON reward_cooldowns WHEN NOT EXISTS(SELECT 1 FROM rewards WHERE id=NEW.reward_id) BEGIN SELECT RAISE(ABORT,'fk_reward_cooldowns_reward'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_rewards_restrict_delete BEFORE DELETE ON rewards WHEN EXISTS(SELECT 1 FROM reward_cooldowns WHERE reward_id=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_rewards_restrict'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_treasury_votes_parent_insert BEFORE INSERT ON treasury_votes WHEN NOT EXISTS(SELECT 1 FROM treasury_projects WHERE id=NEW.project_id) BEGIN SELECT RAISE(ABORT,'fk_treasury_votes_project'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_treasury_votes_parent_update BEFORE UPDATE OF project_id ON treasury_votes WHEN NOT EXISTS(SELECT 1 FROM treasury_projects WHERE id=NEW.project_id) BEGIN SELECT RAISE(ABORT,'fk_treasury_votes_project'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_subsidies_budget_parent_insert BEFORE INSERT ON subsidies WHEN NEW.budget_id>0 AND NOT EXISTS(SELECT 1 FROM treasury_budgets WHERE id=NEW.budget_id) BEGIN SELECT RAISE(ABORT,'fk_subsidies_budget'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_subsidies_budget_parent_update BEFORE UPDATE OF budget_id ON subsidies WHEN NEW.budget_id>0 AND NOT EXISTS(SELECT 1 FROM treasury_budgets WHERE id=NEW.budget_id) BEGIN SELECT RAISE(ABORT,'fk_subsidies_budget'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_treasury_budgets_restrict_delete BEFORE DELETE ON treasury_budgets WHEN EXISTS(SELECT 1 FROM subsidies WHERE budget_id=OLD.id) BEGIN SELECT RAISE(ABORT,'fk_treasury_budgets_restrict'); END"
+        
+        },
+        {
+            "CREATE INDEX IF NOT EXISTS idx_economic_operations_state_created ON economic_operations(state,created)",
+            "CREATE INDEX IF NOT EXISTS idx_auction_favorites_auction ON auction_favorites(auction_id)",
+            "CREATE INDEX IF NOT EXISTS idx_trader_bindings_trader ON trader_bindings(trader)",
+            "CREATE INDEX IF NOT EXISTS idx_trader_offers_trader ON trader_offers(trader)",
+            "CREATE INDEX IF NOT EXISTS idx_company_products_company ON company_products(company)",
+            "CREATE INDEX IF NOT EXISTS idx_holdings_company ON holdings(company)",
+            "CREATE INDEX IF NOT EXISTS idx_dividends_company ON dividends(company)",
+            "CREATE INDEX IF NOT EXISTS idx_payroll_company ON payroll_log(company)",
+            "CREATE INDEX IF NOT EXISTS idx_subsidies_budget ON subsidies(budget_id)"
+        },
+        {
+            "ALTER TABLE auction_bids ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_auction_bid_operation ON auction_bids(operation_id) WHERE operation_id IS NOT NULL"
+        },
+        {
+            "ALTER TABLE dividends ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_dividend_operation ON dividends(operation_id) WHERE operation_id IS NOT NULL",
+            "ALTER TABLE stock_trades ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_trade_operation ON stock_trades(operation_id) WHERE operation_id IS NOT NULL"
+        },
+        {
+            "ALTER TABLE payroll_log ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_payroll_log_operation ON payroll_log(operation_id) WHERE operation_id IS NOT NULL"
+        }
+    };
+
+    static int currentVersion() { return STEPS.length; }
+
+    static void run(Db db, Connection c) throws SQLException {
+        try (Statement s = c.createStatement()) {
+            s.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)");
+        }
+        int cur = 0;
+        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT value FROM meta WHERE key='schema_version'")) {
+            if (rs.next()) {
+                try {
+                    cur = Integer.parseInt(rs.getString(1));
+                } catch (NumberFormatException invalidVersion) {
+                    throw new SQLException("Invalid database schema_version; refusing to modify the database.", invalidVersion);
+                }
+            }
+        }
+        if (cur < 0) throw new SQLException("Negative database schema_version; refusing to modify the database.");
+        if (cur > STEPS.length) throw new SQLException("Database schema version " + cur
+                + " is newer than this plugin supports (" + STEPS.length + "); upgrade the plugin before opening this database.");
+        if (cur == STEPS.length) return;
+        if (cur > 0 && db != null) db.backupNow("pre-migration-v" + cur);
+        for (int v = cur; v < STEPS.length; v++) {
+            c.setAutoCommit(false);
+            try (Statement s = c.createStatement()) {
+                for (String sql : STEPS[v]) s.execute(sql);
+                s.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version','" + (v + 1) + "')");
+                c.commit();
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            } finally {
+                c.setAutoCommit(true);
+            }
+        }
+    }
+}

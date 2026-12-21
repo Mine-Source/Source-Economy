@@ -21,9 +21,9 @@ Vault, PlaceholderAPI, and LuckPerms are optional integrations.
 
 The plugin creates config.yml, messages.yml, data/economy.db, data/backups/, and data/mailbox-recovery/ under plugins/Source-Economy/.
 
-## Legacy EconomyCore data
+## Legacy Source Economy data
 
-If the server has an older plugins/EconomyCore directory, stop the server and preserve a full copy before the first Source-Economy startup. The plugin migrates/copies legacy data into its new data folder. Do not enable two EconomyCore/Source-Economy JARs at once.
+If the server has an older plugins/Source Economy directory, stop the server and preserve a full copy before the first Source-Economy startup. The plugin migrates/copies legacy data into its new data folder. Do not enable two Source Economy/Source-Economy JARs at once.
 
 ## First-start checks
 
