@@ -98,8 +98,13 @@ public final class OrderBook {
                     || r.owner() == null || r.owner().isBlank()) {
                 throw new EcoException("orderbook-corrupt");
             }
-            try { UUID.fromString(r.owner()); }
-            catch (IllegalArgumentException invalidOwner) { throw new EcoException("orderbook-corrupt"); }
+            try {
+                if (!UUID.fromString(r.owner()).toString().equals(r.owner())) {
+                    throw new EcoException("orderbook-corrupt");
+                }
+            } catch (IllegalArgumentException invalidOwner) {
+                throw new EcoException("orderbook-corrupt");
+            }
             processed++;
             if (price != null) {
                 int c = r.price().compareTo(price);
