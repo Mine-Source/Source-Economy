@@ -264,11 +264,22 @@ public final class StockService {
 
     public CompletableFuture<Void> setListed(Player p, String company, boolean listed, boolean admin) {
         UUID u = p.getUniqueId();
+        String cancellationPrefix = "stock-delist:" + UUID.randomUUID();
         return pl.db().tx(tx -> {
             Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
             if (c == null || !c.active()) throw new EcoException("company-gone");
             if (!admin && !c.ceo().equals(u.toString())) throw new EcoException("no-permission");
-            Sql.exec(tx, "UPDATE companies SET listed=? WHERE id=? AND active=1", listed, company);
+            if (!listed) {
+                // Delisting must release every resting order's escrow or reserved shares atomically.
+                List<Long> openOrders = Sql.list(tx,
+                        "SELECT id FROM stock_orders WHERE product=? AND state='OPEN' ORDER BY id",
+                        rs -> rs.getLong(1), company);
+                for (long orderId : openOrders) {
+                    book.cancel(tx, orderId, u, true, cancellationPrefix + ":" + orderId);
+                }
+            }
+            int changed = Sql.exec(tx, "UPDATE companies SET listed=? WHERE id=? AND active=1", listed, company);
+            if (changed != 1) throw new EcoException("company-gone");
             return null;
         });
     }
