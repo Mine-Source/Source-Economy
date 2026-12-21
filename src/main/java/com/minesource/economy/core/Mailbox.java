@@ -1134,6 +1134,8 @@ public final class Mailbox implements Listener {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
         UUID owner = player.getUniqueId();
+        LOCKED.add(owner);
+        QUARANTINED.add(owner);
         CompletableFuture<Boolean> result = new CompletableFuture<>();
         SourceEconomyPlugin.get().db().tx(tx -> {
             MailboxStore.Claim claim = MailboxStore.claim(tx, rowId, owner);
