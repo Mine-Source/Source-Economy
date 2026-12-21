@@ -779,13 +779,9 @@ public final class CompanyService {
                     c.name() + ": " + pr.name() + " x" + qty, operationId + ":payment");
             // Keep the company ledger gross-based: the separate TAX entry below deducts fees once.
             book(tx, c.id(), "SALE", st.gross(), pr.name() + " x" + qty + " (" + pname + ")");
-            // Product revenue is distributable only after its weighted-average inventory cost is expensed.
-            // Command-backed services remain excluded until their external fulfillment costs are accounted for.
-            if (item) {
-                adjustDistributableProfit(tx, c.id(), st.net().subtract(cogs));
-            } else if (pr.command() == null || pr.command().isBlank()) {
-                adjustDistributableProfit(tx, c.id(), st.net());
-            }
+            // Only physical product sales have a verifiable cost basis.
+            // All services remain excluded until fulfillment and external costs can be audited.
+            if (item) adjustDistributableProfit(tx, c.id(), st.net().subtract(cogs));
             if (st.tax().add(st.commission()).signum() > 0) book(tx, c.id(), "TAX", st.commission().add(st.tax()).negate(), "impuestos y comisiones");
             if (item) {
                 // Keep the stock deduction conditional even though the product was read in this transaction.
