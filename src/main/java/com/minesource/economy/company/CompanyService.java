@@ -244,11 +244,12 @@ public final class CompanyService {
         pl.db().tx(tx -> {
             for (Map<?, ?> d : defs) {
                 String id = String.valueOf(d.get("id")).toLowerCase(java.util.Locale.ROOT);
-                if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE id=?", id) > 0) continue;
+                final String ticker = String.valueOf(d.get("ticker")).toUpperCase(java.util.Locale.ROOT);
+                final String name = String.valueOf(d.get("name"));
+                if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE id=? OR ticker=? OR name=? COLLATE NOCASE",
+                        id, ticker, name) > 0) continue;
 
                 final String cur = pl.currencies().defId();
-                final String name = String.valueOf(d.get("name"));
-                final String ticker = String.valueOf(d.get("ticker")).toUpperCase(java.util.Locale.ROOT);
                 final String industry = String.valueOf(d.get("industry") == null ? "General" : d.get("industry"));
                 final String description = String.valueOf(d.get("description") == null ? "" : d.get("description"));
                 final String icon = d.get("icon") == null ? "GOLD_BLOCK" : String.valueOf(d.get("icon"));
@@ -258,7 +259,7 @@ public final class CompanyService {
                 final BigDecimal div;
                 try {
                     if (!id.matches("[a-z0-9_-]{1,64}") || !ticker.matches("[A-Z]{2,5}")
-                            || name.isBlank() || name.length() > 32) throw new IllegalArgumentException("invalid identity");
+                            || name.length() < 3 || name.length() > 32) throw new IllegalArgumentException("invalid identity");
                     shares = d.get("shares") == null ? 1000 : Integer.parseInt(String.valueOf(d.get("shares")));
                     BigDecimal rawPrice = new BigDecimal(String.valueOf(d.get("price") == null ? "10" : d.get("price")));
                     BigDecimal rawCapital = new BigDecimal(String.valueOf(d.get("capital") == null ? "10000" : d.get("capital")));
