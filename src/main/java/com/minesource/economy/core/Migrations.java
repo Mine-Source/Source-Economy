@@ -246,6 +246,9 @@ final class Migrations {
             "CREATE INDEX idx_company_inventory_product ON company_inventory_ledger(product_id,id)",
             "CREATE UNIQUE INDEX idx_company_inventory_operation ON company_inventory_ledger(product_id,kind,operation_id) WHERE operation_id IS NOT NULL",
             "INSERT INTO company_inventory_ledger(company,product_id,ts,kind,quantity,total_cost) SELECT company,id,0,'CONTRIBUTION',stock,'0' FROM company_products WHERE kind='PRODUCT' AND stock>0"
+        },
+        {
+            "ALTER TABLE company_products ADD COLUMN produce_cost TEXT NOT NULL DEFAULT '0'"
         }
     };
 
