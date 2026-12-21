@@ -25,6 +25,7 @@ public final class IntegrityAuditor {
     private record IntegrityFinding(String detail, long resolvedAt) {}
     private record ShareSupply(String company, long total, long ipoRemaining, long holdings, long openSellOrders) {}
     private record CompanyAccount(String company, String currency, String balance) {}
+    private record BalanceRow(String ownerType, String ownerId, String currency, String amount) {}
     private record ProductInventory(long productId, String company, String kind, int stock, String stockCost, boolean costKnown) {}
     private record InventoryMovement(String kind, int quantity, String totalCost) {}
 
@@ -38,6 +39,7 @@ public final class IntegrityAuditor {
         plugin.db().tx(tx -> {
             long now = System.currentTimeMillis();
             auditEscrow(tx, now);
+            auditBalances(tx, now);
             auditCompanyLedger(tx, now);
             auditCompanyInventory(tx, now);
             auditOrphans(tx, now);
@@ -70,6 +72,7 @@ public final class IntegrityAuditor {
         for (EscrowBalance row : rows) {
             try {
                 actual.put(new EscrowKey(row.account(), row.currency()), new BigDecimal(row.amount()));
+                resolveFinding(tx, "escrow-invalid-balance:" + row.account() + ":" + row.currency());
             } catch (RuntimeException invalidAmount) {
                 reportFinding(tx, "escrow-invalid-balance:" + row.account() + ":" + row.currency(),
                         "escrow-balance", "ESCROW account " + row.account() + " has an unreadable balance for " + row.currency(), now);
@@ -129,6 +132,36 @@ public final class IntegrityAuditor {
                         "escrow-reservation", "Invalid " + account + " reservation row " + row.rowId()
                                 + "; it was excluded from expected escrow totals and retained for manual review.", System.currentTimeMillis());
             }
+        }
+    }
+
+    /** Detects malformed or negative non-system balances without changing any account. */
+    private static void auditBalances(Tx tx, long now) throws SQLException {
+        Set<String> validTypes = Set.of("PLAYER", "BANK", "COMPANY", "TREASURY", "ESCROW", "SYSTEM");
+        for (BalanceRow row : Sql.list(tx,
+                "SELECT owner_type,owner_id,currency,amount FROM balances ORDER BY owner_type,owner_id,currency",
+                rs -> new BalanceRow(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)))) {
+            String key = "balance-invalid:" + row.ownerType() + ":" + row.ownerId() + ":" + row.currency();
+            String problem = null;
+            if (row.ownerType() == null || !validTypes.contains(row.ownerType())) {
+                problem = "unknown owner type";
+            } else if (row.ownerId() == null || row.ownerId().isBlank()
+                    || row.currency() == null || row.currency().isBlank()) {
+                problem = "missing account or currency identifier";
+            } else {
+                try {
+                    BigDecimal amount = new BigDecimal(row.amount());
+                    if (!"SYSTEM".equals(row.ownerType()) && amount.signum() < 0) {
+                        problem = "negative non-system balance";
+                    }
+                } catch (RuntimeException invalidAmount) {
+                    problem = "unreadable decimal amount";
+                }
+            }
+            if (problem == null) resolveFinding(tx, key);
+            else reportFinding(tx, key, "balance-integrity",
+                    "Balance " + row.ownerType() + ":" + row.ownerId() + " / " + row.currency()
+                            + " has " + problem + "; no automatic correction was made.", now);
         }
     }
 
