@@ -243,7 +243,8 @@ public final class StockService {
             if (!ceo && !adminAllowed) throw new EcoException("no-permission");
             if (shares <= 0 || price == null || price.signum() <= 0 || c.totalShares() <= 0
                     || c.ipoRemaining() < 0 || c.ipoRemaining() > c.totalShares()
-                    || c.ipoRemaining() > Integer.MAX_VALUE - shares) {
+                    || c.ipoRemaining() > Integer.MAX_VALUE - shares
+                    || ceo && (shares > c.totalShares() || c.ipoRemaining() > c.totalShares() - shares)) {
                 throw new EcoException("invalid-amount");
             }
             BigDecimal scaledPrice = Money.scale(c.currency(), price);
@@ -262,10 +263,11 @@ public final class StockService {
                         shares, company, Integer.MAX_VALUE - shares);
                 if (n != 1) throw new EcoException("invalid-amount");
             }
+            int maxRemaining = ceo ? c.totalShares() - shares : Integer.MAX_VALUE - shares;
             int listed = Sql.exec(tx,
                     "UPDATE companies SET ipo_remaining=ipo_remaining+?, ipo_price=?, listed=1 "
                             + "WHERE id=? AND active=1 AND ipo_remaining<=?",
-                    shares, scaledPrice, company, Integer.MAX_VALUE - shares);
+                    shares, scaledPrice, company, maxRemaining);
             if (listed != 1) throw new EcoException("invalid-amount");
             if (!adminAllowed) return null;
             Audit.log(tx, actor, "stock.ipo", company, shares + "@" + price);
