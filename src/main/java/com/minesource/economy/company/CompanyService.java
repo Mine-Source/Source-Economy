@@ -1178,8 +1178,8 @@ public final class CompanyService {
             Company company = load(tx, pr.company());
             need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
             UUID stockRecipient = company.ceo().isEmpty() ? u : UUID.fromString(company.ceo());
-            if (pr.stock() < 0 || (pr.stockCostKnown()
-                    ? pr.stockCost().signum() < 0 : pr.stockCost().signum() != 0)) {
+            if ("PRODUCT".equals(pr.kind()) && (pr.stock() < 0 || (pr.stockCostKnown()
+                    ? pr.stockCost().signum() < 0 : pr.stockCost().signum() != 0))) {
                 throw new EcoException("invalid-amount");
             }
             if (pr.kind().equals("PRODUCT") && pr.stock() > 0) {
