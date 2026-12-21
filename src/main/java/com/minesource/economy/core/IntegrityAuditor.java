@@ -25,7 +25,8 @@ public final class IntegrityAuditor {
     private record IntegrityFinding(String detail, long resolvedAt) {}
     private record ShareSupply(String company, long total, long ipoRemaining, long holdings, long openSellOrders) {}
     private record CompanyAccount(String company, String currency, String balance) {}
-    private record ProductInventory(long productId, String company, String stockCost) {}
+    private record ProductInventory(long productId, String company, String kind, int stock, String stockCost) {}
+    private record InventoryMovement(String kind, int quantity, String totalCost) {}
 
     /** Run one minute after startup, then hourly; the queries are bounded to active reservations. */
     public static void start(SourceEconomyPlugin plugin) {
@@ -179,17 +180,25 @@ public final class IntegrityAuditor {
     /** Reconciles each product's remaining cost basis against its immutable movement journal. */
     private static void auditCompanyInventory(Tx tx, long now) throws SQLException {
         List<ProductInventory> products = Sql.list(tx,
-                "SELECT id,company,stock_cost FROM company_products ORDER BY id",
-                rs -> new ProductInventory(rs.getLong(1), rs.getString(2), rs.getString(3)));
+                "SELECT id,company,kind,stock,stock_cost FROM company_products ORDER BY id",
+                rs -> new ProductInventory(rs.getLong(1), rs.getString(2), rs.getString(3),
+                        rs.getInt(4), rs.getString(5)));
         for (ProductInventory product : products) {
             String key = "company-inventory-cost:" + product.productId();
             BigDecimal journalTotal = BigDecimal.ZERO;
+            long journalStock = 0;
             boolean valid = true;
-            for (String amount : Sql.list(tx,
-                    "SELECT total_cost FROM company_inventory_ledger WHERE product_id=? ORDER BY id",
-                    rs -> rs.getString(1), product.productId())) {
+            for (InventoryMovement movement : Sql.list(tx,
+                    "SELECT kind,quantity,total_cost FROM company_inventory_ledger WHERE product_id=? ORDER BY id",
+                    rs -> new InventoryMovement(rs.getString(1), rs.getInt(2), rs.getString(3)),
+                    product.productId())) {
                 try {
-                    journalTotal = journalTotal.add(new BigDecimal(amount));
+                    journalTotal = journalTotal.add(new BigDecimal(movement.totalCost()));
+                    journalStock += switch (movement.kind()) {
+                        case "PURCHASE", "CONTRIBUTION", "PRODUCTION" -> movement.quantity();
+                        case "COGS", "TRANSFER_OUT" -> -((long) movement.quantity());
+                        default -> throw new IllegalArgumentException("unknown inventory movement");
+                    };
                 } catch (RuntimeException invalid) {
                     valid = false;
                     break;
@@ -198,16 +207,19 @@ public final class IntegrityAuditor {
             if (!valid) {
                 reportFinding(tx, key, "company-inventory-cost",
                         "Product " + product.productId() + " in company " + product.company()
-                                + " has an unreadable inventory movement cost; no automatic repair was attempted.", now);
+                                + " has an unreadable inventory movement; no automatic repair was attempted.", now);
                 continue;
             }
             try {
                 BigDecimal stored = new BigDecimal(product.stockCost());
-                if (stored.signum() < 0 || journalTotal.compareTo(stored) != 0) {
+                boolean costMismatch = stored.signum() < 0 || journalTotal.compareTo(stored) != 0;
+                boolean stockMismatch = "PRODUCT".equals(product.kind())
+                        && (product.stock() < 0 || journalStock != product.stock());
+                if (costMismatch || stockMismatch) {
                     reportFinding(tx, key, "company-inventory-cost",
                             "Product " + product.productId() + " in company " + product.company()
-                                    + " stored cost basis=" + stored.toPlainString()
-                                    + ", movement journal total=" + journalTotal.toPlainString()
+                                    + " stored stock/cost=" + product.stock() + "/" + stored.toPlainString()
+                                    + ", movement journal stock/cost=" + journalStock + "/" + journalTotal.toPlainString()
                                     + ". No stock or cost basis was modified.", now);
                 } else {
                     resolveFinding(tx, key);
