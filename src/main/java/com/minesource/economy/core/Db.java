@@ -29,7 +29,7 @@ public final class Db {
     private final SourceEconomyPlugin plugin;
     private static final int MAX_QUEUED_TRANSACTIONS = 2048;
     private final ExecutorService exec;
-    private Connection conn;
+    private volatile Connection conn;
     private File file;
 
     public Db(SourceEconomyPlugin plugin) {
@@ -80,6 +80,13 @@ public final class Db {
             s.execute("PRAGMA busy_timeout=1000");
         }
         Migrations.run(this, conn);
+    }
+
+    /** Whether startup completed and the SQLite connection is still usable. */
+    public boolean isOpen() {
+        Connection current = conn;
+        try { return current != null && !current.isClosed(); }
+        catch (SQLException ignored) { return false; }
     }
 
     /** Blocking access to the raw connection; only valid during startup before async use begins. */
@@ -229,7 +236,11 @@ public final class Db {
             exec.execute(() -> {
                 try {
                     File out = newBackupFile(label);
-                    try (Statement s = conn.createStatement()) {
+                    Connection current = conn;
+                    if (current == null || current.isClosed()) {
+                        throw new SQLException("Database connection is not open; backup skipped.");
+                    }
+                    try (Statement s = current.createStatement()) {
                         s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
                     }
                     if (!out.isFile() || out.length() == 0) throw new SQLException("La copia de seguridad está vacía");
