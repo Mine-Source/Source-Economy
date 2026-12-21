@@ -315,7 +315,9 @@ public final class CompanyMenus {
             ItemStack base = pr.kind().equals("PRODUCT") ? Inv.decodeOr(pr.itemData(), pr.material()) : Items.of(Material.NAME_TAG, "&e" + pr.name());
             return Items.withLore(base, "&7Precio: &f" + Money.fmt(cur, pr.price()),
                     pr.kind().equals("PRODUCT") ? "&7Stock: &f" + pr.stock() : "&7Servicio",
-                    pr.kind().equals("PRODUCT") ? "&7Costo de inventario: &f" + Money.fmt(cur, pr.stockCost()) : "",
+                    pr.kind().equals("PRODUCT") ? (pr.stockCostKnown()
+                            ? "&7Costo de inventario: &f" + Money.fmt(cur, pr.stockCost())
+                            : "&eCosto de inventario pendiente; sus ventas no generan dividendos") : "",
                     pr.produceAmount() > 0 ? "&7Produce &f" + pr.produceAmount() + " &7cada &f" + pr.produceInterval()
                             + " min · costo/u: " + Money.fmt(cur, pr.produceCost()) : "",
                     "&aIzq: reponer stock desde tu mano", "&eDer: cambiar precio", "&cShift+Der: quitar");
