@@ -239,7 +239,7 @@ public final class StockService {
             Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
             if (c == null || !c.active()) throw new EcoException("company-gone");
             Member m = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, company, u.toString());
-            boolean ceo = m != null && m.role().equals("CEO");
+            boolean ceo = m != null && m.role().equals("CEO") && c.ceo().equals(u.toString());
             if (!ceo && !adminAllowed) throw new EcoException("no-permission");
             if (shares <= 0 || price == null || price.signum() <= 0 || c.totalShares() <= 0
                     || c.ipoRemaining() < 0 || c.ipoRemaining() > c.totalShares()
@@ -254,7 +254,7 @@ public final class StockService {
                         "UPDATE holdings SET shares=shares-? WHERE owner=? AND company=? AND shares>=?",
                         shares, u, company, shares);
                 if (n != 1) throw new EcoException("not-enough-shares");
-            } else {
+            } else if (adminAllowed) {
                 if (c.totalShares() <= 0 || c.totalShares() > Integer.MAX_VALUE - shares) {
                     throw new EcoException("invalid-amount");
                 }
@@ -262,6 +262,8 @@ public final class StockService {
                         "UPDATE companies SET total_shares=total_shares+? WHERE id=? AND active=1 AND total_shares<=?",
                         shares, company, Integer.MAX_VALUE - shares);
                 if (n != 1) throw new EcoException("invalid-amount");
+            } else {
+                throw new EcoException("no-permission");
             }
             int maxRemaining = ceo ? c.totalShares() - shares : Integer.MAX_VALUE - shares;
             int listed = Sql.exec(tx,
