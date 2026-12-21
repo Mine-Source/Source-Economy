@@ -135,9 +135,9 @@ public final class SinksModule extends Module implements Listener {
                     try {
                         BigDecimal fee = Money.scale(c[2], compFee);
                         if (fee.signum() <= 0) { tx.release(mark); continue; }
-                        Ledger.transferOnce(tx, Acct.company(c[0]), dest, c[2], fee,
+                        boolean charged = Ledger.transferOnce(tx, Acct.company(c[0]), dest, c[2], fee,
                                 "SINK_COMPANY_UPKEEP", c[1], "sink-company:" + intervalMin + ":" + periodKey + ":" + c[0]);
-                        CompanyService.recordOperatingExpense(tx, c[0], fee);
+                        if (charged) CompanyService.recordOperatingExpense(tx, c[0], fee);
                         tx.release(mark);
                     } catch (RuntimeException ex) {
                         tx.rollbackTo(mark);
