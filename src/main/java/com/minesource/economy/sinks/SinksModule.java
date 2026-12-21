@@ -85,9 +85,12 @@ public final class SinksModule extends Module implements Listener {
         BigDecimal frac = BigDecimal.valueOf(intervalMin).divide(BigDecimal.valueOf(1440), 8, RoundingMode.HALF_UP);
         BigDecimal shopFee = set.dec("shop.per-day").multiply(frac);
         BigDecimal compFee = set.dec("company.per-day").multiply(frac);
-        BigDecimal decayPct = set.dec("inactivity.percent-per-day").multiply(frac);
-        long cutoff = System.currentTimeMillis() - set.dec("inactivity.days").longValue() * 86_400_000L;
-        BigDecimal exempt = set.dec("inactivity.exempt-below");
+        BigDecimal dailyDecay = set.dec("inactivity.percent-per-day")
+                .max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
+        BigDecimal decayPct = dailyDecay.multiply(frac).min(BigDecimal.valueOf(100));
+        long inactivityDays = Math.max(0L, Math.min(36_500L, set.dec("inactivity.days").longValue()));
+        long cutoff = System.currentTimeMillis() - inactivityDays * 86_400_000L;
+        BigDecimal exempt = set.dec("inactivity.exempt-below").max(BigDecimal.ZERO);
         Acct dest = dest();
         pl.db().tx(tx -> {
             String periodOperationId = "sinks-period:" + intervalMin + ":" + periodKey;
