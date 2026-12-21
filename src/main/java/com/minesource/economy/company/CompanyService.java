@@ -270,9 +270,32 @@ public final class CompanyService {
                                 BigDecimal rawCost = new BigDecimal(String.valueOf(pm.get("produce-cost") == null ? "0" : pm.get("produce-cost")));
                                 BigDecimal produceCost = Money.scale(existing[1], rawCost);
                                 if (rawCost.signum() < 0 || rawCost.signum() > 0 && produceCost.signum() <= 0) continue;
-                                Sql.exec(tx, "UPDATE company_products SET produce_cost=? "
-                                                + "WHERE company=? AND kind='PRODUCT' AND material=?",
-                                        produceCost, id, material.name());
+                                for (Product product : Sql.list(tx,
+                                        "SELECT * FROM company_products WHERE company=? AND kind='PRODUCT' AND material=?",
+                                        CompanyModels::product, id, material.name())) {
+                                    if (!product.stockCostKnown()) {
+                                        long nonOpening = Sql.count(tx,
+                                                "SELECT COUNT(*) FROM company_inventory_ledger WHERE product_id=? "
+                                                        + "AND NOT(kind='CONTRIBUTION' AND ts=0)", product.id());
+                                        if (nonOpening == 0) {
+                                            BigDecimal openingCost = Money.scale(existing[1],
+                                                    produceCost.multiply(BigDecimal.valueOf(Math.max(0, product.stock()))));
+                                            Sql.exec(tx, "UPDATE company_products SET produce_cost=?,stock_cost=?,stock_cost_known=1 "
+                                                            + "WHERE id=? AND stock_cost_known=0",
+                                                    produceCost, openingCost, product.id());
+                                            Sql.exec(tx, "UPDATE company_inventory_ledger SET total_cost=? "
+                                                            + "WHERE product_id=? AND kind='CONTRIBUTION' AND ts=0",
+                                                    openingCost, product.id());
+                                        } else {
+                                            // Keep legacy stock unvalued; its sales cannot create dividend-eligible profit.
+                                            Sql.exec(tx, "UPDATE company_products SET produce_cost=? WHERE id=?",
+                                                    produceCost, product.id());
+                                        }
+                                    } else {
+                                        Sql.exec(tx, "UPDATE company_products SET produce_cost=? WHERE id=?",
+                                                produceCost, product.id());
+                                    }
+                                }
                             } catch (RuntimeException invalidCost) {
                                 pl.getLogger().warning("Costo de producción predeterminado inválido para " + id + ": "
                                         + invalidCost.getMessage());
