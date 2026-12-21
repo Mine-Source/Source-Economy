@@ -256,6 +256,10 @@ final class Migrations {
         {
             "UPDATE company_ledger SET kind='LEGACY_SALE' WHERE kind='SALE'",
             "UPDATE company_ledger SET kind='LEGACY_FEE' WHERE kind='TAX'"
+        },
+        {
+            "ALTER TABLE companies ADD COLUMN legacy_distributable_profit TEXT NOT NULL DEFAULT '0'",
+            "UPDATE companies SET legacy_distributable_profit=distributable_profit,distributable_profit='0' WHERE CAST(distributable_profit AS NUMERIC)>0"
         }
     };
 
