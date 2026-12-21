@@ -738,12 +738,18 @@ public final class CompanyService {
                         "COMPANY_INVENTORY_PURCHASE", company.name() + ": " + pr.name() + " x" + qty, purchaseId);
                 book(tx, pr.company(), "INVENTORY_PURCHASE", totalCost.negate(), actor + ": " + pr.name() + " x" + qty);
             }
-            BigDecimal nextCost = Money.scale(company.currency(), pr.stockCost().add(totalCost));
+            if (!pr.stockCostKnown() && pr.stock() > 0 && totalCost.signum() > 0) {
+                throw new EcoException("invalid-amount");
+            }
+            boolean nextCostKnown = pr.stockCostKnown() || pr.stock() == 0;
+            BigDecimal nextCost = nextCostKnown
+                    ? Money.scale(company.currency(), pr.stockCost().add(totalCost)) : BigDecimal.ZERO;
             // Product.stock is read as a Java int; reject deposits that would overflow it or heal corrupt stock.
             int changed = Sql.exec(tx,
-                    "UPDATE company_products SET stock=stock+?,stock_cost=? "
-                            + "WHERE id=? AND active=1 AND stock>=0 AND stock<=? AND stock_cost=?",
-                    qty, nextCost, productId, Integer.MAX_VALUE - qty, pr.stockCost().toPlainString());
+                    "UPDATE company_products SET stock=stock+?,stock_cost=?,stock_cost_known=? "
+                            + "WHERE id=? AND active=1 AND stock>=0 AND stock<=? AND stock_cost=? AND stock_cost_known=?",
+                    qty, nextCost, nextCostKnown ? 1 : 0, productId, Integer.MAX_VALUE - qty,
+                    pr.stockCost().toPlainString(), pr.stockCostKnown() ? 1 : 0);
             if (changed != 1) throw new EcoException("invalid-amount");
             inventoryBook(tx, pr.company(), productId,
                     totalCost.signum() > 0 ? "PURCHASE" : "CONTRIBUTION",
