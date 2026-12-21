@@ -325,9 +325,12 @@ public final class CompanyService {
                         CompanyModels::product, id)) {
                     Mailbox.add(tx, inventoryRecipient, Inv.decodeOr(product.itemData(), product.material()),
                             product.stock(), "company-disband");
+                    if (product.stockCost().signum() > 0) {
+                        adjustDistributableProfit(tx, id, product.stockCost().negate());
+                    }
                 }
             }
-            Sql.exec(tx, "UPDATE company_products SET active=0,stock=0 WHERE company=?", id);
+            Sql.exec(tx, "UPDATE company_products SET active=0,stock=0,stock_cost='0' WHERE company=?", id);
             Audit.log(tx, actor, "company.disband", id, c.name());
             OperationStore.complete(tx, operationId, "disbanded");
             return null;
