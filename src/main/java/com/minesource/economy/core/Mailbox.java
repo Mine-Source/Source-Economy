@@ -1199,9 +1199,17 @@ public final class Mailbox implements Listener {
     /** Clears a quarantined recovery state after an administrator has reconciled the claim. */
     public static void retryRecovery(UUID owner) {
         if (owner == null) return;
+        Player player = Bukkit.getPlayer(owner);
+        if (player == null) return;
         QUARANTINED.remove(owner);
-        Player p = Bukkit.getPlayer(owner);
-        if (p != null) deliver(p);
+        for (String operationId : new HashSet<>(QUARANTINED_ITEM_OPERATIONS)) {
+            if (owner.equals(ACTIVE_ITEM_OPERATIONS.get(operationId))) {
+                ACTIVE_ITEM_OPERATIONS.remove(operationId, owner);
+                QUARANTINED_ITEM_OPERATIONS.remove(operationId);
+            }
+        }
+        unlockIfNoActiveOperations(owner);
+        deliver(player);
     }
 
     public static CompletableFuture<Boolean> retryRecovery(UUID owner, String actor) {
