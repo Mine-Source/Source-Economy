@@ -326,7 +326,17 @@ final class Migrations {
             "CREATE TRIGGER IF NOT EXISTS trg_bazaar_trades_positive_insert BEFORE INSERT ON bazaar_trades WHEN NEW.qty<=0 "
                     + "BEGIN SELECT RAISE(ABORT,'invalid_bazaar_trade_quantity'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_auction_bids_positive_insert BEFORE INSERT ON auction_bids WHEN CAST(NEW.amount AS REAL)<=0 "
-                    + "BEGIN SELECT RAISE(ABORT,'invalid_auction_bid_amount'); END"
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_auction_bid_amount'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_bank_interest_runs_valid_insert BEFORE INSERT ON bank_interest_runs "
+                    + "WHEN NEW.period_key<0 OR CAST(NEW.amount AS REAL)<=0 OR NEW.operation_id IS NULL OR trim(NEW.operation_id)='' "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_bank_interest_receipt'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_company_service_deliveries_valid_insert BEFORE INSERT ON company_service_deliveries "
+                    + "WHEN NEW.sequence<=0 OR NEW.attempts<0 OR NEW.next_attempt<0 OR NEW.command IS NULL OR trim(NEW.command)='' "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_company_service_delivery'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_company_service_deliveries_valid_update BEFORE UPDATE OF sequence,attempts,next_attempt,command,state ON company_service_deliveries "
+                    + "WHEN NEW.sequence<=0 OR NEW.attempts<0 OR NEW.next_attempt<0 OR NEW.command IS NULL OR trim(NEW.command)='' "
+                    + "OR NEW.state NOT IN ('PENDING','DELIVERED') "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_company_service_delivery'); END"
         }
     };
 
