@@ -349,6 +349,9 @@ public final class IntegrityAuditor {
         auditRelation(tx, "company_products_negative_stock", "Company products with negative stock",
                 "SELECT COUNT(*) FROM company_products WHERE kind='PRODUCT' AND stock<0",
                 "SELECT CAST(id AS TEXT) FROM company_products WHERE kind='PRODUCT' AND stock<0 ORDER BY id LIMIT 8", now);
+        auditRelation(tx, "company_products_stock_cost_known_invalid", "Company products with an invalid stock-cost certainty flag",
+                "SELECT COUNT(*) FROM company_products WHERE stock_cost_known NOT IN (0,1)",
+                "SELECT CAST(id AS TEXT) FROM company_products WHERE stock_cost_known NOT IN (0,1) ORDER BY id LIMIT 8", now);
         auditRelation(tx, "company_inventory_ledger_product", "Inventory movements without a product",
                 "SELECT COUNT(*) FROM company_inventory_ledger l LEFT JOIN company_products p ON p.id=l.product_id WHERE p.id IS NULL",
                 "SELECT CAST(l.id AS TEXT) FROM company_inventory_ledger l LEFT JOIN company_products p ON p.id=l.product_id "
