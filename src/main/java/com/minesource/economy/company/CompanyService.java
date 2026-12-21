@@ -530,7 +530,7 @@ public final class CompanyService {
             if (!"PRODUCT".equals(pr.kind()) || !operation.itemData().equals(pr.itemData())) throw new EcoException("invalid-amount");
             // Product.stock is read as a Java int; reject deposits that would overflow it.
             int changed = Sql.exec(tx,
-                    "UPDATE company_products SET stock=stock+? WHERE id=? AND active=1 AND stock<=?",
+                    "UPDATE company_products SET stock=stock+? WHERE id=? AND active=1 AND stock>=0 AND stock<=?",
                     qty, productId, Integer.MAX_VALUE - qty);
             if (changed != 1) throw new EcoException("invalid-amount");
             Mailbox.commitItemOperation(tx, operation);
