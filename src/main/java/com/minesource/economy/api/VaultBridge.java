@@ -207,7 +207,7 @@ public final class VaultBridge implements InvocationHandler {
     @SuppressWarnings("unchecked")
     private <T> Out<T> confirmed(com.minesource.economy.core.SqlFn<T> fn) {
         Db.CancellableTransaction<T> operation = pl.db().txCancellable(fn);
-        long budget = main() ? 300L : 5000L;
+        long budget = main() ? 100L : 5000L;
         try {
             return new Out<>(operation.future().get(budget, TimeUnit.MILLISECONDS), null);
         } catch (java.util.concurrent.TimeoutException timeout) {
