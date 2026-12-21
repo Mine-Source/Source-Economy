@@ -311,12 +311,18 @@ public final class TreasuryService {
         if (rs.isEmpty()) return;
         long now = System.currentTimeMillis();
         UUID u = p.getUniqueId();
+        // The database remains authoritative; this cache is only a short-circuit optimization.
+        if (rewardCooldown.size() > 20_000) rewardCooldown.clear();
         for (Reward r : rs) {
             if (!r.trigger().equals(trigger)) continue;
             if (!r.key().equals("*") && !r.key().equalsIgnoreCase(key)) continue;
             String ck = r.id() + ":" + u;
+            long cooldownMs = Math.max(r.cooldown(), 1) * 1000L;
             Long last = rewardCooldown.get(ck);
-            if (last != null && now - last < Math.max(r.cooldown(), 1) * 1000L) continue;
+            if (last != null) {
+                if (now - last < cooldownMs) continue;
+                rewardCooldown.remove(ck, last);
+            }
             pl.db().tx(tx -> {
                 Long dbLast = Sql.one(tx, "SELECT last FROM reward_cooldowns WHERE reward_id=? AND player=?", rs2 -> rs2.getLong(1), r.id(), u.toString());
                 if (dbLast != null && now - dbLast < r.cooldown() * 1000L) return false;
