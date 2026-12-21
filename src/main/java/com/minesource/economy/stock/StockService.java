@@ -207,7 +207,9 @@ public final class StockService {
                 catch (NumberFormatException invalid) { throw new EcoException("operation-incomplete"); }
             }
             Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
-            if (c == null || !c.listed() || c.ipoRemaining() < qty || qty <= 0) throw new EcoException("ipo-unavailable");
+            if (c == null || !c.active() || !c.listed() || c.ipoRemaining() < qty || qty <= 0) {
+                throw new EcoException("ipo-unavailable");
+            }
             BigDecimal cost = Money.scale(c.currency(), c.ipoPrice().multiply(BigDecimal.valueOf(qty)));
             Ledger.transferLinked(tx, Acct.player(u), Acct.company(company), c.currency(), cost,
                     "IPO", c.ticker() + " x" + qty, operationId);
@@ -264,9 +266,9 @@ public final class StockService {
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
-            if (c == null) throw new EcoException("company-gone");
+            if (c == null || !c.active()) throw new EcoException("company-gone");
             if (!admin && !c.ceo().equals(u.toString())) throw new EcoException("no-permission");
-            Sql.exec(tx, "UPDATE companies SET listed=? WHERE id=?", listed, company);
+            Sql.exec(tx, "UPDATE companies SET listed=? WHERE id=? AND active=1", listed, company);
             return null;
         });
     }
