@@ -9,6 +9,10 @@ import java.sql.SQLException;
 /**
  * Persistent idempotency receipts. Call begin and complete in the same Tx as every
  * balance, item, or domain mutation that the operation represents.
+ *
+ * Receipts are intentionally retained indefinitely: deleting a committed receipt can
+ * make a delayed retry execute a second time. Any future archival must preserve a
+ * compact tombstone containing operation_id, kind and fingerprint.
  */
 public final class OperationStore {
     private OperationStore() {}
