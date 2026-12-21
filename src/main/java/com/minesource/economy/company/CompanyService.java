@@ -367,8 +367,8 @@ public final class CompanyService {
                             }
                             BigDecimal initialStockCost = Money.scale(cur, produceCost.multiply(BigDecimal.valueOf(stock)));
                             long productId = Sql.insert(tx,
-                                    "INSERT INTO company_products(company,kind,name,material,price,stock,stock_cost,description,produce_amount,produce_interval_min,produce_cap,produce_cost,last_produce) "
-                                            + "VALUES(?,'PRODUCT',?,?,?,?,?,?,?,?,?,?,?)",
+                                    "INSERT INTO company_products(company,kind,name,material,price,stock,stock_cost,stock_cost_known,description,produce_amount,produce_interval_min,produce_cap,produce_cost,last_produce) "
+                                            + "VALUES(?,'PRODUCT',?,?,?,?,?,1,?,?,?,?,?,?)",
                                     id, Inv.pretty(material), material.name(), productPrice, stock, initialStockCost, "",
                                     produceAmount, produceInterval, produceCap, produceCost, System.currentTimeMillis());
                             if (stock > 0) inventoryBook(tx, id, productId, "CONTRIBUTION", stock, initialStockCost, null);
@@ -686,8 +686,8 @@ public final class CompanyService {
                 book(tx, id, "INVENTORY_PURCHASE", totalCost.negate(), actor + ": " + name + " x" + stock);
             }
             long productId = Sql.insert(tx,
-                    "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,stock_cost,description,command,last_produce) "
-                            + "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,stock_cost,stock_cost_known,description,command,last_produce) "
+                            + "VALUES(?,?,?,?,?,?,?,?,1,?,?,?)",
                     id, kind, name, data, mat, scaledPrice,
                     kind.equals("SERVICE") ? -1 : stock, totalCost, "", command, System.currentTimeMillis());
             if (stock > 0) inventoryBook(tx, id, productId,
