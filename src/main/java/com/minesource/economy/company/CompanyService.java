@@ -128,6 +128,52 @@ public final class CompanyService {
         });
     }
 
+    public CompletableFuture<BigDecimal> legacyDistributableProfit(String id) {
+        return pl.db().tx(tx -> {
+            String value = Sql.one(tx, "SELECT legacy_distributable_profit FROM companies WHERE id=?",
+                    rs -> rs.getString(1), id);
+            return value == null ? BigDecimal.ZERO : new BigDecimal(value);
+        });
+    }
+
+    /** Explicit administrator review is required before pre-cost-accounting profit can fund dividends. */
+    public CompletableFuture<BigDecimal> approveLegacyProfit(Player p, String id, BigDecimal amount,
+                                                              String operationId) {
+        if (p == null || id == null || amount == null || operationId == null
+                || operationId.isBlank() || operationId.length() > 64
+                || !p.hasPermission("sourceeconomy.company.admin")) {
+            return CompletableFuture.failedFuture(new EcoException("no-permission"));
+        }
+        UUID actor = p.getUniqueId();
+        return pl.db().tx(tx -> {
+            Company company = load(tx, id);
+            BigDecimal scaled = Money.scale(company.currency(), amount);
+            if (scaled.signum() <= 0) throw new EcoException("invalid-amount");
+            String fingerprint = OperationStore.fingerprint("COMPANY_LEGACY_PROFIT_APPROVAL",
+                    actor.toString(), id, scaled.stripTrailingZeros().toPlainString());
+            if (!OperationStore.begin(tx, operationId, "COMPANY_LEGACY_PROFIT_APPROVAL", fingerprint)) {
+                String previous = OperationStore.result(tx, operationId);
+                if (previous == null) throw new EcoException("operation-incomplete");
+                try { return new BigDecimal(previous); }
+                catch (NumberFormatException invalid) { throw new EcoException("operation-incomplete"); }
+            }
+            String legacyRaw = Sql.one(tx, "SELECT legacy_distributable_profit FROM companies WHERE id=?",
+                    rs -> rs.getString(1), id);
+            String currentRaw = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
+                    rs -> rs.getString(1), id);
+            BigDecimal legacy = legacyRaw == null ? BigDecimal.ZERO : new BigDecimal(legacyRaw);
+            BigDecimal current = currentRaw == null ? BigDecimal.ZERO : new BigDecimal(currentRaw);
+            if (legacy.compareTo(scaled) < 0) throw new EcoException("company-insufficient");
+            BigDecimal nextLegacy = Money.scale(company.currency(), legacy.subtract(scaled));
+            BigDecimal nextCurrent = Money.scale(company.currency(), current.add(scaled));
+            Sql.exec(tx, "UPDATE companies SET legacy_distributable_profit=?,distributable_profit=? WHERE id=?",
+                    nextLegacy, nextCurrent, id);
+            Audit.log(tx, actor.toString(), "company.legacy-profit-approve", id, scaled.toPlainString());
+            OperationStore.complete(tx, operationId, nextCurrent.toPlainString());
+            return nextCurrent;
+        });
+    }
+
     static void book(Tx tx, String company, String kind, BigDecimal amount, String note) throws SQLException {
         Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,?,?,?)",
                 company, System.currentTimeMillis(), kind, amount, note);
