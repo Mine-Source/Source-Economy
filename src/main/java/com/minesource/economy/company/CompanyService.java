@@ -798,8 +798,9 @@ public final class CompanyService {
             if (qty <= 0 || qty > 100000) throw new EcoException("invalid-amount");
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
             if (pr == null || !pr.active()) throw new EcoException("product-gone");
+            if (!"PRODUCT".equals(pr.kind()) && !"SERVICE".equals(pr.kind())) throw new EcoException("product-gone");
             Company c = load(tx, pr.company());
-            boolean item = pr.kind().equals("PRODUCT");
+            boolean item = "PRODUCT".equals(pr.kind());
             if (item && pr.stock() < qty) throw new EcoException("out-of-stock");
             BigDecimal cogs = BigDecimal.ZERO;
             boolean remainingCostKnown = pr.stockCostKnown();
