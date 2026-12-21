@@ -317,10 +317,9 @@ public final class TreasuryService {
             String ck = r.id() + ":" + u;
             Long last = rewardCooldown.get(ck);
             if (last != null && now - last < Math.max(r.cooldown(), 1) * 1000L) continue;
-            rewardCooldown.put(ck, now);
             pl.db().tx(tx -> {
                 Long dbLast = Sql.one(tx, "SELECT last FROM reward_cooldowns WHERE reward_id=? AND player=?", rs2 -> rs2.getLong(1), r.id(), u.toString());
-                if (dbLast != null && now - dbLast < r.cooldown() * 1000L) return null;
+                if (dbLast != null && now - dbLast < r.cooldown() * 1000L) return false;
                 Acct from = r.source().equals("SYSTEM") ? Acct.SYSTEM : Acct.TREASURY;
                 Tx.Mark mk = tx.savepoint("reward");
                 try {
@@ -328,11 +327,13 @@ public final class TreasuryService {
                     tx.release(mk);
                 } catch (EcoException e) {
                     tx.rollbackTo(mk);
-                    return null;
+                    return false;
                 }
                 Sql.exec(tx, "INSERT INTO reward_cooldowns(reward_id,player,last) VALUES(?,?,?) ON CONFLICT(reward_id,player) DO UPDATE SET last=excluded.last", r.id(), u.toString(), now);
                 tx.afterCommit(() -> { Player pp = Bukkit.getPlayer(u); if (pp != null) Msg.send(pp, "reward-received", r.name(), Money.fmt(r.currency(), r.amount())); });
-                return null;
+                return true;
+            }).thenAccept(applied -> {
+                if (applied) rewardCooldown.put(ck, now);
             });
         }
     }
