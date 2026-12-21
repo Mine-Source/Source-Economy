@@ -36,7 +36,7 @@ public final class Db {
         this.plugin = plugin;
         this.exec = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
                 new java.util.concurrent.ArrayBlockingQueue<>(MAX_QUEUED_TRANSACTIONS), r -> {
-                    Thread t = new Thread(r, "Source-Economy-DB");
+                    Thread t = new Thread(r, "SourceEconomy-DB");
                     // A stuck JDBC call must not keep the Minecraft process alive after shutdown.
                     t.setDaemon(true);
                     return t;
