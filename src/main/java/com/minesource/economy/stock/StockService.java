@@ -424,7 +424,7 @@ public final class StockService {
             BigDecimal old = Sql.one(tx, "SELECT value FROM stock_index WHERE ts<=? ORDER BY ts DESC LIMIT 1", rs -> new BigDecimal(rs.getString(1)), System.currentTimeMillis() - 86_400_000L);
             if (old == null && !h.isEmpty()) old = h.get(0);
             BigDecimal ch = old == null || old.signum() == 0 ? BigDecimal.ZERO : cur.subtract(old).multiply(BigDecimal.valueOf(100)).divide(old, 2, RoundingMode.HALF_UP);
-            Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE ts>?", rs -> rs.getLong(1), System.currentTimeMillis() - 86_400_000L);
+            Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE seller<>'IPO' AND ts>?", rs -> rs.getLong(1), System.currentTimeMillis() - 86_400_000L);
             return new IndexInfo(cur, ch, v == null ? 0 : v, h);
         });
     }
