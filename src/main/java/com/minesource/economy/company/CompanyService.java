@@ -974,7 +974,14 @@ public final class CompanyService {
                     pl.getLogger().warning("Stock o costo negativo en producto empresarial; producción pausada. product=" + pr.id());
                     continue;
                 }
-                if (!pr.stockCostKnown()) continue; // Do not mix priced production into unvalued legacy stock.
+                if (!pr.stockCostKnown()) {
+                    if (pr.stock() == 0) {
+                        Sql.exec(tx, "UPDATE company_products SET stock_cost='0',stock_cost_known=1,last_produce=? "
+                                        + "WHERE id=? AND active=1 AND stock=0 AND stock_cost_known=0",
+                                now, pr.id());
+                    }
+                    continue; // Do not mix priced production into unvalued legacy stock.
+                }
                 long elapsed = now - pr.lastProduce();
                 long cycles = elapsed / due;
                 if (cycles <= 0) continue;
