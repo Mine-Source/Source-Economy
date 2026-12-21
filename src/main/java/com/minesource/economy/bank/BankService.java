@@ -13,6 +13,7 @@ import com.minesource.economy.core.Tx;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
@@ -275,9 +276,9 @@ public final class BankService {
                 || (personalRate.signum() <= 0 && sharedRate.signum() <= 0)) return;
 
         pl.db().tx(tx -> {
-            List<Account> accounts = Sql.list(tx,
+            List<Account> accounts = new ArrayList<>(Sql.list(tx,
                     SEL + "'' AS role FROM bank_accounts a WHERE a.interest_enabled=1 ORDER BY a.id",
-                    BankService::map);
+                    BankService::map));
             accounts.removeIf(account -> account.balance().signum() <= 0);
             if (!accounts.isEmpty()) {
                 int offset = (int) Math.floorMod(periodKey, (long) accounts.size());
