@@ -314,7 +314,8 @@ public final class CompanyMenus {
             return Items.withLore(base, "&7Precio: &f" + Money.fmt(cur, pr.price()),
                     pr.kind().equals("PRODUCT") ? "&7Stock: &f" + pr.stock() : "&7Servicio",
                     pr.kind().equals("PRODUCT") ? "&7Costo de inventario: &f" + Money.fmt(cur, pr.stockCost()) : "",
-                    pr.produceAmount() > 0 ? "&7Produce &f" + pr.produceAmount() + " &7cada &f" + pr.produceInterval() + " min" : "",
+                    pr.produceAmount() > 0 ? "&7Produce &f" + pr.produceAmount() + " &7cada &f" + pr.produceInterval()
+                            + " min · costo/u: " + Money.fmt(cur, pr.produceCost()) : "",
                     "&aIzq: reponer stock desde tu mano", "&eDer: cambiar precio", "&cShift+Der: quitar");
         }, (pr, ci) -> {
             if (ci.shift() && ci.right()) {
