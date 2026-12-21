@@ -434,6 +434,14 @@ public final class IntegrityAuditor {
         auditRelation(tx, "economic_operations_pending", "Economic operation receipts left pending",
                 "SELECT COUNT(*) FROM economic_operations WHERE state='PENDING'",
                 "SELECT operation_id FROM economic_operations WHERE state='PENDING' ORDER BY created LIMIT 8", now);
+        auditRelation(tx, "economic_operations_invalid", "Economic operation receipts with invalid identity or state",
+                "SELECT COUNT(*) FROM economic_operations WHERE operation_id IS NULL OR trim(operation_id)='' "
+                        + "OR length(operation_id)>128 OR kind IS NULL OR trim(kind)='' "
+                        + "OR fingerprint IS NULL OR length(fingerprint)<>64 OR state NOT IN ('PENDING','COMMITTED')",
+                "SELECT operation_id FROM economic_operations WHERE operation_id IS NULL OR trim(operation_id)='' "
+                        + "OR length(operation_id)>128 OR kind IS NULL OR trim(kind)='' "
+                        + "OR fingerprint IS NULL OR length(fingerprint)<>64 OR state NOT IN ('PENDING','COMMITTED') "
+                        + "ORDER BY created LIMIT 8", now);
         auditShareSupply(tx, now);
         resolveFinding(tx, "orphan:stock_sell_reservations_invalid");
         auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with invalid quantities or prices",
