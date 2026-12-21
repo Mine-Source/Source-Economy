@@ -269,8 +269,10 @@ public final class CompanyService {
                 Acct destination = c.ceo().isEmpty() ? Acct.TREASURY : Acct.player(c.ceo());
                 Ledger.transferLinked(tx, Acct.company(id), destination, c.currency(), balance,
                         "COMPANY_CLOSE", c.name(), operationId);
+                book(tx, id, "CLOSURE", balance.negate(), "liquidación y cierre de empresa");
             }
-            Sql.exec(tx, "UPDATE companies SET active=0, listed=0 WHERE id=? AND active=1", id);
+            int closed = Sql.exec(tx, "UPDATE companies SET active=0, listed=0 WHERE id=? AND active=1", id);
+            if (closed != 1) throw new EcoException("company-gone");
             Sql.exec(tx, "DELETE FROM company_members WHERE company=?", id);
             Sql.exec(tx, "UPDATE company_products SET active=0 WHERE company=?", id);
             Audit.log(tx, actor, "company.disband", id, c.name());
