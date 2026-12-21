@@ -460,10 +460,15 @@ public final class CompanyService {
         }
         CompletableFuture<Void> f = pl.db().tx(tx -> {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
-            if (pr == null) throw new EcoException("product-gone");
+            if (pr == null || !pr.active()) throw new EcoException("product-gone");
+            load(tx, pr.company());
             need(tx, pr.company(), u, "PRODUCTS", admin);
             if (!"PRODUCT".equals(pr.kind()) || !operation.itemData().equals(pr.itemData())) throw new EcoException("invalid-amount");
-            Sql.exec(tx, "UPDATE company_products SET stock=stock+? WHERE id=?", qty, productId);
+            // Product.stock is read as a Java int; reject deposits that would overflow it.
+            int changed = Sql.exec(tx,
+                    "UPDATE company_products SET stock=stock+? WHERE id=? AND active=1 AND stock<=?",
+                    qty, productId, Integer.MAX_VALUE - qty);
+            if (changed != 1) throw new EcoException("invalid-amount");
             Mailbox.commitItemOperation(tx, operation);
             return null;
         });
