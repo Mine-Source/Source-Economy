@@ -4,7 +4,7 @@ orderbook-busy: "&cEl libro tiene demasiadas órdenes para procesar esta operaci
 # FORMATOS ADMITIDOS (se pueden mezclar en el mismo mensaje):
 #   - Colores clásicos:        "&aVerde &lnegrita &r&#FF8800naranja hex"
 #   - MiniMessage (Adventure): "<gradient:#ff8800:#ff0044>Título</gradient> <click:run_command:'/ah'>[Subastas]</click>"
-#   - Botones sencillos:       "[[Texto del botón|/comando|Texto al pasar el ratón]]"  (solo comandos de Source-Economy)
+#   - Botones sencillos:       "[[Texto del botón|/comando|Texto al pasar el ratón]]"  (solo comandos de Source Economy)
 #   - JSON de Minecraft:       '{"text":"Hola ","color":"gold","extra":[{"text":"[Abrir]","clickEvent":{"action":"run_command","value":"/ah"}}]}'
 #   - Varias líneas:           usa una lista de YAML (cada elemento es un mensaje)
 #   - Sin prefijo:             empieza el mensaje con <noprefix>

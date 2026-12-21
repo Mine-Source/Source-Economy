@@ -1,6 +1,6 @@
 # Source Economy permissions
 
-All permissions use the `sourceeconomy.*` namespace. No legacy permission aliases are provided.
+All permissions use the `sourceeconomy.*` namespace.
 
 Defaults: `true` is granted to all players by Bukkit unless overridden; `op` is granted to operators; `false` is not granted automatically.
 

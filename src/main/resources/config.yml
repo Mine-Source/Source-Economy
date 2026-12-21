@@ -1,4 +1,4 @@
-# Source-Economy - configuración. Las claves nuevas se añaden solas al actualizar.
+# Source Economy - configuración. Las claves nuevas se añaden solas al actualizar.
 modules:
   economy: true
   shop: true
@@ -170,7 +170,7 @@ analytics:
 
 vault:
   enabled: true
-  # Desregistra los demás proveedores de economía de Vault para que Source-Economy siempre sea el activo
+  # Desregistra los demás proveedores de economía de Vault para que Source Economy siempre sea el activo
   force-priority: false
   # Moneda expuesta a Vault ("" = moneda por defecto)
   currency: ""
