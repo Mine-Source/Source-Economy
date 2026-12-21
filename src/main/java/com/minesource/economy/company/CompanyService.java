@@ -1154,7 +1154,7 @@ public final class CompanyService {
                         + "SELECT owner,shares FROM holdings WHERE company=? AND shares>0 "
                         + "UNION ALL "
                         + "SELECT owner,amount-filled AS shares FROM stock_orders "
-                        + "WHERE company=? AND side='SELL' AND state='OPEN' AND amount>filled"
+                        + "WHERE company=? AND side='SELL' AND state='OPEN' AND amount>0 AND filled>=0 AND amount>filled"
                         + ") GROUP BY owner",
                 rs -> new String[]{rs.getString(1), rs.getString(2)}, c.id(), c.id());
         BigDecimal total = BigDecimal.ZERO;
