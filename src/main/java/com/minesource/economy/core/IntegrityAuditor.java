@@ -397,7 +397,8 @@ public final class IntegrityAuditor {
                 "SELECT c.id,c.total_shares,c.ipo_remaining,"
                         + "COALESCE((SELECT SUM(h.shares) FROM holdings h WHERE h.company=c.id),0),"
                         + "COALESCE((SELECT SUM(o.amount-o.filled) FROM stock_orders o "
-                        + "WHERE o.product=c.id AND o.state='OPEN' AND o.side='SELL'),0) "
+                        + "WHERE o.product=c.id AND o.state='OPEN' AND o.side='SELL' "
+                        + "AND o.amount>0 AND o.filled>=0 AND o.amount>o.filled),0) "
                         + "FROM companies c ORDER BY c.id",
                 rs -> new ShareSupply(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5)));
         for (ShareSupply row : rows) {
