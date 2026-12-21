@@ -333,7 +333,7 @@ public final class CompanyMenus {
                             act(p, svc.addProduct(p, id, "PRODUCT", Inv.name(tmpl), tmpl, st, pr, null, adm), "saved", self);
                         });
                     }));
-                    l.add(Btn.of(51, Items.of(Material.NAME_TAG, "&bAñadir servicio", "&7Ejecuta un comando al comprarlo", "&7(comando: sólo administradores)"), () ->
+                    l.add(Btn.of(51, Items.of(Material.NAME_TAG, "&bAñadir servicio", "&7Ejecuta un comando al comprarlo", "&7Sólo administradores; admite %player% y %operation%"), () ->
                             Form.of(p).ask("name", "Nombre del servicio").ask("price", "Precio").ask("cmd", "Comando (%player%) o 'ninguno'").onCancel(self).then(a -> {
                                 BigDecimal pr = Money.parse(a.get("price"));
                                 if (pr == null) { Msg.send(p, "invalid-amount"); self.run(); return; }
