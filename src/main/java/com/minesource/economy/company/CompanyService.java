@@ -318,7 +318,16 @@ public final class CompanyService {
             // Stop scheduled Treasury payments to an account that has just been closed.
             Sql.exec(tx, "UPDATE subsidies SET active=0 WHERE target_type='COMPANY' AND target_id=? AND active=1", id);
             Sql.exec(tx, "DELETE FROM company_members WHERE company=?", id);
-            Sql.exec(tx, "UPDATE company_products SET active=0 WHERE company=?", id);
+            if ("PLAYER".equals(c.kind()) && !c.ceo().isEmpty()) {
+                UUID inventoryRecipient = UUID.fromString(c.ceo());
+                for (Product product : Sql.list(tx,
+                        "SELECT * FROM company_products WHERE company=? AND active=1 AND kind='PRODUCT' AND stock>0",
+                        CompanyModels::product, id)) {
+                    Mailbox.add(tx, inventoryRecipient, Inv.decodeOr(product.itemData(), product.material()),
+                            product.stock(), "company-disband");
+                }
+            }
+            Sql.exec(tx, "UPDATE company_products SET active=0,stock=0 WHERE company=?", id);
             Audit.log(tx, actor, "company.disband", id, c.name());
             OperationStore.complete(tx, operationId, "disbanded");
             return null;
