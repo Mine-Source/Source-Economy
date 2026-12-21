@@ -525,7 +525,11 @@ public final class CompanyService {
             }
             if (st.tax().add(st.commission()).signum() > 0) book(tx, c.id(), "TAX", st.commission().add(st.tax()).negate(), "impuestos y comisiones");
             if (item) {
-                Sql.exec(tx, "UPDATE company_products SET stock=stock-? WHERE id=?", qty, pr.id());
+                // Keep the stock deduction conditional even though the product was read in this transaction.
+                int changed = Sql.exec(tx,
+                        "UPDATE company_products SET stock=stock-? WHERE id=? AND active=1 AND stock>=?",
+                        qty, pr.id(), qty);
+                if (changed != 1) throw new EcoException("out-of-stock");
                 Mailbox.add(tx, id, Inv.decodeOr(pr.itemData(), pr.material()), qty,
                         "company:" + c.name(), operationId + ":item");
             } else if (pr.command() != null && !pr.command().isEmpty()) {
