@@ -102,7 +102,9 @@ public final class SinksModule extends Module implements Listener {
                     UUID owner = UUID.fromString(s[1]);
                     Tx.Mark mark = tx.savepoint("sinkshop");
                     try {
-                        Ledger.transferOnce(tx, Acct.player(owner), dest, s[3], Money.scale(s[3], shopFee),
+                        BigDecimal fee = Money.scale(s[3], shopFee);
+                        if (fee.signum() <= 0) { tx.release(mark); continue; }
+                        Ledger.transferOnce(tx, Acct.player(owner), dest, s[3], fee,
                                 "SINK_SHOP_UPKEEP", s[2], "sink-shop:" + intervalMin + ":" + periodKey + ":" + s[0]);
                         tx.release(mark);
                     } catch (EcoException ex) {
@@ -117,6 +119,7 @@ public final class SinksModule extends Module implements Listener {
                     Tx.Mark mark = tx.savepoint("sinkcomp");
                     try {
                         BigDecimal fee = Money.scale(c[2], compFee);
+                        if (fee.signum() <= 0) { tx.release(mark); continue; }
                         Ledger.transferOnce(tx, Acct.company(c[0]), dest, c[2], fee,
                                 "SINK_COMPANY_UPKEEP", c[1], "sink-company:" + intervalMin + ":" + periodKey + ":" + c[0]);
                         CompanyService.recordOperatingExpense(tx, c[0], fee);
