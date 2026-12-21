@@ -258,20 +258,20 @@ public final class CompanyService {
                 || operationId == null || operationId.isBlank() || operationId.length() > 120) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
-            String fingerprint = OperationStore.fingerprint("COMPANY_DISBAND", u.toString(), id, Boolean.toString(admin));
+            String fingerprint = OperationStore.fingerprint("COMPANY_DISBAND", u.toString(), id, Boolean.toString(adminAllowed));
             if (!OperationStore.begin(tx, operationId, "COMPANY_DISBAND", fingerprint)) return null;
             Company c = load(tx, id);
-            if (!admin && !c.ceo().equals(u.toString())) throw new EcoException("no-permission");
-            if (c.isDefault() && !admin) throw new EcoException("no-permission");
+            if (!adminAllowed && !c.ceo().equals(u.toString())) throw new EcoException("no-permission");
+            if (c.isDefault() && !adminAllowed) throw new EcoException("no-permission");
             long outside = Sql.count(tx, "SELECT COUNT(*) FROM holdings WHERE company=? AND shares>0 AND owner<>?", id, c.ceo());
             long orders = Sql.count(tx, "SELECT COUNT(*) FROM stock_orders WHERE product=? AND state='OPEN'", id);
             // Never strand escrowed money or reserved shares, even during an administrator-forced closure.
             if (orders > 0) throw new EcoException("company-has-shareholders");
-            if (!admin && (outside > 0
+            if (!adminAllowed && (outside > 0
                     || c.ipoRemaining() > 0 && c.listed() && c.ipoRemaining() < c.totalShares())) {
                 throw new EcoException("company-has-shareholders");
             }
@@ -302,15 +302,15 @@ public final class CompanyService {
                 || operationId == null || operationId.isBlank() || operationId.length() > 64) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("COMPANY_DEPOSIT", u.toString(), id,
-                    amt.stripTrailingZeros().toPlainString(), Boolean.toString(admin));
+                    amt.stripTrailingZeros().toPlainString(), Boolean.toString(adminAllowed));
             if (!OperationStore.begin(tx, operationId, "COMPANY_DEPOSIT", fingerprint)) return null;
             Company c = load(tx, id);
-            need(tx, id, u, null, admin);
+            need(tx, id, u, null, adminAllowed);
             Ledger.transferLinked(tx, Acct.player(u), Acct.company(id), c.currency(), amt,
                     "COMPANY_DEPOSIT", c.name(), operationId);
             book(tx, id, "DEPOSIT", Money.scale(c.currency(), amt), actor);
@@ -328,15 +328,15 @@ public final class CompanyService {
                 || operationId == null || operationId.isBlank() || operationId.length() > 64) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         String actor = p.getName();
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("COMPANY_WITHDRAW", u.toString(), id,
-                    amt.stripTrailingZeros().toPlainString(), Boolean.toString(admin));
+                    amt.stripTrailingZeros().toPlainString(), Boolean.toString(adminAllowed));
             if (!OperationStore.begin(tx, operationId, "COMPANY_WITHDRAW", fingerprint)) return null;
             Company c = load(tx, id);
-            need(tx, id, u, "FINANCE", admin);
+            need(tx, id, u, "FINANCE", adminAllowed);
             Ledger.transferLinked(tx, Acct.company(id), Acct.player(u), c.currency(), amt,
                     "COMPANY_WITHDRAW", c.name(), operationId);
             book(tx, id, "WITHDRAW", Money.scale(c.currency(), amt).negate(), actor);
@@ -349,13 +349,13 @@ public final class CompanyService {
     // ---------- staff ----------
     public CompletableFuture<Void> hire(Player p, String id, String target, String role, BigDecimal salary, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
-            Member me = need(tx, id, u, "HIRE", admin);
+            Member me = need(tx, id, u, "HIRE", adminAllowed);
             if (!List.of("MEMBER", "DIRECTOR").contains(role)) throw new EcoException("invalid-number");
-            if (role.equals("DIRECTOR") && !me.role().equals("CEO") && !admin) throw new EcoException("no-permission");
+            if (role.equals("DIRECTOR") && !me.role().equals("CEO") && !adminAllowed) throw new EcoException("no-permission");
             if (salary == null || salary.signum() < 0) throw new EcoException("invalid-amount");
             Players.Ref r = Players.require(tx, target);
             if (Sql.count(tx, "SELECT COUNT(*) FROM company_members WHERE company=? AND uuid=?", id, r.uuid().toString()) > 0) throw new EcoException("company-already-member");
@@ -368,14 +368,14 @@ public final class CompanyService {
 
     public CompletableFuture<Void> fire(Player p, String id, String memberUuid, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
-            Member me = need(tx, id, u, "FIRE", admin);
+            Member me = need(tx, id, u, "FIRE", adminAllowed);
             Member t = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, id, memberUuid);
             if (t == null) return null;
             if (t.role().equals("CEO")) throw new EcoException("company-ceo-fixed");
-            if (t.role().equals("DIRECTOR") && !me.role().equals("CEO") && !admin) throw new EcoException("no-permission");
+            if (t.role().equals("DIRECTOR") && !me.role().equals("CEO") && !adminAllowed) throw new EcoException("no-permission");
             Sql.exec(tx, "DELETE FROM company_members WHERE company=? AND uuid=?", id, memberUuid);
             return null;
         });
@@ -383,11 +383,11 @@ public final class CompanyService {
 
     public CompletableFuture<Void> setSalary(Player p, String id, String memberUuid, BigDecimal salary, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
-            need(tx, id, u, "SALARY", admin);
+            need(tx, id, u, "SALARY", adminAllowed);
             if (salary.signum() < 0) throw new EcoException("invalid-amount");
             Sql.exec(tx, "UPDATE company_members SET salary=? WHERE company=? AND uuid=?", Money.scale(c.currency(), salary), id, memberUuid);
             return null;
@@ -396,11 +396,11 @@ public final class CompanyService {
 
     public CompletableFuture<Void> setRole(Player p, String id, String memberUuid, String role, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
-            Member me = need(tx, id, u, null, admin);
-            if (!me.role().equals("CEO") && !admin) throw new EcoException("no-permission");
+            Member me = need(tx, id, u, null, adminAllowed);
+            if (!me.role().equals("CEO") && !adminAllowed) throw new EcoException("no-permission");
             if (!List.of("MEMBER", "DIRECTOR", "CEO").contains(role)) throw new EcoException("invalid-number");
             Company c = load(tx, id);
             if (memberUuid.equals(c.ceo())) throw new EcoException("company-ceo-fixed");
@@ -421,11 +421,11 @@ public final class CompanyService {
 
     public CompletableFuture<Void> toggleFlag(Player p, String id, String memberUuid, String flag, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
-            Member me = need(tx, id, u, null, admin);
-            if (!me.role().equals("CEO") && !admin) throw new EcoException("no-permission");
+            Member me = need(tx, id, u, null, adminAllowed);
+            if (!me.role().equals("CEO") && !adminAllowed) throw new EcoException("no-permission");
             Member t = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, id, memberUuid);
             if (t == null || t.role().equals("CEO")) return null;
             List<String> fl = new ArrayList<>();
@@ -439,9 +439,9 @@ public final class CompanyService {
     // ---------- products ----------
     public CompletableFuture<Long> addProduct(Player p, String id, String kind, String name, ItemStack tmpl, int stock, BigDecimal price, String command, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
-        boolean canCreateCommands = p.hasPermission("sourceeconomy.admin");
+        boolean canCreateCommands = p.hasPermission("sourceeconomy.adminAllowed");
         if (!"PRODUCT".equals(kind) && !"SERVICE".equals(kind)) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (name == null || name.isBlank() || name.length() > 64) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         if (stock < 0 || stock > 1_000_000) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
@@ -464,7 +464,7 @@ public final class CompanyService {
         String mat = normalized == null ? null : normalized.getType().name();
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             Company c = load(tx, id);
-            need(tx, id, u, "PRODUCTS", admin);
+            need(tx, id, u, "PRODUCTS", adminAllowed);
             int maxProducts = Math.max(1, Math.min(500, pl.getConfig().getInt("companies.max-products", 100)));
             if (Sql.count(tx, "SELECT COUNT(*) FROM company_products WHERE company=? AND active=1", id) >= maxProducts) throw new EcoException("company-full");
             if (command != null && !command.isBlank() && (!canCreateCommands || !"SERVICE".equals(kind))) throw new EcoException("no-permission");
@@ -480,7 +480,7 @@ public final class CompanyService {
     /** Reserves stock deposits durably before updating the company inventory. */
     public CompletableFuture<Void> addStock(Player p, long productId, ItemStack template, int qty, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         if (qty <= 0 || qty > 100_000 || template == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         final ItemOperation operation;
@@ -493,7 +493,7 @@ public final class CompanyService {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
             if (pr == null || !pr.active()) throw new EcoException("product-gone");
             load(tx, pr.company());
-            need(tx, pr.company(), u, "PRODUCTS", admin);
+            need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
             if (!"PRODUCT".equals(pr.kind()) || !operation.itemData().equals(pr.itemData())) throw new EcoException("invalid-amount");
             // Product.stock is read as a Java int; reject deposits that would overflow it.
             int changed = Sql.exec(tx,
@@ -733,11 +733,11 @@ public final class CompanyService {
                 || operationId.isBlank() || operationId.length() > 64) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("COMPANY_DIVIDEND", u.toString(), id,
-                    perShare.stripTrailingZeros().toPlainString(), Boolean.toString(admin));
+                    perShare.stripTrailingZeros().toPlainString(), Boolean.toString(adminAllowed));
             if (!OperationStore.begin(tx, operationId, "COMPANY_DIVIDEND", fingerprint)) {
                 String previous = OperationStore.result(tx, operationId);
                 if (previous == null) throw new EcoException("operation-incomplete");
@@ -745,7 +745,7 @@ public final class CompanyService {
                 catch (NumberFormatException invalid) { throw new EcoException("operation-incomplete"); }
             }
             Company c = load(tx, id);
-            need(tx, id, u, "DIVIDENDS", admin);
+            need(tx, id, u, "DIVIDENDS", adminAllowed);
             BigDecimal total = dividendTx(tx, c, perShare, operationId);
             OperationStore.complete(tx, operationId, total.toPlainString());
             return total;
@@ -823,11 +823,11 @@ public final class CompanyService {
 
     public CompletableFuture<Void> setAutoDiv(Player p, String id, BigDecimal pct, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             load(tx, id);
-            need(tx, id, u, "DIVIDENDS", admin);
+            need(tx, id, u, "DIVIDENDS", adminAllowed);
             if (pct.signum() < 0 || pct.compareTo(BigDecimal.valueOf(100)) > 0) throw new EcoException("invalid-amount");
             Sql.exec(tx, "UPDATE companies SET auto_div_pct=? WHERE id=?", pct, id);
             return null;
@@ -836,13 +836,13 @@ public final class CompanyService {
 
     public CompletableFuture<Void> setProductPrice(Player p, long productId, BigDecimal price, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
             if (pr == null) throw new EcoException("product-gone");
             Company c = load(tx, pr.company());
-            need(tx, pr.company(), u, "PRODUCTS", admin);
+            need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
             if (price.signum() <= 0) throw new EcoException("invalid-amount");
             Sql.exec(tx, "UPDATE company_products SET price=? WHERE id=?", Money.scale(c.currency(), price), productId);
             return null;
@@ -851,12 +851,12 @@ public final class CompanyService {
 
     public CompletableFuture<Void> removeProduct(Player p, long productId, boolean admin) {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
-        admin = authorizedAdmin(p, admin);
+        boolean adminAllowed = authorizedAdmin(p, adminAllowed);
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
             Product pr = Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, productId);
             if (pr == null) throw new EcoException("product-gone");
-            need(tx, pr.company(), u, "PRODUCTS", admin);
+            need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
             if (pr.kind().equals("PRODUCT") && pr.stock() > 0) Mailbox.add(tx, u, Inv.decodeOr(pr.itemData(), pr.material()), pr.stock(), "company-return");
             Sql.exec(tx, "UPDATE company_products SET active=0, stock=0 WHERE id=?", productId);
             return null;
