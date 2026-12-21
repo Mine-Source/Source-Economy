@@ -585,7 +585,7 @@ public final class CompanyService {
                 String profitRaw = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
                         rs -> rs.getString(1), id);
                 BigDecimal profit = profitRaw == null ? BigDecimal.ZERO : new BigDecimal(profitRaw);
-                if (profit.compareTo(scaledAmount) < 0) throw new EcoException("company-insufficient");
+                if (profit.compareTo(scaledAmount) < 0) throw new EcoException("company-profit-insufficient");
             }
             Ledger.transferLinked(tx, Acct.company(id), Acct.player(u), c.currency(), scaledAmount,
                     "COMPANY_WITHDRAW", c.name(), operationId);
