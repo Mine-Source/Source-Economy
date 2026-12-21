@@ -280,9 +280,9 @@ public final class CompanyService {
                                         if (nonOpening == 0) {
                                             BigDecimal openingCost = Money.scale(existing[1],
                                                     produceCost.multiply(BigDecimal.valueOf(Math.max(0, product.stock()))));
-                                            Sql.exec(tx, "UPDATE company_products SET produce_cost=?,stock_cost=?,stock_cost_known=1 "
+                                            Sql.exec(tx, "UPDATE company_products SET produce_cost=?,stock_cost=?,stock_cost_known=1,last_produce=? "
                                                             + "WHERE id=? AND stock_cost_known=0",
-                                                    produceCost, openingCost, product.id());
+                                                    produceCost, openingCost, System.currentTimeMillis(), product.id());
                                             Sql.exec(tx, "UPDATE company_inventory_ledger SET total_cost=? "
                                                             + "WHERE product_id=? AND kind='CONTRIBUTION' AND ts=0",
                                                     openingCost, product.id());
