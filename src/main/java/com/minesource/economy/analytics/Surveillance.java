@@ -26,9 +26,9 @@ public final class Surveillance {
         int windowMin = Math.max(5, pl.getConfig().getInt("analytics.manipulation.window-minutes", 60));
         int washMin = Math.max(2, pl.getConfig().getInt("analytics.manipulation.wash-min-trades", 6));
         BigDecimal movePct = new BigDecimal(pl.getConfig().getString("analytics.manipulation.price-move-percent", "15"))
-                .max(BigDecimal.ZERO);
+                .max(BigDecimal.ONE);
         BigDecimal dominance = new BigDecimal(pl.getConfig().getString("analytics.manipulation.dominance-percent", "60"))
-                .max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
+                .max(BigDecimal.ONE).min(BigDecimal.valueOf(100));
         int minTrades = Math.max(3, pl.getConfig().getInt("analytics.manipulation.min-trades", 5));
         long now = System.currentTimeMillis();
         pl.db().tx(tx -> {
