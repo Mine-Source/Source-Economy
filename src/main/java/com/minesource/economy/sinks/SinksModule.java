@@ -185,10 +185,10 @@ public final class SinksModule extends Module implements Listener {
                     Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.currency',?)", last[1]);
 
                     for (String[] r : rows) {
-                        if (onlinePlayers.contains(r[0])) continue;
                         Tx.Mark mark = tx.savepoint("sinkdecay");
                         try {
-                            UUID.fromString(r[0]);
+                            UUID playerId = UUID.fromString(r[0]);
+                            if (onlinePlayers.contains(playerId.toString())) { tx.release(mark); continue; }
                             BigDecimal bal = new BigDecimal(r[2]);
                             BigDecimal base = bal.subtract(exempt);
                             if (base.signum() <= 0) { tx.release(mark); continue; }
