@@ -96,7 +96,7 @@ public final class TreasuryService {
 
     public CompletableFuture<Void> deposit(Player p, String cur, BigDecimal amt, String operationId) {
         if (p == null || cur == null || amt == null || amt.signum() <= 0
-                || !pl.currencies().exists(safeCurrency) || operationId == null
+                || !pl.currencies().exists(cur) || operationId == null
                 || operationId.isBlank() || operationId.length() > 80) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
