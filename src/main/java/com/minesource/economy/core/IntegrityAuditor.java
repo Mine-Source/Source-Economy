@@ -370,7 +370,7 @@ public final class IntegrityAuditor {
         resolveFinding(tx, "orphan:stock_sell_reservations_invalid");
         auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with invalid quantities or prices",
                 "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR CAST(price AS REAL)<=0)",
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0)",
                 "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' "
                         + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR CAST(price AS REAL)<=0) "
                         + "ORDER BY id LIMIT 8", now);
