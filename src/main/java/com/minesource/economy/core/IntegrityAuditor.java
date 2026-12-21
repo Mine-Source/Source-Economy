@@ -289,6 +289,7 @@ public final class IntegrityAuditor {
                 "SELECT COUNT(*) FROM economic_operations WHERE state='PENDING'",
                 "SELECT operation_id FROM economic_operations WHERE state='PENDING' ORDER BY created LIMIT 8", now);
         auditShareSupply(tx, now);
+        resolveFinding(tx, "orphan:stock_sell_reservations_invalid");
         auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with impossible quantities",
                 "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' AND (amount<=0 OR filled<0 OR filled>amount)",
                 "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' "
