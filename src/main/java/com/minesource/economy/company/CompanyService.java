@@ -842,7 +842,8 @@ public final class CompanyService {
         }
         UUID id = p.getUniqueId();
         String pname = p.getName();
-        BigDecimal corp = Money.dec(pl.getConfig().getString("companies.corporate-tax-percent", "5"), BigDecimal.ZERO);
+        BigDecimal corp = Money.dec(pl.getConfig().getString("companies.corporate-tax-percent", "5"), BigDecimal.ZERO)
+                .max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("COMPANY_PRODUCT_BUY", id.toString(),
                     Long.toString(productId), Integer.toString(qty));
