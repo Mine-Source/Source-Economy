@@ -12,11 +12,11 @@ import org.jetbrains.annotations.NotNull;
 
 /**
  * Placeholders:
- * %economycore_balance% | _balance_formatted | _balance_compact | _balance_<cur> | _balance_<cur>_formatted | _balance_<cur>_compact
- * %economycore_rank% | _rank_<cur>
- * %economycore_top_<n>_name% | _top_<n>_balance% | _top_<n>_balance_formatted% | _top_<cur>_<n>_name ...
- * %economycore_stock_<TICKER>_price% | _change | _prev | _volume
- * %economycore_index% | %economycore_treasury% | %economycore_treasury_<cur>% | %economycore_symbol%
+ * %sourceeconomy_balance% / %economycore_balance% | _balance_formatted | _balance_compact | _balance_<cur> | _balance_<cur>_formatted | _balance_<cur>_compact
+ * %sourceeconomy_rank% / %economycore_rank% | _rank_<cur>
+ * %sourceeconomy_top_<n>_name% / %economycore_top_<n>_name% | _top_<n>_balance% | _top_<n>_balance_formatted% | _top_<cur>_<n>_name ...
+ * %sourceeconomy_stock_<TICKER>_price% / %economycore_stock_<TICKER>_price% | _change | _prev | _volume
+ * %sourceeconomy_index% / %economycore_index% | %sourceeconomy_treasury% / %economycore_treasury% | %economycore_treasury_<cur>% | %economycore_symbol%
  */
 public final class PapiExpansion extends PlaceholderExpansion {
     private final EconomyCore pl;

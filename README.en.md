@@ -85,6 +85,9 @@ Restore is available as /eco restore <backup-file.db> from the console only and 
 
 ## Vault, PlaceholderAPI, and LuckPerms
 
+- The preferred PlaceholderAPI identifier is `sourceeconomy` (for example, `%sourceeconomy_balance%`). The legacy `economycore` identifier remains registered for existing scoreboards, holograms, and menus.
+- The preferred permission namespace is `sourceeconomy.*`; legacy `economycore.*` nodes remain supported. Dynamic `.limit.N` permission nodes are retained under the old prefix during migration.
+
 - Vault is optional. Source Economy registers at NORMAL priority by default and coexists with other economy providers. Set vault.force-priority true only when Source Economy must replace them.
 - PlaceholderAPI is optional and registers the economycore expansion.
 - LuckPerms is an optional soft dependency. Permissions are exposed through Bukkit's permission system and can also be assigned by other Bukkit-compatible permission managers.

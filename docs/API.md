@@ -64,7 +64,7 @@ The reason is stored as the transaction note. Keep it short and namespaced, for 
 
 Vault is a separate optional bridge. Vault consumers use the configured Vault currency and provider priority. Direct EconomyAPI.transfer does not apply Vault fees.
 
-PlaceholderAPI uses identifier economycore. See the README and compatibility guide.
+PlaceholderAPI's preferred identifier is `sourceeconomy`. The legacy `economycore` identifier is registered in parallel for existing server configurations; both expose the same placeholder suffixes. See the README and compatibility guide.
 
 ## API stability
 

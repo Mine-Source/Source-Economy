@@ -1,6 +1,6 @@
 # Source Economy — permission reference
 
-> Compatibility note: the current `economycore.*` permission namespace is intentionally retained during the staged rebrand. Existing LuckPerms groups and server permission files will continue to work until the new `sourceeconomy.*` namespace and legacy bridge are introduced together.
+> The preferred namespace is `sourceeconomy.*`. Static Source Economy permissions inherit their matching `economycore.*` nodes, so existing permission checks continue to work. The legacy nodes remain available for existing LuckPerms groups. Dynamic auction/player-shop limits (`economycore.ah.limit.N` and `economycore.pshop.limit.N`) remain on the legacy prefix until their runtime resolver is migrated.
 
 Defaults below are taken from plugin.yml. A node marked true is granted to all players by Bukkit unless overridden; op is granted to operators; false is not granted automatically.
 

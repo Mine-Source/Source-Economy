@@ -187,3 +187,160 @@ permissions:
   economycore.showcase.admin:
     description: Create, edit and remove showcases
     default: op
+
+  # New Source Economy namespace. Each node inherits its legacy equivalent during migration.
+  sourceeconomy.use:
+    description: Use Source Economy player features
+    default: true
+    children:
+      economycore.use: true
+  sourceeconomy.admin:
+    description: Full Source Economy administration
+    default: op
+    children:
+      sourceeconomy.alerts: true
+      sourceeconomy.shop.admin: true
+      sourceeconomy.market.admin: true
+      sourceeconomy.ah.admin: true
+      sourceeconomy.bazaar.admin: true
+      sourceeconomy.trader.admin: true
+      sourceeconomy.bank.admin: true
+      sourceeconomy.stock.admin: true
+      sourceeconomy.company.admin: true
+      sourceeconomy.treasury.admin: true
+      sourceeconomy.analytics.admin: true
+      sourceeconomy.showcase.admin: true
+      sourceeconomy.vault.admin: true
+      sourceeconomy.mailbox.admin: true
+  sourceeconomy.alerts:
+    description: Receive Source Economy alerts
+    default: op
+    children:
+      economycore.alerts: true
+  sourceeconomy.sinks.bypass:
+    description: Bypass Source Economy money sinks
+    default: false
+    children:
+      economycore.sinks.bypass: true
+  sourceeconomy.tax.exempt:
+    description: Exempt from Source Economy taxes
+    default: false
+    children:
+      economycore.tax.exempt: true
+  sourceeconomy.shop.admin:
+    default: op
+    children:
+      economycore.shop.admin: true
+  sourceeconomy.market.admin:
+    default: op
+    children:
+      economycore.market.admin: true
+  sourceeconomy.ah.admin:
+    default: op
+    children:
+      economycore.ah.admin: true
+  sourceeconomy.bazaar.admin:
+    default: op
+    children:
+      economycore.bazaar.admin: true
+  sourceeconomy.trader.admin:
+    default: op
+    children:
+      economycore.trader.admin: true
+  sourceeconomy.bank.admin:
+    default: op
+    children:
+      economycore.bank.admin: true
+  sourceeconomy.stock.admin:
+    default: op
+    children:
+      economycore.stock.admin: true
+  sourceeconomy.company.admin:
+    default: op
+    children:
+      economycore.company.admin: true
+  sourceeconomy.treasury.admin:
+    default: op
+    children:
+      economycore.treasury.admin: true
+  sourceeconomy.analytics.admin:
+    default: op
+    children:
+      economycore.analytics.admin: true
+  sourceeconomy.showcase.admin:
+    default: op
+    children:
+      economycore.showcase.admin: true
+  sourceeconomy.mailbox.admin:
+    default: op
+    children:
+      economycore.mailbox.admin: true
+  sourceeconomy.pay:
+    default: true
+    children:
+      economycore.pay: true
+  sourceeconomy.trade:
+    default: true
+    children:
+      economycore.trade: true
+  sourceeconomy.company.create:
+    default: true
+    children:
+      economycore.company.create: true
+  sourceeconomy.pshop.create:
+    default: true
+    children:
+      economycore.pshop.create: true
+  sourceeconomy.bank.create:
+    default: true
+    children:
+      economycore.bank.create: true
+  sourceeconomy.ah.sell:
+    default: true
+    children:
+      economycore.ah.sell: true
+  sourceeconomy.market.*:
+    description: Access every Source Economy market regardless of its permission
+    default: op
+    children:
+      economycore.market.*: true
+  sourceeconomy.vault.use:
+    default: true
+    children:
+      economycore.vault.use: true
+  sourceeconomy.vault.admin:
+    default: op
+    children:
+      economycore.vault.admin: true
+  sourceeconomy.vault.page.*:
+    default: false
+    children:
+      economycore.vault.page.*: true
+  sourceeconomy.vault.page.2:
+    default: false
+    children:
+      economycore.vault.page.2: true
+  sourceeconomy.vault.page.3:
+    default: false
+    children:
+      economycore.vault.page.3: true
+  sourceeconomy.vault.page.4:
+    default: false
+    children:
+      economycore.vault.page.4: true
+  sourceeconomy.vault.page.5:
+    default: false
+    children:
+      economycore.vault.page.5: true
+  sourceeconomy.vault.page.6:
+    default: false
+    children:
+      economycore.vault.page.6: true
+  sourceeconomy.vault.page.7:
+    default: false
+    children:
+      economycore.vault.page.7: true
+  sourceeconomy.vault.page.8:
+    default: false
+    children:
+      economycore.vault.page.8: true

@@ -17,8 +17,11 @@ public final class Placeholders {
             data.refresh();
             long sec = Math.max(5, pl.getConfig().getLong("placeholders.refresh-seconds", 30));
             pl.track(Tasks.timer(sec * 20L, sec * 20L, data::refresh));
-            new PapiExpansion(pl, data).register();
-            pl.getLogger().info("PlaceholderAPI detectado: placeholders %economycore_*% registrados.");
+            boolean current = new PapiExpansion(pl, data, "sourceeconomy").register();
+            boolean legacy = new PapiExpansion(pl, data, "economycore").register();
+            if (!current) pl.getLogger().warning("No se pudo registrar la expansión PlaceholderAPI sourceeconomy.");
+            if (!legacy) pl.getLogger().warning("No se pudo registrar la expansión heredada economycore.");
+            if (current || legacy) pl.getLogger().info("PlaceholderAPI: expansiones Source Economy sourceeconomy_* y compatibilidad economycore_* procesadas.");
         } catch (Throwable t) {
             pl.getLogger().log(Level.WARNING, "No se pudo registrar PlaceholderAPI", t);
         }

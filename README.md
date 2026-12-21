@@ -166,6 +166,8 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 
 ## Permisos
 
+El namespace moderno es `sourceeconomy.*`. Los permisos `economycore.*` se mantienen como compatibilidad heredada y ambos funcionan. Los límites dinámicos de subastas y tiendas (`*.limit.N`) conservan temporalmente el identificador antiguo.
+
 **Jugadores**
 
 | Permiso | Para qué |
@@ -240,7 +242,7 @@ Esto solo afecta a lo que pasa por Vault. Si otro plugin trae comandos con el mi
 ---
 
 ## PlaceholderAPI
-Si PlaceholderAPI está instalado se registra la expansión `economycore` (se refresca en segundo plano cada `placeholders.refresh-seconds`):
+Si PlaceholderAPI está instalado se registran dos identificadores con los mismos placeholders: el nuevo `sourceeconomy` (por ejemplo, `%sourceeconomy_balance%`) y el heredado `economycore` para no romper scoreboards, hologramas ni menús existentes. Ambos se refrescan en segundo plano cada `placeholders.refresh-seconds`:
 
 | Placeholder | Resultado |
 |---|---|
