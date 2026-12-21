@@ -364,6 +364,23 @@ public final class IntegrityAuditor {
                 "SELECT COUNT(*) FROM bank_interest_runs r LEFT JOIN bank_accounts a ON a.id=r.account WHERE a.id IS NULL",
                 "SELECT r.account || '/' || r.period_key FROM bank_interest_runs r LEFT JOIN bank_accounts a ON a.id=r.account "
                         + "WHERE a.id IS NULL ORDER BY r.account,r.period_key LIMIT 8", now);
+        auditRelation(tx, "bank_interest_runs_invalid", "Invalid bank interest payout receipts",
+                "SELECT COUNT(*) FROM bank_interest_runs WHERE period_key<0 OR CAST(amount AS REAL)<=0 "
+                        + "OR operation_id IS NULL OR trim(operation_id)=''",
+                "SELECT account || '/' || period_key FROM bank_interest_runs WHERE period_key<0 "
+                        + "OR CAST(amount AS REAL)<=0 OR operation_id IS NULL OR trim(operation_id)='' "
+                        + "ORDER BY account,period_key LIMIT 8", now);
+        auditRelation(tx, "company_service_deliveries_invalid", "Invalid durable company service deliveries",
+                "SELECT COUNT(*) FROM company_service_deliveries WHERE sequence<=0 OR attempts<0 OR next_attempt<0 "
+                        + "OR command IS NULL OR trim(command)='' OR state NOT IN ('PENDING','DELIVERED')",
+                "SELECT CAST(id AS TEXT) FROM company_service_deliveries WHERE sequence<=0 OR attempts<0 "
+                        + "OR next_attempt<0 OR command IS NULL OR trim(command)='' OR state NOT IN ('PENDING','DELIVERED') "
+                        + "ORDER BY id LIMIT 8", now);
+        auditRelation(tx, "company_service_deliveries_operation", "Company service deliveries without an operation receipt",
+                "SELECT COUNT(*) FROM company_service_deliveries d LEFT JOIN economic_operations o "
+                        + "ON o.operation_id=d.operation_id WHERE o.operation_id IS NULL",
+                "SELECT CAST(d.id AS TEXT) FROM company_service_deliveries d LEFT JOIN economic_operations o "
+                        + "ON o.operation_id=d.operation_id WHERE o.operation_id IS NULL ORDER BY d.id LIMIT 8", now);
         auditRelation(tx, "trader_bindings_trader", "NPC bindings without a trader",
                 "SELECT COUNT(*) FROM trader_bindings b LEFT JOIN traders t ON t.id=b.trader WHERE t.id IS NULL",
                 "SELECT b.npc_key FROM trader_bindings b LEFT JOIN traders t ON t.id=b.trader "
