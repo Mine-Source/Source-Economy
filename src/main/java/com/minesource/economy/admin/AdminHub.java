@@ -52,7 +52,8 @@ public final class AdminHub {
                 return Cmds.filter(new ArrayList<>(com.minesource.economy.gui.MenuCfg.customIds()), a[1]);
             }
             if (a[0].equalsIgnoreCase("quarantine") && s.hasPermission("sourceeconomy.mailbox.admin")) {
-                if (a.length == 2) return Cmds.filter(Arrays.asList("list", "inspect", "release", "replace"), a[1]);
+                if (a.length == 2) return Cmds.filter(Arrays.asList("list", "inspect", "release", "replace", "retry"), a[1]);
+                if (a.length == 3 && a[1].equalsIgnoreCase("retry")) return Cmds.players(a[2]);
                 return List.of();
             }
             if (!s.hasPermission("sourceeconomy.admin")) return List.of();
@@ -129,6 +130,16 @@ public final class AdminHub {
                     Msg.send(sender, "mailbox-quarantine-line", row.id(), row.owner(), row.amount(), row.source(), row.reason());
                 }
                 if (rows.size() == 25) Msg.send(sender, "mailbox-quarantine-more", selectedPage + 1);
+            }));
+            return;
+        }
+        if (args.length == 3 && args[1].equalsIgnoreCase("retry")) {
+            Player target = org.bukkit.Bukkit.getPlayerExact(args[2]);
+            if (target == null) { Msg.send(sender, "mailbox-recovery-retry-offline"); return; }
+            Mailbox.retryRecovery(target.getUniqueId(), sender.getName()).whenComplete((retried, error) -> Tasks.sync(() -> {
+                if (error != null) Msg.error(sender, error);
+                else if (!Boolean.TRUE.equals(retried)) Msg.send(sender, "mailbox-recovery-retry-offline");
+                else Msg.send(sender, "mailbox-recovery-retry-done", target.getName());
             }));
             return;
         }
