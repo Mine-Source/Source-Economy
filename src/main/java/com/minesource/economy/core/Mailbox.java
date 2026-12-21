@@ -1099,6 +1099,13 @@ public final class Mailbox implements Listener {
                 row.reason(), row.detectedAt(), row.status(), row.payloadHash());
     }
 
+    public static List<String> quarantinedItemOperations(UUID owner) {
+        if (owner == null) return List.of();
+        return QUARANTINED_ITEM_OPERATIONS.stream()
+                .filter(operationId -> owner.equals(ACTIVE_ITEM_OPERATIONS.get(operationId)))
+                .sorted().toList();
+    }
+
     /** Lists unresolved delivery claims and the tagged item count currently in the online player's inventory. */
     public static CompletableFuture<List<RecoveryClaimInfo>> recoveryClaims(Player player) {
         if (player == null || !player.isOnline()) {
