@@ -96,7 +96,7 @@ public final class TreasuryService {
 
     public CompletableFuture<Void> deposit(Player p, String cur, BigDecimal amt, String operationId) {
         if (p == null || cur == null || amt == null || amt.signum() <= 0
-                || !pl.currencies().exists(cur) || operationId == null
+                || !pl.currencies().exists(safeCurrency) || operationId == null
                 || operationId.isBlank() || operationId.length() > 80) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
@@ -290,6 +290,7 @@ public final class TreasuryService {
         String safeTrigger = trigger.trim().toUpperCase(java.util.Locale.ROOT);
         String safeKey = key.trim().toUpperCase(java.util.Locale.ROOT);
         String safeSource = source.trim().toUpperCase(java.util.Locale.ROOT);
+        String safeCurrency = cur.trim().toUpperCase(java.util.Locale.ROOT);
         if (safeName.isBlank() || safeName.length() > 48 || !List.of("JOIN", "KILL_MOB", "BREAK").contains(safeTrigger)
                 || !safeKey.isEmpty() && !safeKey.equals("*") && !safeKey.matches("[A-Z0-9_:-]{1,64}")
                 || !safeTrigger.equals("JOIN") && safeKey.isEmpty()
@@ -301,10 +302,10 @@ public final class TreasuryService {
         int safeCooldown = Math.max(cooldown, 1);
         String actor = p.getName();
         return pl.db().tx(tx -> {
-            BigDecimal scaled = Money.scale(cur, amount);
+            BigDecimal scaled = Money.scale(safeCurrency, amount);
             if (scaled.signum() <= 0) throw new EcoException("invalid-amount");
             Sql.exec(tx, "INSERT INTO rewards(name,trigger_type,trigger_key,currency,amount,source,cooldown_sec,active) VALUES(?,?,?,?,?,?,?,1)",
-                    safeName, safeTrigger, safeKey, cur, scaled, safeSource, safeCooldown);
+                    safeName, safeTrigger, safeKey, safeCurrency, scaled, safeSource, safeCooldown);
             Audit.log(tx, actor, "reward.create", safeName, safeTrigger + ":" + safeKey);
             return null;
         }).thenCompose(v -> reloadRewards());
