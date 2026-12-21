@@ -359,6 +359,7 @@ public final class CompanyService {
                         inventoryBook(tx, id, product.id(), "TRANSFER_OUT",
                                 Math.max(0, product.stock()), product.stockCost().negate(), null);
                     }
+                    if (product.stockCost().signum() < 0) throw new EcoException("invalid-amount");
                     if (product.stockCost().signum() > 0) {
                         adjustDistributableProfit(tx, id, product.stockCost().negate());
                     }
@@ -619,6 +620,7 @@ public final class CompanyService {
             if (!"PRODUCT".equals(pr.kind()) || !operation.itemData().equals(pr.itemData())) {
                 throw new EcoException("invalid-amount");
             }
+            if (pr.stockCost().signum() < 0) throw new EcoException("invalid-amount");
             BigDecimal totalCost = Money.scale(company.currency(), unitCost.multiply(BigDecimal.valueOf(qty)));
             if (unitCost.signum() > 0 && totalCost.signum() <= 0) throw new EcoException("invalid-amount");
             if (totalCost.signum() > 0) {
@@ -1037,6 +1039,7 @@ public final class CompanyService {
             Company company = load(tx, pr.company());
             need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
             UUID stockRecipient = company.ceo().isEmpty() ? u : UUID.fromString(company.ceo());
+            if (pr.stockCost().signum() < 0) throw new EcoException("invalid-amount");
             if (pr.kind().equals("PRODUCT") && pr.stock() > 0) {
                 // Company inventory belongs to the company, not whichever director removes the listing.
                 Mailbox.add(tx, stockRecipient, Inv.decodeOr(pr.itemData(), pr.material()), pr.stock(), "company-return");
