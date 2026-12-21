@@ -100,7 +100,7 @@ public final class StockService {
     }
 
     private long volume24(Tx tx, String company) throws SQLException {
-        Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE company=? AND ts>?", rs -> rs.getLong(1), company, System.currentTimeMillis() - 86_400_000L);
+        Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE company=? AND seller<>'IPO' AND ts>?", rs -> rs.getLong(1), company, System.currentTimeMillis() - 86_400_000L);
         return v == null ? 0 : v;
     }
 
@@ -368,12 +368,15 @@ public final class StockService {
     public void snapshot() {
         pl.db().tx(tx -> {
             long now = System.currentTimeMillis();
-            long window = Math.max(1, pl.getConfig().getLong("stocks.snapshot-minutes", 10)) * 60_000L;
+            long snapshotMinutes = Math.max(1L, Math.min(1_440L,
+                    pl.getConfig().getLong("stocks.snapshot-minutes", 10L)));
+            long window = snapshotMinutes * 60_000L;
             BigDecimal cap = BigDecimal.ZERO;
             long vol = 0;
             List<String> ids = new ArrayList<>();
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE listed=1 AND active=1 ORDER BY id", CompanyModels::company)) {
-                Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE company=? AND ts>?", rs -> rs.getLong(1), c.id(), now - window);
+                if (c.price().signum() <= 0 || c.totalShares() <= 0) continue;
+                Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE company=? AND seller<>'IPO' AND ts>?", rs -> rs.getLong(1), c.id(), now - window);
                 long cv = v == null ? 0 : v;
                 Sql.exec(tx, "INSERT OR REPLACE INTO stock_history(company,ts,price,volume) VALUES(?,?,?,?)", c.id(), now, c.price(), cv);
                 cap = cap.add(c.price().multiply(BigDecimal.valueOf(c.totalShares())));
