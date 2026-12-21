@@ -1090,11 +1090,72 @@ public final class Mailbox implements Listener {
 
     public record QuarantineInfo(long id, long pendingItemId, String owner, int amount, String source,
                                  String reason, long detectedAt, String status, String payloadHash) {}
+    public record RecoveryClaimInfo(long rowId, String token, String source, int pendingAmount,
+                                    int claimAmount, int baseline, int present) {}
 
     private static QuarantineInfo quarantineInfo(MailboxStore.QuarantineRecord row) {
         if (row == null) return null;
         return new QuarantineInfo(row.id(), row.pendingItemId(), row.owner(), row.amount(), row.source(),
                 row.reason(), row.detectedAt(), row.status(), row.payloadHash());
+    }
+
+    /** Lists unresolved delivery claims and the tagged item count currently in the online player's inventory. */
+    public static CompletableFuture<List<RecoveryClaimInfo>> recoveryClaims(Player player) {
+        if (player == null || !player.isOnline()) {
+            return CompletableFuture.failedFuture(new EcoException("player-not-found"));
+        }
+        UUID owner = player.getUniqueId();
+        CompletableFuture<List<RecoveryClaimInfo>> result = new CompletableFuture<>();
+        SourceEconomyPlugin.get().db().tx(tx -> MailboxStore.claims(tx, owner))
+                .whenComplete((claims, error) -> Tasks.sync(() -> {
+                    if (error != null) {
+                        result.completeExceptionally(Db.unwrap(error));
+                        return;
+                    }
+                    if (!player.isOnline()) {
+                        result.completeExceptionally(new EcoException("player-not-found"));
+                        return;
+                    }
+                    List<RecoveryClaimInfo> info = claims.stream().map(claim ->
+                            new RecoveryClaimInfo(claim.id(), claim.token(), claim.source(), claim.amount(),
+                                    claim.claimAmount(), claim.baseline(), countToken(player, claim.token()))).toList();
+                    result.complete(info);
+                }));
+        return result;
+    }
+
+    /**
+     * Administrator reconciliation after manually inspecting the player's tagged inventory.
+     * delivered is the exact number of items from this claim that are present and retained.
+     */
+    public static CompletableFuture<Boolean> reconcileClaim(Player player, long rowId, int delivered, String actor) {
+        if (player == null || !player.isOnline() || rowId <= 0 || delivered < 0
+                || actor == null || actor.isBlank()) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        UUID owner = player.getUniqueId();
+        CompletableFuture<Boolean> result = new CompletableFuture<>();
+        SourceEconomyPlugin.get().db().tx(tx -> {
+            MailboxStore.Claim claim = MailboxStore.claim(tx, rowId, owner);
+            if (claim == null || delivered > claim.claimAmount() || delivered > claim.amount()) return false;
+            boolean resolved = delivered > 0
+                    ? MailboxStore.acknowledge(tx, rowId, owner, claim.token(), delivered)
+                    : MailboxStore.release(tx, rowId, owner, claim.token());
+            if (resolved) Audit.log(tx, actor, "mailbox.claim.reconcile", Long.toString(rowId),
+                    "delivered=" + delivered + ";source=" + claim.source());
+            return resolved;
+        }).whenComplete((resolved, error) -> Tasks.sync(() -> {
+            if (error != null) {
+                result.completeExceptionally(Db.unwrap(error));
+                return;
+            }
+            if (Boolean.TRUE.equals(resolved)) {
+                QUARANTINED.remove(owner);
+                deliver(player);
+            }
+            result.complete(Boolean.TRUE.equals(resolved));
+        }));
+        return result;
     }
 
     public static CompletableFuture<List<QuarantineInfo>> quarantineList(int limit, int offset) {
