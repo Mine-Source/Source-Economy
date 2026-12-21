@@ -52,9 +52,9 @@ public final class AdminHub {
                 return Cmds.filter(new ArrayList<>(com.minesource.economy.gui.MenuCfg.customIds()), a[1]);
             }
             if (a[0].equalsIgnoreCase("quarantine") && s.hasPermission("sourceeconomy.mailbox.admin")) {
-                if (a.length == 2) return Cmds.filter(Arrays.asList("list", "inspect", "release", "replace", "retry", "claims", "reconcile"), a[1]);
+                if (a.length == 2) return Cmds.filter(Arrays.asList("list", "inspect", "release", "replace", "retry", "claims", "reconcile", "itemops"), a[1]);
                 if (a.length == 3 && (a[1].equalsIgnoreCase("retry") || a[1].equalsIgnoreCase("claims")
-                        || a[1].equalsIgnoreCase("reconcile"))) return Cmds.players(a[2]);
+                        || a[1].equalsIgnoreCase("reconcile") || a[1].equalsIgnoreCase("itemops"))) return Cmds.players(a[2]);
                 return List.of();
             }
             if (!s.hasPermission("sourceeconomy.admin")) return List.of();
@@ -132,6 +132,19 @@ public final class AdminHub {
                 }
                 if (rows.size() == 25) Msg.send(sender, "mailbox-quarantine-more", selectedPage + 1);
             }));
+            return;
+        }
+        if (args.length == 3 && args[1].equalsIgnoreCase("itemops")) {
+            Player target = org.bukkit.Bukkit.getPlayerExact(args[2]);
+            if (target == null) { Msg.send(sender, "mailbox-recovery-retry-offline"); return; }
+            List<String> operations = Mailbox.quarantinedItemOperations(target.getUniqueId());
+            if (operations.isEmpty()) {
+                Msg.send(sender, "mailbox-recovery-itemops-empty", target.getName());
+                return;
+            }
+            Msg.send(sender, "mailbox-recovery-itemops-header", target.getName(), operations.size());
+            for (String operationId : operations) Msg.send(sender, "mailbox-recovery-itemops-line", operationId);
+            Msg.send(sender, "mailbox-recovery-itemops-help");
             return;
         }
         if (args.length == 3 && args[1].equalsIgnoreCase("claims")) {
