@@ -99,18 +99,20 @@ public final class SinksModule extends Module implements Listener {
             if (!OperationStore.begin(tx, periodOperationId, "SINKS_PERIOD", periodFingerprint)) return null;
             if (shopFee.signum() > 0) {
                 for (String[] s : Sql.list(tx, "SELECT id,owner,name,currency FROM pshops WHERE open=1", rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)})) {
-                    UUID owner = UUID.fromString(s[1]);
+                    UUID owner = null;
                     Tx.Mark mark = tx.savepoint("sinkshop");
                     try {
+                        owner = UUID.fromString(s[1]);
                         BigDecimal fee = Money.scale(s[3], shopFee);
                         if (fee.signum() <= 0) { tx.release(mark); continue; }
                         Ledger.transferOnce(tx, Acct.player(owner), dest, s[3], fee,
                                 "SINK_SHOP_UPKEEP", s[2], "sink-shop:" + intervalMin + ":" + periodKey + ":" + s[0]);
                         tx.release(mark);
-                    } catch (EcoException ex) {
+                    } catch (RuntimeException ex) {
                         tx.rollbackTo(mark);
                         Sql.exec(tx, "UPDATE pshops SET open=0 WHERE id=?", s[0]);
-                        Notify.to(tx, owner, "sink-shop-closed", s[2]);
+                        if (owner != null) Notify.to(tx, owner, "sink-shop-closed", s[2]);
+                        else pl.getLogger().warning("Tienda cerrada por propietario inválido: " + s[0]);
                     }
                 }
             }
@@ -124,9 +126,14 @@ public final class SinksModule extends Module implements Listener {
                                 "SINK_COMPANY_UPKEEP", c[1], "sink-company:" + intervalMin + ":" + periodKey + ":" + c[0]);
                         CompanyService.recordOperatingExpense(tx, c[0], fee);
                         tx.release(mark);
-                    } catch (EcoException ex) {
+                    } catch (RuntimeException ex) {
                         tx.rollbackTo(mark);
-                        if (c[3] != null && !c[3].isEmpty()) Notify.to(tx, UUID.fromString(c[3]), "sink-company-unpaid", c[1]);
+                        if (c[3] != null && !c[3].isEmpty()) {
+                            try { Notify.to(tx, UUID.fromString(c[3]), "sink-company-unpaid", c[1]); }
+                            catch (IllegalArgumentException invalidCeo) {
+                                pl.getLogger().warning("Empresa con CEO inválido durante cobro de mantenimiento: " + c[0]);
+                            }
+                        }
                     }
                 }
             }
@@ -166,14 +173,24 @@ public final class SinksModule extends Module implements Listener {
 
                     for (String[] r : rows) {
                         if (online.contains(r[0])) continue;
-                        BigDecimal bal = new BigDecimal(r[2]);
-                        BigDecimal base = bal.subtract(exempt);
-                        if (base.signum() <= 0) continue;
-                        BigDecimal decay = Money.scale(r[1], base.multiply(decayPct)
-                                .divide(BigDecimal.valueOf(100), 8, RoundingMode.DOWN));
-                        if (decay.signum() <= 0) continue;
-                        Ledger.transferOnce(tx, Acct.player(r[0]), dest, r[1], decay,
-                                "SINK_INACTIVITY", "inactividad", "sink-decay:" + intervalMin + ":" + periodKey + ":" + r[0] + ":" + r[1]);
+                        Tx.Mark mark = tx.savepoint("sinkdecay");
+                        try {
+                            UUID.fromString(r[0]);
+                            BigDecimal bal = new BigDecimal(r[2]);
+                            BigDecimal base = bal.subtract(exempt);
+                            if (base.signum() <= 0) { tx.release(mark); continue; }
+                            BigDecimal decay = Money.scale(r[1], base.multiply(decayPct)
+                                    .divide(BigDecimal.valueOf(100), 8, RoundingMode.DOWN));
+                            if (decay.signum() <= 0) { tx.release(mark); continue; }
+                            Ledger.transferOnce(tx, Acct.player(r[0]), dest, r[1], decay,
+                                    "SINK_INACTIVITY", "inactividad",
+                                    "sink-decay:" + intervalMin + ":" + periodKey + ":" + r[0] + ":" + r[1]);
+                            tx.release(mark);
+                        } catch (RuntimeException ex) {
+                            tx.rollbackTo(mark);
+                            pl.getLogger().warning("Se omitió una cuenta de inactividad inválida: "
+                                    + r[0] + "/" + r[1] + " (" + ex.getClass().getSimpleName() + ")");
+                        }
                     }
                 } else {
                     Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.owner','')");
