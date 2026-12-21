@@ -222,7 +222,8 @@ public final class VaultBridge implements InvocationHandler {
                 return new Out<>(null, "Resultado incierto; no repitas la operación. Consulta el saldo antes de reintentar.");
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
-                return new Out<>(null, "Operación interrumpida");
+                pl.getLogger().severe("Vault caller was interrupted after commit began; operation outcome is uncertain. Do not retry until balance is checked.");
+                return new Out<>(null, "Resultado incierto; no repitas la operación. Consulta el saldo antes de reintentar.");
             } catch (Throwable error) {
                 return (Out<T>) failure(error);
             }
@@ -232,7 +233,15 @@ public final class VaultBridge implements InvocationHandler {
                 return new Out<>(null, "Operación interrumpida antes de comenzar");
             }
             try {
-                return new Out<>(operation.future().get(2000, TimeUnit.MILLISECONDS), null);
+                return new Out<>(operation.future().get(COMMIT_SETTLE_BUDGET_MS, TimeUnit.MILLISECONDS), null);
+            } catch (java.util.concurrent.TimeoutException unresolved) {
+                pl.getLogger().severe("Interrupted Vault caller left a transaction past its commit boundary unresolved. Do not retry until balance is checked.");
+                Thread.currentThread().interrupt();
+                return new Out<>(null, "Resultado incierto; no repitas la operación. Consulta el saldo antes de reintentar.");
+            } catch (InterruptedException unresolved) {
+                pl.getLogger().severe("Vault caller was interrupted again while commit outcome remained unresolved. Do not retry until balance is checked.");
+                Thread.currentThread().interrupt();
+                return new Out<>(null, "Resultado incierto; no repitas la operación. Consulta el saldo antes de reintentar.");
             } catch (Throwable error) {
                 Thread.currentThread().interrupt();
                 return (Out<T>) failure(error);
