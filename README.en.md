@@ -85,10 +85,10 @@ Restore is available as /eco restore <backup-file.db> from the console only and 
 
 ## Vault, PlaceholderAPI, and LuckPerms
 
-- Vault is optional. Source-Economy registers at NORMAL priority by default and coexists with other economy providers. Set vault.force-priority true only when Source-Economy must replace them.
+- Vault is optional. Source Economy registers at NORMAL priority by default and coexists with other economy providers. Set vault.force-priority true only when Source Economy must replace them.
 - PlaceholderAPI is optional and registers the economycore expansion.
 - LuckPerms is an optional soft dependency. Permissions are exposed through Bukkit's permission system and can also be assigned by other Bukkit-compatible permission managers.
-- Startup detects declared command/alias collisions and reports the namespaced Source-Economy command to use.
+- Startup detects declared command/alias collisions and reports the namespaced Source Economy command to use.
 
 See [Ecosystem compatibility](docs/ECOSYSTEM-COMPATIBILITY.md).
 

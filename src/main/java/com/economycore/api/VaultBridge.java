@@ -82,7 +82,7 @@ public final class VaultBridge implements InvocationHandler {
             }
             b.refreshBanks();
             pl.track(Tasks.timer(100L, 100L, b::refreshBanks));
-            pl.getLogger().info("Vault detectado: Source-Economy registrado como proveedor de economía (prioridad " + (force ? "máxima, force-priority=true" : "normal") + ").");
+            pl.getLogger().info("Vault detectado: Source Economy registrado como proveedor de economía (prioridad " + (force ? "máxima, force-priority=true" : "normal") + ").");
         } catch (Throwable t) {
             pl.getLogger().log(Level.WARNING, "No se pudo registrar el puente de Vault", t);
         }
@@ -94,12 +94,12 @@ public final class VaultBridge implements InvocationHandler {
             String identity = registration.getPlugin().getName() + ":" + registration.getPriority();
             if (warnedProviders.add(identity)) {
                 pl.getLogger().warning("Another Vault economy provider is registered: " + registration.getPlugin().getName()
-                        + " (" + registration.getPriority() + "). Source-Economy uses NORMAL priority; set vault.force-priority=true only if it should replace it.");
+                        + " (" + registration.getPriority() + "). Source Economy uses NORMAL priority; set vault.force-priority=true only if it should replace it.");
             }
         }
     }
 
-    /** Removes any other Vault economy provider so Source-Economy is always the one in use. */
+    /** Removes any other Vault economy provider so Source Economy is always the one in use. */
     private void enforce() {
         try {
             for (var reg : new java.util.ArrayList<>(Bukkit.getServicesManager().getRegistrations(svc))) {
@@ -123,7 +123,7 @@ public final class VaultBridge implements InvocationHandler {
 
     /**
      * Resolves names without triggering a Mojang lookup on the server thread.
-     * Known offline players are resolved from Source-Economy's own UUID directory.
+     * Known offline players are resolved from Source Economy's own UUID directory.
      */
     @SuppressWarnings("deprecation")
     private OfflinePlayer player(Object o) {
@@ -551,7 +551,7 @@ public final class VaultBridge implements InvocationHandler {
             default:
                 if (n.startsWith("bank") || n.endsWith("Bank") || n.startsWith("isBank")) {
                     if (m.getReturnType() == boolean.class) return false;
-                    return resp(0, 0, "NOT_IMPLEMENTED", "Source-Economy no soporta bancos de Vault");
+                    return resp(0, 0, "NOT_IMPLEMENTED", "Source Economy no soporta bancos de Vault");
                 }
                 if (m.getReturnType() == boolean.class) return false;
                 if (m.getReturnType() == double.class) return 0.0;

@@ -1,4 +1,4 @@
- # Stable technical plugin id: changing it would change Bukkit's data folder.
+# Stable technical plugin id: changing it would change Bukkit's data folder.
 name: Source-Economy
 version: '${project.version}'
 main: com.economycore.core.EconomyCore

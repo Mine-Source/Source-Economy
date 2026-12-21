@@ -14,7 +14,7 @@ Incluye: economía multimoneda, tienda, mercados personalizados, casa de subasta
 1. [Instalación](#instalación)
 2. [Conceptos básicos](#conceptos-básicos)
 3. [Módulos](#módulos)
-   - [Novedades Source-Economy](#novedades-source-economy)
+   - [Novedades de Source Economy](#novedades-source-economy)
 4. [Comandos](#comandos)
 5. [Permisos](#permisos)
 6. [Configuración](#configuración)
@@ -226,7 +226,7 @@ Los textos están en `messages.yml` (español) y se pueden editar. `/eco reload`
 
 ## Integración con Vault y API
 
-**Vault (opcional).** Si Vault está instalado, Source-Economy se registra como proveedor de economía. Otros plugins (tiendas, rangos, `/sell`…) leerán y cobrarán de Source-Economy.
+**Vault (opcional).** Si Vault está instalado, Source Economy se registra como proveedor de economía. Otros plugins (tiendas, rangos, `/sell`…) leerán y cobrarán de Source Economy.
 
 - `vault.enabled`: activa o desactiva el puente.
 - `vault.currency`: moneda expuesta a Vault (vacío = la moneda por defecto).
