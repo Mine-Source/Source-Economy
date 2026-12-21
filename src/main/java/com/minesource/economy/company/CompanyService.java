@@ -246,8 +246,31 @@ public final class CompanyService {
                 String id = String.valueOf(d.get("id")).toLowerCase(java.util.Locale.ROOT);
                 final String ticker = String.valueOf(d.get("ticker")).toUpperCase(java.util.Locale.ROOT);
                 final String name = String.valueOf(d.get("name"));
-                if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE id=? OR ticker=? OR name=? COLLATE NOCASE",
-                        id, ticker, name) > 0) continue;
+                String[] existing = Sql.one(tx, "SELECT kind,currency FROM companies WHERE id=?",
+                        rs -> new String[]{rs.getString(1), rs.getString(2)}, id);
+                if (existing != null) {
+                    if ("DEFAULT".equals(existing[0]) && d.get("products") instanceof List<?> existingProducts) {
+                        for (Object productDef : existingProducts) {
+                            if (!(productDef instanceof Map<?, ?> pm)) continue;
+                            try {
+                                Material material = Material.matchMaterial(String.valueOf(pm.get("material")));
+                                if (material == null) continue;
+                                BigDecimal rawCost = new BigDecimal(String.valueOf(pm.get("produce-cost") == null ? "0" : pm.get("produce-cost")));
+                                BigDecimal produceCost = Money.scale(existing[1], rawCost);
+                                if (rawCost.signum() < 0 || rawCost.signum() > 0 && produceCost.signum() <= 0) continue;
+                                Sql.exec(tx, "UPDATE company_products SET produce_cost=? "
+                                                + "WHERE company=? AND kind='PRODUCT' AND material=?",
+                                        produceCost, id, material.name());
+                            } catch (RuntimeException invalidCost) {
+                                pl.getLogger().warning("Costo de producción predeterminado inválido para " + id + ": "
+                                        + invalidCost.getMessage());
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR name=? COLLATE NOCASE",
+                        ticker, name) > 0) continue;
 
                 final String cur = pl.currencies().defId();
                 final String industry = String.valueOf(d.get("industry") == null ? "General" : d.get("industry"));
