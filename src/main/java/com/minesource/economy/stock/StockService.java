@@ -46,7 +46,7 @@ public final class StockService {
         this.book = new OrderBook("stock_orders", Acct.escrow("STOCKS"), new OrderBook.Assets() {
             @Override public void reserveSeller(Tx tx, UUID owner, String product, int qty) throws SQLException {
                 int n = Sql.exec(tx, "UPDATE holdings SET shares=shares-? WHERE owner=? AND company=? AND shares>=?", qty, owner, product, qty);
-                if (n == 0) throw new EcoException("not-enough-shares");
+                if (n != 1) throw new EcoException("not-enough-shares");
             }
 
             @Override public void deliver(Tx tx, UUID buyer, String product, int qty, BigDecimal price) throws SQLException { addHolding(tx, buyer.toString(), product, qty, price); }
