@@ -117,6 +117,7 @@ company-has-shareholders: "&cHay accionistas u órdenes abiertas; no se puede di
 company-hired: "&aFuiste contratado en &f{0} &acomo &f{1}"
 company-insufficient: "&cLa caja de la empresa no alcanza."
 company-legacy-profit-empty: "&eNo hay beneficio heredado pendiente de aprobación."
+company-profit-insufficient: "&cLa retirada supera el beneficio verificado disponible."
 company-limit: "&cSólo puedes ser CEO de {0} empresas."
 company-payroll-short: "&cLa empresa {0} no pudo pagar nóminas completas."
 company-salary: "&aRecibiste tu salario de &f{0} &ade {1}"
