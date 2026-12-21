@@ -456,7 +456,8 @@ public final class CompanyService {
             for (Product product : Sql.list(tx,
                     "SELECT * FROM company_products WHERE company=? AND active=1 AND kind='PRODUCT'",
                     CompanyModels::product, id)) {
-                if (product.stock() < 0 || product.stockCostKnown() && product.stockCost().signum() < 0) {
+                if (product.stock() < 0 || (product.stockCostKnown()
+                        ? product.stockCost().signum() < 0 : product.stockCost().signum() != 0)) {
                     throw new EcoException("invalid-amount");
                 }
                 if (inventoryRecipient != null && product.stock() > 0) {
@@ -729,7 +730,9 @@ public final class CompanyService {
             if (!"PRODUCT".equals(pr.kind()) || !operation.itemData().equals(pr.itemData())) {
                 throw new EcoException("invalid-amount");
             }
-            if (pr.stockCost().signum() < 0) throw new EcoException("invalid-amount");
+            if (pr.stockCostKnown() ? pr.stockCost().signum() < 0 : pr.stockCost().signum() != 0) {
+                throw new EcoException("invalid-amount");
+            }
             BigDecimal totalCost = Money.scale(company.currency(), unitCost.multiply(BigDecimal.valueOf(qty)));
             if (unitCost.signum() > 0 && totalCost.signum() <= 0) throw new EcoException("invalid-amount");
             if (totalCost.signum() > 0) {
@@ -802,6 +805,7 @@ public final class CompanyService {
             boolean remainingCostKnown = pr.stockCostKnown();
             BigDecimal remainingStockCost = pr.stockCostKnown() ? pr.stockCost() : BigDecimal.ZERO;
             if (item) {
+                if (!pr.stockCostKnown() && remainingStockCost.signum() != 0) throw new EcoException("invalid-amount");
                 if (pr.stockCostKnown()) {
                     if (remainingStockCost.signum() < 0) throw new EcoException("invalid-amount");
                     if (qty == pr.stock()) {
@@ -1173,7 +1177,8 @@ public final class CompanyService {
             Company company = load(tx, pr.company());
             need(tx, pr.company(), u, "PRODUCTS", adminAllowed);
             UUID stockRecipient = company.ceo().isEmpty() ? u : UUID.fromString(company.ceo());
-            if (pr.stock() < 0 || pr.stockCostKnown() && pr.stockCost().signum() < 0) {
+            if (pr.stock() < 0 || (pr.stockCostKnown()
+                    ? pr.stockCost().signum() < 0 : pr.stockCost().signum() != 0)) {
                 throw new EcoException("invalid-amount");
             }
             if (pr.kind().equals("PRODUCT") && pr.stock() > 0) {
