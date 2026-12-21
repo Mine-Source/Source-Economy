@@ -67,16 +67,28 @@ public final class StockService {
     public String currencyFor(String company) { return companies.cur(company); }
 
     static void addHolding(Tx tx, String owner, String company, int qty, BigDecimal price) throws SQLException {
-        String[] cur = Sql.one(tx, "SELECT shares, avg_cost FROM holdings WHERE owner=? AND company=?", rs -> new String[]{rs.getString(1), rs.getString(2)}, owner, company);
+        if (owner == null || company == null || qty <= 0) throw new EcoException("invalid-amount");
+        String[] cur = Sql.one(tx, "SELECT shares, avg_cost FROM holdings WHERE owner=? AND company=?",
+                rs -> new String[]{rs.getString(1), rs.getString(2)}, owner, company);
         if (cur == null) {
-            Sql.exec(tx, "INSERT INTO holdings(owner,company,shares,avg_cost) VALUES(?,?,?,?)", owner, company, qty, price == null ? BigDecimal.ZERO : price);
+            Sql.exec(tx, "INSERT INTO holdings(owner,company,shares,avg_cost) VALUES(?,?,?,?)",
+                    owner, company, qty, price == null ? BigDecimal.ZERO : price);
             return;
         }
         int sh = Integer.parseInt(cur[0]);
+        if (sh < 0 || sh > Integer.MAX_VALUE - qty) throw new EcoException("invalid-amount");
         BigDecimal avg = Money.dec(cur[1], BigDecimal.ZERO);
         BigDecimal nAvg = avg;
-        if (price != null && sh + qty > 0) nAvg = avg.multiply(BigDecimal.valueOf(sh)).add(price.multiply(BigDecimal.valueOf(qty))).divide(BigDecimal.valueOf(sh + qty), 8, RoundingMode.HALF_UP);
-        Sql.exec(tx, "UPDATE holdings SET shares=shares+?, avg_cost=? WHERE owner=? AND company=?", qty, nAvg, owner, company);
+        int nextShares = sh + qty;
+        if (price != null) {
+            nAvg = avg.multiply(BigDecimal.valueOf(sh))
+                    .add(price.multiply(BigDecimal.valueOf(qty)))
+                    .divide(BigDecimal.valueOf(nextShares), 8, RoundingMode.HALF_UP);
+        }
+        int changed = Sql.exec(tx,
+                "UPDATE holdings SET shares=?, avg_cost=? WHERE owner=? AND company=? AND shares=?",
+                nextShares, nAvg, owner, company, sh);
+        if (changed != 1) throw new SQLException("Share holding changed during serialized settlement.");
     }
 
     // ---------- reads ----------
