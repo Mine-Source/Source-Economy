@@ -249,6 +249,9 @@ final class Migrations {
         },
         {
             "ALTER TABLE company_products ADD COLUMN produce_cost TEXT NOT NULL DEFAULT '0'"
+        },
+        {
+            "ALTER TABLE company_products ADD COLUMN stock_cost_known INTEGER NOT NULL DEFAULT 0"
         }
     };
 
