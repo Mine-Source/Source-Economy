@@ -832,16 +832,17 @@ public final class CompanyService {
                     c.currency(), total, corp, null, null, "COMPANY_SALE",
                     c.name() + ": " + pr.name() + " x" + qty, operationId + ":payment");
             // Keep the cash ledger gross-based; distinguish service revenue from product revenue.
-            book(tx, c.id(), item ? "SALE" : "SERVICE_SALE", st.gross(),
-                    pr.name() + " x" + qty + " (" + pname + ")");
-            // Only physical product sales have a verifiable cost basis.
+            boolean recognizedProductProfit = item && pr.stockCostKnown();
+            book(tx, c.id(), recognizedProductProfit ? "SALE" : item ? "UNVALUED_SALE" : "SERVICE_SALE",
+                    st.gross(), pr.name() + " x" + qty + " (" + pname + ")");
+            // Only physical product sales with a known cost basis are dividend-eligible.
             // All services remain excluded until fulfillment and external costs can be audited.
-            if (item && pr.stockCostKnown()) {
+            if (recognizedProductProfit) {
                 adjustDistributableProfit(tx, c.id(), st.net().subtract(cogs));
             }
             if (st.tax().add(st.commission()).signum() > 0) {
-                book(tx, c.id(), item ? "TAX" : "SERVICE_FEE",
-                        st.commission().add(st.tax()).negate(), "impuestos y comisiones");
+                String feeKind = recognizedProductProfit ? "TAX" : item ? "UNVALUED_FEE" : "SERVICE_FEE";
+                book(tx, c.id(), feeKind, st.commission().add(st.tax()).negate(), "impuestos y comisiones");
             }
             if (item) {
                 // Keep the stock deduction conditional even though the product was read in this transaction.
