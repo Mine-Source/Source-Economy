@@ -879,6 +879,9 @@ public final class CompanyService {
                 || operationId == null || operationId.isBlank() || operationId.length() > 120) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        if (!p.hasPermission("sourceeconomy.company.admin")) {
+            return CompletableFuture.failedFuture(new EcoException("no-permission"));
+        }
         String actor = p.getName();
         String t = ticker.trim().toUpperCase(java.util.Locale.ROOT);
         String cleanName = name.trim();
@@ -916,6 +919,9 @@ public final class CompanyService {
 
     /** Admin: assign the CEO of any company (the previous CEO becomes director). */
     public CompletableFuture<Void> setCeo(Player p, String id, String targetName) {
+        if (p == null || !p.hasPermission("sourceeconomy.company.admin")) {
+            return CompletableFuture.failedFuture(new EcoException("no-permission"));
+        }
         String actor = p.getName();
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
