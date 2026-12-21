@@ -250,6 +250,7 @@ showcase-list-line: "&8- &f{0} &7| {1} &7| {2} &7| {3} {4} &7| cada {5}s &7| {6}
 usage-eco-quarantine: "&cUso: /eco quarantine list [página] | inspect <id> | release <id> | replace <id> <cantidad> (consume esa cantidad del objeto en tu mano)"
 mailbox-quarantine-empty: "&aNo hay objetos en esta página de cuarentena."
 mailbox-recovery-retry-offline: "&cEl jugador debe estar conectado para reintentar la recuperación."
+mailbox-not-quarantined: "&cEl jugador no tiene una recuperación en cuarentena lista para reconciliar."
 mailbox-recovery-retry-done: "&aSe reintentó la recuperación del inventario de &f{0}&a."
 mailbox-recovery-claims-empty: "&eNo hay reclamaciones de entrega pendientes para &f{0}&e."
 mailbox-recovery-claims-header: "&6Reclamaciones ambiguas de &f{0}&6: &e{1}"
