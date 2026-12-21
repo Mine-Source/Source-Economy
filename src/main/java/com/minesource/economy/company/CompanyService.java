@@ -86,9 +86,18 @@ public final class CompanyService {
     public CompletableFuture<Map<String, BigDecimal>> report(String id, long since) {
         return pl.db().tx(tx -> {
             Map<String, BigDecimal> m = new LinkedHashMap<>();
-            for (String[] r : Sql.list(tx, "SELECT kind, amount FROM company_ledger WHERE company=? AND ts>=?", rs -> new String[]{rs.getString(1), rs.getString(2)}, id, since)) {
+            for (String[] r : Sql.list(tx, "SELECT kind, amount FROM company_ledger WHERE company=? AND ts>=? ORDER BY id",
+                    rs -> new String[]{rs.getString(1), rs.getString(2)}, id, since)) {
                 m.merge(r[0], new BigDecimal(r[1]), BigDecimal::add);
             }
+            BigDecimal inventoryCost = BigDecimal.ZERO;
+            for (String amount : Sql.list(tx,
+                    "SELECT total_cost FROM company_inventory_ledger WHERE company=? AND ts>=? "
+                            + "AND kind IN ('COGS','TRANSFER_OUT') ORDER BY id",
+                    rs -> rs.getString(1), id, since)) {
+                inventoryCost = inventoryCost.add(new BigDecimal(amount));
+            }
+            if (inventoryCost.signum() != 0) m.put("INVENTORY_COST", inventoryCost);
             return m;
         });
     }
@@ -777,12 +786,16 @@ public final class CompanyService {
             Ledger.Settlement st = Ledger.settleOnceResult(tx, Acct.player(id), Acct.company(c.id()),
                     c.currency(), total, corp, null, null, "COMPANY_SALE",
                     c.name() + ": " + pr.name() + " x" + qty, operationId + ":payment");
-            // Keep the company ledger gross-based: the separate TAX entry below deducts fees once.
-            book(tx, c.id(), "SALE", st.gross(), pr.name() + " x" + qty + " (" + pname + ")");
+            // Keep the cash ledger gross-based; distinguish service revenue from product revenue.
+            book(tx, c.id(), item ? "SALE" : "SERVICE_SALE", st.gross(),
+                    pr.name() + " x" + qty + " (" + pname + ")");
             // Only physical product sales have a verifiable cost basis.
             // All services remain excluded until fulfillment and external costs can be audited.
             if (item) adjustDistributableProfit(tx, c.id(), st.net().subtract(cogs));
-            if (st.tax().add(st.commission()).signum() > 0) book(tx, c.id(), "TAX", st.commission().add(st.tax()).negate(), "impuestos y comisiones");
+            if (st.tax().add(st.commission()).signum() > 0) {
+                book(tx, c.id(), item ? "TAX" : "SERVICE_FEE",
+                        st.commission().add(st.tax()).negate(), "impuestos y comisiones");
+            }
             if (item) {
                 // Keep the stock deduction conditional even though the product was read in this transaction.
                 int changed = Sql.exec(tx,
