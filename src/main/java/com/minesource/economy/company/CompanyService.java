@@ -1072,13 +1072,14 @@ public final class CompanyService {
     }
 
     public void payroll() {
-        long intervalMinutes = Math.max(1L, pl.getConfig().getLong("companies.payroll-interval-minutes", 60L));
+        long intervalMinutes = Math.max(1L, Math.min(525_600L,
+                pl.getConfig().getLong("companies.payroll-interval-minutes", 60L)));
         long periodKey = Math.floorDiv(System.currentTimeMillis(), intervalMinutes * 60_000L);
         pl.db().tx(tx -> {
             long now = System.currentTimeMillis();
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1", CompanyModels::company)) {
-                String operationId = "company-payroll:" + periodKey + ":" + c.id();
-                String fingerprint = OperationStore.fingerprint("COMPANY_PAYROLL", Long.toString(periodKey), c.id());
+                String operationId = "company-payroll:" + intervalMinutes + ":" + periodKey + ":" + c.id();
+                String fingerprint = OperationStore.fingerprint("COMPANY_PAYROLL", Long.toString(intervalMinutes), Long.toString(periodKey), c.id());
                 if (!OperationStore.begin(tx, operationId, "COMPANY_PAYROLL", fingerprint)) continue;
 
                 List<Member> ms = Sql.list(tx,
@@ -1177,7 +1178,8 @@ public final class CompanyService {
     }
 
     public void autoDividends() {
-        long intervalHours = Math.max(1L, pl.getConfig().getLong("companies.dividend-interval-hours", 24L));
+        long intervalHours = Math.max(1L, Math.min(8_760L,
+                pl.getConfig().getLong("companies.dividend-interval-hours", 24L)));
         long periodKey = Math.floorDiv(System.currentTimeMillis(), intervalHours * 3_600_000L);
         pl.db().tx(tx -> {
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1 AND CAST(auto_div_pct AS REAL)>0",
@@ -1194,9 +1196,9 @@ public final class CompanyService {
                         pl.currencies().getOrDefault(c.currency()).decimals(), RoundingMode.DOWN);
                 if (per.signum() <= 0) continue;
 
-                String operationId = "company-auto-dividend:" + periodKey + ":" + c.id();
+                String operationId = "company-auto-dividend:" + intervalHours + ":" + periodKey + ":" + c.id();
                 String fingerprint = OperationStore.fingerprint("COMPANY_AUTO_DIVIDEND",
-                        Long.toString(periodKey), c.id());
+                        Long.toString(intervalHours), Long.toString(periodKey), c.id());
                 Tx.Mark mark = tx.savepoint("autodiv");
                 try {
                     if (!OperationStore.begin(tx, operationId, "COMPANY_AUTO_DIVIDEND", fingerprint)) {
