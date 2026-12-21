@@ -277,11 +277,6 @@ public final class BankService {
             for (Account account : Sql.list(tx, SEL + "'' AS role FROM bank_accounts a WHERE a.interest_enabled=1", BankService::map)) {
                 if (account.balance().signum() <= 0) continue;
 
-                int claimed = Sql.exec(tx,
-                        "INSERT OR IGNORE INTO bank_interest_runs(account,period_key,currency,amount,ts) VALUES(?,?,?,'0',?)",
-                        account.id(), periodKey, account.currency(), now);
-                if (claimed == 0) continue;
-
                 BigDecimal rate = account.type().equals("SHARED") ? sharedRate : personalRate;
                 BigDecimal principal = account.balance().min(principalCap);
                 BigDecimal requested = Money.scale(account.currency(), Money.pct(principal, rate)).min(payoutCap);
@@ -291,10 +286,15 @@ public final class BankService {
                 BigDecimal paid = requested.min(treasuryFunds);
                 if (paid.signum() <= 0) continue;
 
+                // Do not consume this period when the treasury cannot fund any payout.
+                // The next scheduled run may pay it if funds arrive before the period ends.
+                int claimed = Sql.exec(tx,
+                        "INSERT OR IGNORE INTO bank_interest_runs(account,period_key,currency,amount,ts) VALUES(?,?,?, ?,?)",
+                        account.id(), periodKey, account.currency(), paid, now);
+                if (claimed == 0) continue;
+
                 Ledger.transfer(tx, Acct.TREASURY, Acct.bank(account.id()), account.currency(),
                         paid, "BANK_INTEREST", "interés financiado por tesorería");
-                Sql.exec(tx, "UPDATE bank_interest_runs SET amount=? WHERE account=? AND period_key=?",
-                        paid, account.id(), periodKey);
             }
             return null;
         });
