@@ -24,6 +24,7 @@ public final class IntegrityAuditor {
     private record EscrowFinding(String expected, String actual, int active) {}
     private record IntegrityFinding(String detail, long resolvedAt) {}
     private record ShareSupply(String company, long total, long ipoRemaining, long holdings, long openSellOrders) {}
+    private record CompanyAccount(String company, String currency, String balance) {}
 
     /** Run one minute after startup, then hourly; the queries are bounded to active reservations. */
     public static void start(SourceEconomyPlugin plugin) {
@@ -35,6 +36,7 @@ public final class IntegrityAuditor {
         plugin.db().tx(tx -> {
             long now = System.currentTimeMillis();
             auditEscrow(tx, now);
+            auditCompanyLedger(tx, now);
             auditOrphans(tx, now);
             return null;
         }).whenComplete((ignored, error) -> {
@@ -123,6 +125,51 @@ public final class IntegrityAuditor {
                 reportFinding(tx, "escrow-invalid-reservation:" + account + ":" + row.rowId(),
                         "escrow-reservation", "Invalid " + account + " reservation row " + row.rowId()
                                 + "; it was excluded from expected escrow totals and retained for manual review.", System.currentTimeMillis());
+            }
+        }
+    }
+
+    /**
+     * Compares the exact decimal company ledger total with the authoritative balance.
+     * This is read-only: historical mismatches are reported, never silently repaired.
+     */
+    private static void auditCompanyLedger(Tx tx, long now) throws SQLException {
+        List<CompanyAccount> companies = Sql.list(tx,
+                "SELECT c.id,c.currency,COALESCE(b.amount,'0') FROM companies c "
+                        + "LEFT JOIN balances b ON b.owner_type='COMPANY' AND b.owner_id=c.id AND b.currency=c.currency "
+                        + "ORDER BY c.id",
+                rs -> new CompanyAccount(rs.getString(1), rs.getString(2), rs.getString(3)));
+        for (CompanyAccount company : companies) {
+            BigDecimal ledgerTotal = BigDecimal.ZERO;
+            boolean valid = true;
+            for (String amount : Sql.list(tx, "SELECT amount FROM company_ledger WHERE company=? ORDER BY id",
+                    rs -> rs.getString(1), company.company())) {
+                try {
+                    ledgerTotal = ledgerTotal.add(new BigDecimal(amount));
+                } catch (RuntimeException invalid) {
+                    valid = false;
+                    break;
+                }
+            }
+            String key = "company-ledger-balance:" + company.company();
+            if (!valid) {
+                reportFinding(tx, key, "company-ledger-balance",
+                        "Company " + company.company() + " has an unreadable company-ledger amount; no automatic repair was attempted.", now);
+                continue;
+            }
+            try {
+                BigDecimal actual = new BigDecimal(company.balance());
+                if (ledgerTotal.compareTo(actual) == 0) {
+                    resolveFinding(tx, key);
+                } else {
+                    reportFinding(tx, key, "company-ledger-balance",
+                            "Company " + company.company() + " ledger total=" + ledgerTotal.toPlainString()
+                                    + ", account balance=" + actual.toPlainString()
+                                    + ". No money or ledger rows were modified.", now);
+                }
+            } catch (RuntimeException invalidBalance) {
+                reportFinding(tx, key, "company-ledger-balance",
+                        "Company " + company.company() + " has an unreadable account balance; no automatic repair was attempted.", now);
             }
         }
     }
