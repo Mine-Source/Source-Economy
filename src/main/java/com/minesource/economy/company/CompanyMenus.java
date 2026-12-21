@@ -297,7 +297,7 @@ public final class CompanyMenus {
                     "&aIzq: reponer stock desde tu mano", "&eDer: cambiar precio", "&cShift+Der: quitar");
         }, (pr, ci) -> {
             if (ci.shift() && ci.right()) {
-                ConfirmMenu.ask(pl, p, "&cQuitar producto", List.of("&7El stock vuelve a tu buzón"), () -> act(p, svc.removeProduct(p, pr.id(), adm), "saved", self), self);
+                ConfirmMenu.ask(pl, p, "&cQuitar producto", List.of("&7El stock se devuelve al CEO o administrador responsable"), () -> act(p, svc.removeProduct(p, pr.id(), adm), "saved", self), self);
             } else if (ci.right()) {
                 Prompt.ask(p, "Nuevo precio", s -> {
                     BigDecimal a = Money.parse(s);
