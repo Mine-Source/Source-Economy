@@ -571,10 +571,18 @@ public final class CompanyService {
             if (!OperationStore.begin(tx, operationId, "COMPANY_WITHDRAW", fingerprint)) return null;
             Company c = load(tx, id);
             need(tx, id, u, "FINANCE", adminAllowed);
-            Ledger.transferLinked(tx, Acct.company(id), Acct.player(u), c.currency(), amt,
+            BigDecimal scaledAmount = Money.scale(c.currency(), amt);
+            if (scaledAmount.signum() <= 0) throw new EcoException("invalid-amount");
+            if (!adminAllowed) {
+                String profitRaw = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
+                        rs -> rs.getString(1), id);
+                BigDecimal profit = profitRaw == null ? BigDecimal.ZERO : new BigDecimal(profitRaw);
+                if (profit.compareTo(scaledAmount) < 0) throw new EcoException("company-insufficient");
+            }
+            Ledger.transferLinked(tx, Acct.company(id), Acct.player(u), c.currency(), scaledAmount,
                     "COMPANY_WITHDRAW", c.name(), operationId);
-            book(tx, id, "WITHDRAW", Money.scale(c.currency(), amt).negate(), actor);
-            consumeDistributableProfit(tx, id, Money.scale(c.currency(), amt));
+            book(tx, id, "WITHDRAW", scaledAmount.negate(), actor);
+            consumeDistributableProfit(tx, id, scaledAmount);
             OperationStore.complete(tx, operationId, "withdrawn");
             return null;
         });
