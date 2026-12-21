@@ -249,6 +249,8 @@ showcase-list-line: "&8- &f{0} &7| {1} &7| {2} &7| {3} {4} &7| cada {5}s &7| {6}
 # ---------------------------------------------------------------- recuperación de cuarentena del buzón
 usage-eco-quarantine: "&cUso: /eco quarantine list [página] | inspect <id> | release <id> | replace <id> <cantidad> (consume esa cantidad del objeto en tu mano)"
 mailbox-quarantine-empty: "&aNo hay objetos en esta página de cuarentena."
+mailbox-recovery-retry-offline: "&cEl jugador debe estar conectado para reintentar la recuperación."
+mailbox-recovery-retry-done: "&aSe reintentó la recuperación del inventario de &f{0}&a."
 mailbox-quarantine-header: "&6Objetos en cuarentena abiertos (página {0}; {1} registros):"
 mailbox-quarantine-line: "&8- &f#{0} &7| dueño &f{1} &7| cantidad &f{2} &7| origen &f{3} &7| motivo &f{4}"
 mailbox-quarantine-more: "&7Hay más registros. Usa &f/eco quarantine list {0} &7para la siguiente página."
