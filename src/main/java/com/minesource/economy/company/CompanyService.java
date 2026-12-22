@@ -519,9 +519,12 @@ public final class CompanyService {
                             product.stock(), "company-disband");
                 }
                 BigDecimal removedCost = product.stockCostKnown() ? product.stockCost() : BigDecimal.ZERO;
-                if (product.stock() > 0 || removedCost.signum() > 0) {
+                // Inventory ledger rows represent unit movements and require a positive quantity.
+                // A zero-stock residual cost can still be cleared from distributable profit below,
+                // but must not create an invalid zero-quantity movement.
+                if (product.stock() > 0) {
                     inventoryBook(tx, id, product.id(), "TRANSFER_OUT",
-                            Math.max(0, product.stock()), removedCost.negate(), null);
+                            product.stock(), removedCost.negate(), null);
                 }
                 if (removedCost.signum() > 0) {
                     adjustDistributableProfit(tx, id, removedCost.negate());
