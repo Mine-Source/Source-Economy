@@ -292,7 +292,9 @@ public final class BankService {
                 if (requested.signum() <= 0) continue;
 
                 BigDecimal treasuryFunds = Ledger.bal(tx, Acct.TREASURY, account.currency()).max(BigDecimal.ZERO);
-                BigDecimal paid = requested.min(treasuryFunds);
+                // Apply currency precision after every cap; a config payout cap may contain
+                // more decimals than the account currency and must match the ledger amount.
+                BigDecimal paid = Money.scale(account.currency(), requested.min(treasuryFunds).min(payoutCap));
                 if (paid.signum() <= 0) continue;
 
                 // Do not consume this period when the treasury cannot fund any payout.
