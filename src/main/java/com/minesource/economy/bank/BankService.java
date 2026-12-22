@@ -297,6 +297,13 @@ public final class BankService {
 
                 // Do not consume this period when the treasury cannot fund any payout.
                 // The next scheduled run may pay it if funds arrive before the period ends.
+                // A prior legacy or current receipt already paid this account for the period.
+                // Check it before constructing the idempotency fingerprint: Treasury funds may
+                // have changed since the original payout, but that must not turn a valid retry
+                // into an operation-id conflict.
+                if (Sql.count(tx, "SELECT COUNT(*) FROM bank_interest_runs WHERE account=? AND period_key=?",
+                        account.id(), periodKey) > 0) continue;
+
                 String operationId = "bank-interest:" + account.id() + ":" + periodKey;
                 String fingerprint = OperationStore.fingerprint("BANK_INTEREST", account.id(),
                         Long.toString(periodKey), account.currency(), paid.stripTrailingZeros().toPlainString());
