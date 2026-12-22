@@ -337,8 +337,7 @@ final class Migrations {
                     + "WHEN NEW.sequence<=0 OR NEW.attempts<0 OR NEW.next_attempt<0 OR NEW.command IS NULL OR trim(NEW.command)='' "
                     + "OR NEW.state NOT IN ('PENDING','DELIVERED') "
                     + "BEGIN SELECT RAISE(ABORT,'invalid_company_service_delivery'); END"
-        }
-        ,
+        },
         {
             // The receipt column is added in a new version; never rewrite shipped migrations.
             "ALTER TABLE bank_interest_runs ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
