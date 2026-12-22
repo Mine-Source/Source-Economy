@@ -1281,9 +1281,11 @@ public final class CompanyService {
                 Mailbox.add(tx, stockRecipient, Inv.decodeOr(pr.itemData(), pr.material()), pr.stock(), "company-return");
             }
             BigDecimal removedCost = pr.stockCostKnown() ? pr.stockCost() : BigDecimal.ZERO;
-            if (pr.stock() > 0 || removedCost.signum() > 0) {
+            // A cost-only residual with zero units is a valuation correction, not a stock movement.
+            // Keep the inventory ledger quantity strictly positive as enforced by the database trigger.
+            if (pr.stock() > 0) {
                 inventoryBook(tx, pr.company(), productId, "TRANSFER_OUT",
-                        Math.max(0, pr.stock()), removedCost.negate(), null);
+                        pr.stock(), removedCost.negate(), null);
             }
             if (removedCost.signum() > 0) {
                 // Returning inventory removes its known asset basis; do not leave it eligible for dividends.
