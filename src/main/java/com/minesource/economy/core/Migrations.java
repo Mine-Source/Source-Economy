@@ -338,6 +338,12 @@ final class Migrations {
                     + "OR NEW.state NOT IN ('PENDING','DELIVERED') "
                     + "BEGIN SELECT RAISE(ABORT,'invalid_company_service_delivery'); END"
         }
+        ,
+        {
+            // The receipt column is added in a new version; never rewrite shipped migrations.
+            "ALTER TABLE bank_interest_runs ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_bank_interest_operation ON bank_interest_runs(operation_id) WHERE operation_id IS NOT NULL"
+        }
     };
 
     static int currentVersion() { return STEPS.length; }
