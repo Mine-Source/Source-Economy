@@ -20,7 +20,7 @@ public final class Charge {
 
     private static final Map<String, BigDecimal> PENDING = new ConcurrentHashMap<>();
     private static final long MAIN_THREAD_BUDGET_MS = 100L;
-    private static final long COMMIT_SETTLE_BUDGET_MS = 750L
+    private static final long COMMIT_SETTLE_BUDGET_MS = 750L;
 
     private static String key(UUID u, String cur) { return Acct.player(u).key(cur); }
 
