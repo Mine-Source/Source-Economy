@@ -297,13 +297,19 @@ public final class BankService {
 
                 // Do not consume this period when the treasury cannot fund any payout.
                 // The next scheduled run may pay it if funds arrive before the period ends.
-                int claimed = Sql.exec(tx,
-                        "INSERT OR IGNORE INTO bank_interest_runs(account,period_key,currency,amount,ts) VALUES(?,?,?, ?,?)",
-                        account.id(), periodKey, account.currency(), paid, now);
-                if (claimed == 0) continue;
+                String operationId = "bank-interest:" + account.id() + ":" + periodKey;
+                String fingerprint = OperationStore.fingerprint("BANK_INTEREST", account.id(),
+                        Long.toString(periodKey), account.currency(), paid.stripTrailingZeros().toPlainString());
+                if (!OperationStore.begin(tx, operationId, "BANK_INTEREST", fingerprint)) continue;
 
-                Ledger.transfer(tx, Acct.TREASURY, Acct.bank(account.id()), account.currency(),
-                        paid, "BANK_INTEREST", "interés financiado por tesorería");
+                int claimed = Sql.exec(tx,
+                        "INSERT OR IGNORE INTO bank_interest_runs(account,period_key,currency,amount,ts,operation_id) VALUES(?,?,?,?,?,?)",
+                        account.id(), periodKey, account.currency(), paid, now, operationId);
+                if (claimed != 1) throw new SQLException("Bank interest period could not be claimed: " + account.id());
+
+                Ledger.transferLinked(tx, Acct.TREASURY, Acct.bank(account.id()), account.currency(),
+                        paid, "BANK_INTEREST", "interés financiado por tesorería", operationId);
+                OperationStore.complete(tx, operationId, paid.toPlainString());
             }
             return null;
         });
