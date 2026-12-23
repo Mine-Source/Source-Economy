@@ -11,10 +11,16 @@ import java.util.Map;
 /** One database transaction. Cache updates and after-commit hooks only apply when the commit succeeds. */
 public final class Tx {
     private final Connection c;
+    private final SqlDialect dialect;
     private final Map<String, BigDecimal> cache = new HashMap<>();
     private final List<Runnable> after = new ArrayList<>();
 
-    Tx(Connection c) { this.c = c; }
+    Tx(Connection c, SqlDialect dialect) {
+        this.c = java.util.Objects.requireNonNull(c, "connection");
+        this.dialect = java.util.Objects.requireNonNull(dialect, "dialect");
+    }
+
+    SqlDialect dialect() { return dialect; }
 
     public Connection c() { return c; }
 
