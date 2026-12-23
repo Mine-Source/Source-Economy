@@ -180,6 +180,7 @@ final class ClusterCoordinator {
                             .whenComplete((acknowledged, failure) -> {
                                 polling.set(false);
                                 if (failure != null) {
+                                    immediateDrainCount.set(0);
                                     plugin.getLogger().log(Level.WARNING, "Cluster outbox acknowledgement failed",
                                             Db.unwrap(failure));
                                 } else {
