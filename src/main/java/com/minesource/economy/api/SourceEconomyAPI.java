@@ -71,6 +71,8 @@ public interface SourceEconomyAPI {
     record CompanyProductInfo(long id, String company, String kind, String name, BigDecimal price,
                               int stock, boolean active) {}
     record CompanyPurchaseReceipt(BigDecimal total, String currency, String productName) {}
+    record BankAccountInfo(String id, String name, String type, String owner, String currency,
+                           boolean interestEnabled, BigDecimal balance, String memberRole) {}
     record TreasuryBudgetInfo(long id, String name, String currency, BigDecimal allocated, BigDecimal spent) {}
     record PendingDelivery(long id, int amount, String source, long createdAt) {}
 
@@ -94,6 +96,13 @@ public interface SourceEconomyAPI {
     CompletableFuture<List<CompanyProductInfo>> listCompanyProducts(String companyId);
     CompletableFuture<CompanyPurchaseReceipt> buyCompanyProduct(org.bukkit.entity.Player buyer, long productId,
                                                                   int quantity, String operationId);
+    CompletableFuture<List<BankAccountInfo>> listBankAccounts(UUID owner);
+    CompletableFuture<String> createBankAccount(UUID owner, String ownerName, String name, String type,
+                                                 String currency, String operationId);
+    CompletableFuture<Void> depositBankAccount(UUID actor, String accountId, BigDecimal amount, String operationId);
+    CompletableFuture<Void> withdrawBankAccount(UUID actor, String accountId, BigDecimal amount, String operationId);
+    CompletableFuture<String> transferBankAccount(UUID actor, String accountId, String target,
+                                                   BigDecimal amount, String operationId);
     CompletableFuture<java.util.Map<String, BigDecimal>> treasuryBalances();
     CompletableFuture<List<TreasuryBudgetInfo>> treasuryBudgets();
     CompletableFuture<Void> depositTreasury(org.bukkit.entity.Player depositor, String currency,
