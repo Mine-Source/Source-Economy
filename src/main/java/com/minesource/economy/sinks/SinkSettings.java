@@ -29,7 +29,7 @@ public final class SinkSettings {
 
     public SinkSettings(SourceEconomyPlugin pl) {
         this.pl = pl;
-        pl.db().tx(tx -> {
+        pl.db().read(tx -> {
             for (String[] r : Sql.list(tx, "SELECT key,value FROM meta WHERE key LIKE 'sinks.%'", rs -> new String[]{rs.getString(1), rs.getString(2)}))
                 values.put(r[0].substring(6), r[1]);
             return null;
