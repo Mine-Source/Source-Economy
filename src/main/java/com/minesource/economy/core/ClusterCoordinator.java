@@ -12,7 +12,7 @@ import org.bukkit.scheduler.BukkitTask;
 final class ClusterCoordinator {
     private final SourceEconomyPlugin plugin;
     private final String serverId;
-    private final long startedAt = System.currentTimeMillis();
+    private volatile long startedAt = -1L;
     private final long heartbeatMillis;
     private final long leaseMillis;
     private final AtomicBoolean polling = new AtomicBoolean();
@@ -63,8 +63,9 @@ final class ClusterCoordinator {
     }
 
     private void heartbeat() {
-        long now = System.currentTimeMillis();
         plugin.db().txCritical(tx -> {
+            long now = Sql.now(tx);
+            if (startedAt < 0) startedAt = now;
             ClusterNodeStore.heartbeat(tx, serverId, startedAt, now, "ONLINE", "");
             return null;
         }).whenComplete((ignored, failure) -> {
@@ -81,9 +82,8 @@ final class ClusterCoordinator {
 
     private void poll() {
         if (!polling.compareAndSet(false, true)) return;
-        long now = System.currentTimeMillis();
         plugin.db().txCritical(tx ->
-                OutboxStore.claimForConsumer(tx, serverId, serverId, now, leaseMillis, 8))
+                OutboxStore.claimForConsumer(tx, serverId, serverId, Sql.now(tx), leaseMillis, 8))
                 .whenComplete((delivery, failure) -> {
                     if (failure != null) {
                         polling.set(false);
@@ -106,7 +106,7 @@ final class ClusterCoordinator {
             plugin.getServer().getPluginManager().callEvent(
                     new ClusterOutboxEvent(delivery.event(), delivery.consumerId()));
             plugin.db().txCritical(tx -> OutboxStore.acknowledgeForConsumer(tx,
-                    delivery.event().eventId(), delivery.consumerId(), serverId, System.currentTimeMillis()))
+                    delivery.event().eventId(), delivery.consumerId(), serverId, Sql.now(tx)))
                     .whenComplete((acknowledged, failure) -> {
                         polling.set(false);
                         if (failure != null) {
@@ -119,10 +119,9 @@ final class ClusterCoordinator {
                     });
         } catch (Throwable failure) {
             long delay = Math.min(60_000L, 1_000L << Math.min(6, delivery.event().attempts()));
-            long retryAt = System.currentTimeMillis() + delay;
             plugin.db().txCritical(tx -> OutboxStore.retryForConsumer(tx,
-                    delivery.event().eventId(), delivery.consumerId(), serverId, retryAt,
-                    failure.toString(), 8)).whenComplete((retried, retryFailure) -> {
+                    delivery.event().eventId(), delivery.consumerId(), serverId,
+                    Math.addExact(Sql.now(tx), delay), failure.toString(), 8)).whenComplete((retried, retryFailure) -> {
                 polling.set(false);
                 if (retryFailure != null) {
                     plugin.getLogger().log(Level.SEVERE, "Cluster outbox retry persistence failed",
@@ -140,7 +139,7 @@ final class ClusterCoordinator {
         if (pollTask != null) pollTask.cancel();
         try {
             plugin.db().txCritical(tx -> ClusterNodeStore.markOffline(
-                    tx, serverId, System.currentTimeMillis())).get(5, TimeUnit.SECONDS);
+                    tx, serverId, Sql.now(tx))).get(5, TimeUnit.SECONDS);
         } catch (Exception failure) {
             plugin.getLogger().log(Level.WARNING, "Could not mark cluster node offline cleanly", failure);
         }
