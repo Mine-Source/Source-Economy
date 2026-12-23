@@ -160,9 +160,13 @@ final class PostgreSqlMigrationDialect {
                 if (end < 0) throw new SQLException("Invalid SQLite GLOB character class: " + glob);
                 String characterClass = glob.substring(i + 1, end);
                 if (characterClass.isEmpty()) throw new SQLException("Empty SQLite GLOB character class: " + glob);
+                if (characterClass.indexOf('\\') >= 0) {
+                    throw new SQLException("Escaped SQLite GLOB character classes are not supported: " + glob);
+                }
                 if (characterClass.charAt(0) == '^') regex.append('[').append(characterClass).append(']');
-                else if (characterClass.charAt(0) == '!') regex.append("[^").append(characterClass.substring(1)).append(']');
-                else regex.append('[').append(characterClass).append(']');
+                else if (characterClass.charAt(0) == '!') {
+                    throw new SQLException("SQLite GLOB negation must use '^' for this PostgreSQL migration: " + glob);
+                } else regex.append('[').append(characterClass).append(']');
                 i = end;
             } else {
                 if ("\\\\.^$|(){}+".indexOf(ch) >= 0) regex.append('\\');
