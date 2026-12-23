@@ -1,0 +1,34 @@
+# Almacenamiento y coordinación
+
+## Estado de soporte
+
+- **SQLite:** soportado para una única instancia de Minecraft. El archivo `plugins/SourceEconomy/data/economy.db` pertenece exclusivamente a ese servidor.
+- **MySQL / MariaDB / PostgreSQL:** previstos por la abstracción de almacenamiento, pero todavía no habilitados. Faltan dialectos SQL, migraciones equivalentes y verificación de las garantías transaccionales.
+- **Redis:** no es requisito y no es fuente de verdad. Su adaptador de caché/pub-sub queda pendiente; ningún saldo ni recibo económico se guarda únicamente en Redis.
+- **Modo cluster:** permanece deshabilitado. El plugin rechaza activarlo con SQLite para impedir que varias instancias compartan por error un archivo local.
+
+No configures dos servidores contra el mismo archivo SQLite ni declares una economía compartida hasta que exista un proveedor SQL compartido habilitado.
+
+## Arquitectura implementada
+
+- `StorageBackend` separa la apertura/configuración de conexiones y checkpoints del coordinador `Db`.
+- `SQLiteStorageBackend` conserva WAL, foreign keys, busy timeout y conexiones de lectura `query_only`.
+- Las migraciones de SQLite siguen siendo versionadas y se ejecutan antes de habilitar los módulos.
+- `cluster_outbox` almacena eventos durables con entrega at-least-once, leases y reintentos. El consumidor debe deduplicar usando `event_id`.
+- Cada recibo económico completado genera un evento `ECONOMIC_OPERATION` en la misma transacción que el recibo. Si no se puede persistir el evento, tampoco se confirma esa transacción.
+- `cluster_locks` conserva leases con tokens de fencing monotónicos. Un consumidor debe validar el token al aplicar su efecto; el lock por sí solo no garantiza exclusión frente a procesos pausados.
+- `cluster_nodes` guarda presencia/heartbeat, pero un heartbeat vencido no demuestra por sí solo que un servidor haya muerto.
+
+## Contrato de entrega
+
+El outbox ofrece **at-least-once**, no exactly-once. Un proceso puede ejecutar un efecto externo y caer antes de confirmar el evento; por eso el consumidor debe hacer el efecto idempotente usando el identificador estable del evento. Los eventos económicos actuales notifican que un recibo cambió; no replican saldos ni sustituyen al ledger.
+
+## Requisitos antes de habilitar multiserver
+
+1. Implementar proveedores JDBC completos para MySQL/MariaDB y PostgreSQL, incluyendo migraciones y consultas específicas de cada dialecto.
+2. Verificar aislamiento, bloqueo de filas, índices únicos, precisión decimal, recuperación y orden de commits en cada motor.
+3. Activar el heartbeat y el dispatcher del outbox sobre una base compartida, con apagado limpio y leases renovables.
+4. Añadir invalidación de caché/pub-sub opcional mediante Redis, manteniendo la base SQL como autoridad.
+5. Validar reintentos, fencing, caídas de nodos, failover y reconciliación antes de declarar soporte de clúster.
+
+Hasta completar esos puntos, la única configuración segura es `provider: sqlite` y `cluster.enabled: false`.
