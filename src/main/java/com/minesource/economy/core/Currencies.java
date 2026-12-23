@@ -187,7 +187,9 @@ public final class Currencies {
             if (cur.isDefault()) Sql.exec(tx, "UPDATE currencies SET is_default=0");
             insert(tx.c(), tx.dialect(), cur);
             Audit.log(tx, actor, "currency.save", cur.id(), cur.name() + " " + cur.symbol() + " dec=" + cur.decimals());
+            ClusterEvents.publish(tx, plugin, "CURRENCY_RELOAD", "");
             return null;
+            }
         }).thenAccept(v -> {
             if (cur.isDefault()) {
                 for (Currency o : new ArrayList<>(map.values())) {
