@@ -477,6 +477,10 @@ final class Migrations {
         {
             // Keep delivered-event retention bounded without scanning the entire outbox.
             "CREATE INDEX IF NOT EXISTS idx_cluster_outbox_retention ON cluster_outbox(state,delivered_at,event_id)"
+        },
+        {
+            // Bind each logical server-id to one live process instance.
+            "ALTER TABLE cluster_nodes ADD COLUMN instance_id TEXT NOT NULL DEFAULT ''"
         }
     };
 
