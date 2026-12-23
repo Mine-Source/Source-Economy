@@ -75,19 +75,19 @@ public final class MarketService {
 
     // ---------- queries ----------
     public CompletableFuture<List<Market>> markets() {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM markets ORDER BY is_shop DESC, name", MarketModels::market));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM markets ORDER BY is_shop DESC, name", MarketModels::market));
     }
 
     public CompletableFuture<Market> market(String id) {
-        return pl.db().tx(tx -> Sql.one(tx, "SELECT * FROM markets WHERE id=?", MarketModels::market, id));
+        return pl.db().read(tx -> Sql.one(tx, "SELECT * FROM markets WHERE id=?", MarketModels::market, id));
     }
 
     public CompletableFuture<Market> shop() {
-        return pl.db().tx(tx -> Sql.one(tx, "SELECT * FROM markets WHERE is_shop=1 LIMIT 1", MarketModels::market));
+        return pl.db().read(tx -> Sql.one(tx, "SELECT * FROM markets WHERE is_shop=1 LIMIT 1", MarketModels::market));
     }
 
     public CompletableFuture<List<Category>> categories(String market) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM market_categories WHERE market=? ORDER BY sort, name", MarketModels::category, market));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM market_categories WHERE market=? ORDER BY sort, name", MarketModels::category, market));
     }
 
     public CompletableFuture<Product> product(long id) {
