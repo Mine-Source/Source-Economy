@@ -147,6 +147,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
                     + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE'");
             verifyTransactionalStorageEngines(connection);
+            verifyCaseSensitiveTextCollation(connection);
             verifyIndexedTextColumns(connection);
             verifyForeignKeyColumnCompatibility(connection);
         } else if (dialect() == SqlDialect.POSTGRESQL) {
@@ -189,6 +190,19 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             if (rs.next()) {
                 throw new SQLException(id() + " requires InnoDB for every economy table; "
                         + rs.getString(1) + " uses " + rs.getString(2) + ".");
+            }
+        }
+    }
+
+    private void verifyCaseSensitiveTextCollation(Connection connection) throws SQLException {
+        String sql = "SELECT table_name,column_name,collation_name FROM information_schema.columns "
+                + "WHERE table_schema=DATABASE() AND collation_name IS NOT NULL "
+                + "AND RIGHT(LOWER(collation_name),3)='_ci' LIMIT 1";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(sql)) {
+            if (rs.next()) {
+                throw new SQLException(id() + " requires case-sensitive text collations to preserve SQLite identifier semantics; "
+                        + rs.getString(1) + "." + rs.getString(2) + " uses " + rs.getString(3) + ".");
             }
         }
     }
