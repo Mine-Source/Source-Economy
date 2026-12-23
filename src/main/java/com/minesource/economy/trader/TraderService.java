@@ -2,6 +2,7 @@ package com.minesource.economy.trader;
 
 import com.minesource.economy.core.Acct;
 import com.minesource.economy.core.ClusterEvents;
+import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
 import com.minesource.economy.core.SourceEconomyPlugin;
@@ -137,6 +138,9 @@ public final class TraderService {
 
     public CompletableFuture<Void> delete(String actor, String id) {
         return pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "traders:bindings");
+            if (guard == null) throw new IllegalStateException("Trader bindings are being changed on another server");
+            try (guard) {
             Sql.exec(tx, "DELETE FROM trader_uses WHERE offer_id IN (SELECT id FROM trader_offers WHERE trader=?)", id);
             Sql.exec(tx, "DELETE FROM trader_offers WHERE trader=?", id);
             Sql.exec(tx, "DELETE FROM trader_bindings WHERE trader=?", id);
@@ -144,6 +148,7 @@ public final class TraderService {
             Audit.log(tx, actor, "trader.delete", id, "");
             ClusterEvents.publish(tx, pl, "TRADER_BINDINGS_RELOAD", "");
             return null;
+            }
         }).thenAccept(v -> bindings.values().removeIf(t -> t.equals(id)));
     }
 
@@ -155,19 +160,27 @@ public final class TraderService {
 
     public CompletableFuture<Void> bind(String actor, String key, String trader) {
         return pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "traders:bindings");
+            if (guard == null) throw new IllegalStateException("Trader bindings are being changed on another server");
+            try (guard) {
             Sql.execUpsert(tx, "INSERT INTO trader_bindings(npc_key,trader) VALUES(?,?)",
                     "npc_key", new String[]{"trader"}, key, trader);
             Audit.log(tx, actor, "trader.bind", trader, key);
             ClusterEvents.publish(tx, pl, "TRADER_BINDINGS_RELOAD", "");
             return null;
+            }
         }).thenAccept(v -> bindings.put(key, trader));
     }
 
     public CompletableFuture<Void> unbind(String key) {
         return pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "traders:bindings");
+            if (guard == null) throw new IllegalStateException("Trader bindings are being changed on another server");
+            try (guard) {
             Sql.exec(tx, "DELETE FROM trader_bindings WHERE npc_key=?", key);
             ClusterEvents.publish(tx, pl, "TRADER_BINDINGS_RELOAD", "");
             return null;
+            }
         }).thenAccept(v -> bindings.remove(key));
     }
 
