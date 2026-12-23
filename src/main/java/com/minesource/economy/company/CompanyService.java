@@ -4,6 +4,7 @@ import com.minesource.economy.company.CompanyModels.Company;
 import com.minesource.economy.company.CompanyModels.Member;
 import com.minesource.economy.company.CompanyModels.Product;
 import com.minesource.economy.core.Acct;
+import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
 import com.minesource.economy.core.Db;
@@ -1024,6 +1025,9 @@ public final class CompanyService {
     // ---------- periodic jobs ----------
     public void produce() {
         pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "company:production");
+            if (guard == null) return null;
+            try (guard) {
             long now = Sql.now(tx);
             for (Product pr : Sql.list(tx,
                     "SELECT * FROM company_products WHERE active=1 AND kind='PRODUCT' "
@@ -1072,6 +1076,7 @@ public final class CompanyService {
                 }
             }
             return null;
+            }
         });
     }
 
@@ -1079,6 +1084,9 @@ public final class CompanyService {
         long intervalMinutes = Math.max(1L, Math.min(525_600L,
                 pl.getConfig().getLong("companies.payroll-interval-minutes", 60L)));
         pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "company:payroll");
+            if (guard == null) return null;
+            try (guard) {
             long now = Sql.now(tx);
             long periodKey = Math.floorDiv(now, intervalMinutes * 60_000L);
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1", CompanyModels::company)) {
@@ -1118,6 +1126,7 @@ public final class CompanyService {
                 }
             }
             return null;
+            }
         });
     }
 
@@ -1192,6 +1201,9 @@ public final class CompanyService {
         long intervalHours = Math.max(1L, Math.min(8_760L,
                 pl.getConfig().getLong("companies.dividend-interval-hours", 24L)));
         pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "company:auto-dividends");
+            if (guard == null) return null;
+            try (guard) {
             long periodKey = Math.floorDiv(Sql.now(tx), intervalHours * 3_600_000L);
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1", CompanyModels::company)) {
                 if (c.autoDivPct().signum() <= 0) continue;
@@ -1230,6 +1242,7 @@ public final class CompanyService {
                 }
             }
             return null;
+            }
         });
     }
 
