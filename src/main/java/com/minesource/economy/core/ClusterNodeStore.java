@@ -29,6 +29,17 @@ public final class ClusterNodeStore {
         }
     }
 
+    /** Ensures the producer itself is included in an outbox fan-out, even before its first scheduled heartbeat. */
+    public static void touchOnline(Tx tx, String serverId, long now) throws SQLException {
+        if (serverId == null || !serverId.matches("[A-Za-z0-9_.:-]{1,128}") || now < 0) {
+            throw new IllegalArgumentException("Invalid cluster server identity");
+        }
+        Sql.exec(tx, "INSERT INTO cluster_nodes(server_id,started_at,heartbeat_at,state,metadata) "
+                        + "VALUES(?,?,?,'ONLINE','') ON CONFLICT(server_id) DO UPDATE SET "
+                        + "heartbeat_at=excluded.heartbeat_at,state='ONLINE'",
+                serverId, now, now);
+    }
+
     public static boolean markOffline(Tx tx, String serverId, long now) throws SQLException {
         return Sql.exec(tx, "UPDATE cluster_nodes SET state='OFFLINE',heartbeat_at=? WHERE server_id=?",
                 now, serverId) == 1;
