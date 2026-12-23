@@ -34,9 +34,11 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
         return future.exceptionallyCompose(error -> failed(error));
     }
 
-    private static String operationId(String id) {
-        if (id == null || id.isBlank() || id.length() > 128) {
-            throw new ApiException(ApiErrorCode.INVALID_ARGUMENT, "operationId must contain 1..128 characters");
+    private static String operationId(String id) { return operationId(id, 128); }
+
+    private static String operationId(String id, int maxLength) {
+        if (id == null || id.isBlank() || id.length() > maxLength) {
+            throw new ApiException(ApiErrorCode.INVALID_ARGUMENT, "operationId must contain 1.." + maxLength + " characters");
         }
         return id;
     }
@@ -280,7 +282,9 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
     private com.minesource.economy.market.MarketService marketService() {
         if (pl.module("markets") instanceof com.minesource.economy.market.MarketModule module && module.service() != null)
             return module.service();
-        throw new ApiException(ApiErrorCode.MODULE_DISABLED, "Markets module is disabled");
+        if (pl.module("shop") instanceof com.minesource.economy.market.ShopModule module && module.service() != null)
+            return module.service();
+        throw new ApiException(ApiErrorCode.MODULE_DISABLED, "Markets and shop modules are disabled");
     }
 
     private com.minesource.economy.ah.AuctionService auctionService() {
@@ -462,9 +466,10 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
     @Override public CompletableFuture<Void> depositTreasury(org.bukkit.entity.Player depositor,
             String currency, BigDecimal value, String operationId) {
         if (depositor == null) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Depositor is required"));
-        final com.minesource.economy.treasury.TreasuryService service; final String key;
-        try { service = treasuryService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
-        return typed(service.deposit(depositor, cur(currency), value, key));
+        final com.minesource.economy.treasury.TreasuryService service; final String key, resolved;
+        try { service = treasuryService(); key = operationId(operationId, 80); resolved = cur(currency); }
+        catch (RuntimeException e) { return failed(e); }
+        return typed(service.deposit(depositor, resolved, value, key));
     }
 
     @Override public CompletableFuture<BigDecimal> quoteTax(String kind, UUID subject, String currency, BigDecimal gross) {
