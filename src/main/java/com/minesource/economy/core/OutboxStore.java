@@ -91,4 +91,92 @@ public final class OutboxStore {
                         + "WHERE event_id=? AND state='LEASED' AND lease_owner=?",
                 maxAttempts, Math.max(0L, nextAttempt), safeError, eventId, workerId) == 1;
     }
+    public record Delivery(Event event, String consumerId) {}
+
+    /**
+     * Creates one durable delivery per recently-online server. A server that was
+     * offline during fan-out must perform a full state refresh when it rejoins.
+     */
+    public static int fanOutToOnlineNodes(Tx tx, String eventId, long now,
+                                          long heartbeatWindowMillis) throws SQLException {
+        if (eventId == null || eventId.isBlank() || now < 0
+                || heartbeatWindowMillis < 1_000L || heartbeatWindowMillis > 300_000L) {
+            throw new IllegalArgumentException("Invalid outbox fan-out request");
+        }
+        long cutoff = Math.max(0L, now - heartbeatWindowMillis);
+        java.util.List<String> consumers = Sql.list(tx,
+                "SELECT server_id FROM cluster_nodes WHERE state='ONLINE' AND heartbeat_at>=? ORDER BY server_id",
+                rs -> rs.getString(1), cutoff);
+        int created = 0;
+        for (String consumer : consumers) {
+            created += Sql.exec(tx,
+                    "INSERT OR IGNORE INTO cluster_outbox_deliveries(event_id,consumer_id,state,available_at) "
+                            + "VALUES(?,?,'PENDING',?)",
+                    eventId, consumer, now);
+        }
+        return created;
+    }
+
+    /** Claims an event addressed to this server; each server has an independent delivery lease. */
+    public static Delivery claimForConsumer(Tx tx, String consumerId, String workerId,
+                                            long now, long leaseMillis, int maxAttempts) throws SQLException {
+        if (consumerId == null || consumerId.isBlank() || consumerId.length() > 128
+                || workerId == null || workerId.isBlank() || workerId.length() > 128
+                || now < 0 || leaseMillis < 1_000L || leaseMillis > 300_000L
+                || maxAttempts < 1 || maxAttempts > 100) {
+            throw new IllegalArgumentException("Invalid per-server outbox lease");
+        }
+        Sql.exec(tx, "UPDATE cluster_outbox_deliveries SET state='DEAD',lease_owner='',lease_until=0,"
+                        + "last_error='Lease expired after maximum attempts' "
+                        + "WHERE consumer_id=? AND state='LEASED' AND lease_until<=? AND attempts>=?",
+                consumerId, now, maxAttempts);
+        Event event = Sql.one(tx,
+                "SELECT o.event_id,o.event_type,o.payload,o.created_at,d.attempts,d.lease_owner,d.lease_until "
+                        + "FROM cluster_outbox_deliveries d JOIN cluster_outbox o ON o.event_id=d.event_id "
+                        + "WHERE d.consumer_id=? AND d.attempts<? AND "
+                        + "((d.state='PENDING' AND d.available_at<=?) OR (d.state='LEASED' AND d.lease_until<=?)) "
+                        + "ORDER BY o.created_at,o.event_id LIMIT 1",
+                rs -> new Event(rs.getString(1), rs.getString(2), rs.getString(3),
+                        rs.getLong(4), rs.getInt(5), rs.getString(6), rs.getLong(7)),
+                consumerId, maxAttempts, now, now);
+        if (event == null) return null;
+        long until = Math.addExact(now, leaseMillis);
+        int changed = Sql.exec(tx,
+                "UPDATE cluster_outbox_deliveries SET state='LEASED',lease_owner=?,lease_until=?,attempts=attempts+1 "
+                        + "WHERE event_id=? AND consumer_id=? AND attempts<? AND "
+                        + "((state='PENDING' AND available_at<=?) OR (state='LEASED' AND lease_until<=?))",
+                workerId, until, event.eventId(), consumerId, maxAttempts, now, now);
+        if (changed != 1) return null;
+        Event leased = new Event(event.eventId(), event.eventType(), event.payload(),
+                event.createdAt(), event.attempts() + 1, workerId, until);
+        return new Delivery(leased, consumerId);
+    }
+
+    public static boolean acknowledgeForConsumer(Tx tx, String eventId, String consumerId,
+                                                 String workerId, long now) throws SQLException {
+        int changed = Sql.exec(tx,
+                "UPDATE cluster_outbox_deliveries SET state='DELIVERED',delivered_at=?,lease_owner='',"
+                        + "lease_until=0,last_error='' WHERE event_id=? AND consumer_id=? "
+                        + "AND state='LEASED' AND lease_owner=? AND lease_until>=?",
+                now, eventId, consumerId, workerId, now);
+        if (changed == 1) {
+            Sql.exec(tx, "UPDATE cluster_outbox SET state='DELIVERED',delivered_at=? "
+                            + "WHERE event_id=? AND NOT EXISTS(SELECT 1 FROM cluster_outbox_deliveries "
+                            + "WHERE event_id=? AND state<>'DELIVERED')",
+                    now, eventId, eventId);
+        }
+        return changed == 1;
+    }
+
+    public static boolean retryForConsumer(Tx tx, String eventId, String consumerId, String workerId,
+                                           long nextAttempt, String error, int maxAttempts) throws SQLException {
+        if (maxAttempts < 1 || maxAttempts > 100) throw new IllegalArgumentException("Invalid maxAttempts");
+        String safeError = error == null ? "" : error.substring(0, Math.min(1000, error.length()));
+        return Sql.exec(tx,
+                "UPDATE cluster_outbox_deliveries SET state=CASE WHEN attempts>=? THEN 'DEAD' ELSE 'PENDING' END,"
+                        + "available_at=?,lease_owner='',lease_until=0,last_error=? "
+                        + "WHERE event_id=? AND consumer_id=? AND state='LEASED' AND lease_owner=?",
+                maxAttempts, Math.max(0L, nextAttempt), safeError, eventId, consumerId, workerId) == 1;
+    }
+
 }
