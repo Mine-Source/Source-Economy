@@ -14,7 +14,7 @@ No configures dos servidores contra el mismo archivo SQLite ni declares una econ
 - `StorageBackend` separa la apertura/configuración de conexiones y checkpoints del coordinador `Db`.
 - `Tx.savepoint(...)`, `release(...)` y `rollbackTo(...)` usan la API JDBC `Savepoint` (`Connection.setSavepoint`, `releaseSavepoint` y `rollback(Savepoint)`), no sentencias SQL de savepoint específicas del motor.
 - `Sql.insert(...)` solicita claves generadas mediante `Statement.RETURN_GENERATED_KEYS`; ya no depende de `last_insert_rowid()` ni de una segunda consulta sobre el estado implícito de la conexión. Cada proveedor compartido deberá implementar y conservar esta semántica JDBC.
-- `SQLiteStorageBackend` conserva WAL, foreign keys, busy timeout y conexiones de lectura `query_only`.
+- `SQLiteStorageBackend` conserva WAL, foreign keys, busy timeout y conexiones de lectura `query_only`; también verifica sus propios archivos de backup (`integrity_check`, versión de esquema y `foreign_key_check`). `Db` delega esa verificación al backend en lugar de cargar directamente el driver SQLite.
 - Las migraciones de SQLite siguen siendo versionadas y se ejecutan antes de habilitar los módulos.
 - `cluster_outbox` conserva el evento canónico y `cluster_outbox_deliveries` crea una entrega/lease independiente para cada servidor con heartbeat reciente. El servidor productor se incluye incluso si todavía no completó su primer heartbeat programado. El consumidor debe deduplicar usando `event_id`.
 - Cada recibo económico completado genera un evento `ECONOMIC_OPERATION` en la misma transacción que el recibo. Si no se puede persistir el evento, tampoco se confirma esa transacción.
