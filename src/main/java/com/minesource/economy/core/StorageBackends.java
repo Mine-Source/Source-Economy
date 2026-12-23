@@ -12,6 +12,17 @@ final class StorageBackends {
                     + "Only SQLite is currently supported; MySQL/MariaDB/PostgreSQL require dialect-aware "
                     + "migrations and have intentionally not been activated.");
         }
-        return new SQLiteStorageBackend(StorageBackends.class.getClassLoader());
+        StorageBackend backend = new SQLiteStorageBackend(StorageBackends.class.getClassLoader());
+        if (plugin.getConfig().getBoolean("database.cluster.enabled", false)) {
+            String serverId = plugin.getConfig().getString("database.cluster.server-id", "");
+            if (serverId == null || !serverId.matches("[A-Za-z0-9_.:-]{1,128}")) {
+                throw new IllegalStateException("database.cluster.server-id must be a unique stable id when clustering is enabled.");
+            }
+            if (!backend.supportsSharedTransactions()) {
+                throw new IllegalStateException("Cluster mode requires a shared transactional SQL backend. "
+                        + "SQLite is local to one server and must never be shared between Minecraft instances.");
+            }
+        }
+        return backend;
     }
 }
