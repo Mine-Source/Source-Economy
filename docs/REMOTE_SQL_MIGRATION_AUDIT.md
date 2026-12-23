@@ -261,3 +261,5 @@ Se añadió `StorageBackend.verifySchema(Connection)`, invocado por `Db.open()` 
 - PostgreSQL: no se acepta ninguna constraint no validada en los schemas visibles de la conexión.
 
 Estas comprobaciones detectan degradaciones después de crear el esquema; no generan las migraciones ni sustituyen la verificación de las 93 reglas de triggers. Siguen siendo una defensa adicional y no una habilitación de los proveedores remotos.
+
+La comprobación MySQL/MariaDB de índices únicos también rechaza cualquier índice único con `SUB_PART` (índice por prefijo), no sólo columnas TEXT. Un índice de prefijo sobre `VARCHAR` no puede sustituir la unicidad de la clave completa y podría permitir colisiones lógicas o rechazar valores válidos de forma distinta.
