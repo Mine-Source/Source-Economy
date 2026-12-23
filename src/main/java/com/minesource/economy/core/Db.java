@@ -20,6 +20,9 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CancellationException;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -27,17 +30,40 @@ import java.util.logging.Level;
 /** SQLite access. A single writer thread serialises every transaction, which makes each one atomic and race free. */
 public final class Db {
     private final SourceEconomyPlugin plugin;
-    private static final int MAX_QUEUED_TRANSACTIONS = 2048;
-    private final ExecutorService exec;
+    private final ThreadPoolExecutor exec;
+    private final ThreadPoolExecutor readExec;
+    private final Set<Connection> readConnections = ConcurrentHashMap.newKeySet();
+    private final ThreadLocal<Connection> threadReadConnection = new ThreadLocal<>();
+    private volatile java.sql.Driver jdbcDriver;
+    private volatile String jdbcUrl;
     private volatile Connection conn;
     private File file;
+    private final AtomicLong rejectedWrites = new AtomicLong();
+    private final AtomicLong rejectedReads = new AtomicLong();
+    private final AtomicLong writeQueueWaitNanos = new AtomicLong();
+    private final AtomicLong writeExecutionNanos = new AtomicLong();
+    private final AtomicLong readQueueWaitNanos = new AtomicLong();
+    private final AtomicLong readExecutionNanos = new AtomicLong();
+
+    public record QueueStats(int writeQueued, int writeActive, long writeCompleted, long rejectedWrites,
+                             int readQueued, int readActive, long readCompleted, long rejectedReads,
+                             long avgWriteQueueWaitMicros, long avgWriteExecutionMicros,
+                             long avgReadQueueWaitMicros, long avgReadExecutionMicros) {}
 
     public Db(SourceEconomyPlugin plugin) {
         this.plugin = plugin;
+        int writeCapacity = Math.max(128, Math.min(8192, plugin.getConfig().getInt("database.write-queue-capacity", 2048)));
+        int readCapacity = Math.max(32, Math.min(2048, plugin.getConfig().getInt("database.read-queue-capacity", 256)));
+        int readThreads = Math.max(1, Math.min(4, plugin.getConfig().getInt("database.read-threads", 2)));
         this.exec = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
-                new java.util.concurrent.ArrayBlockingQueue<>(MAX_QUEUED_TRANSACTIONS), r -> {
-                    Thread t = new Thread(r, "SourceEconomy-DB");
-                    // A stuck JDBC call must not keep the Minecraft process alive after shutdown.
+                new java.util.concurrent.ArrayBlockingQueue<>(writeCapacity), r -> {
+                    Thread t = new Thread(r, "SourceEconomy-DB-Writer");
+                    t.setDaemon(true);
+                    return t;
+                }, new ThreadPoolExecutor.AbortPolicy());
+        this.readExec = new ThreadPoolExecutor(readThreads, readThreads, 0L, TimeUnit.MILLISECONDS,
+                new java.util.concurrent.ArrayBlockingQueue<>(readCapacity), r -> {
+                    Thread t = new Thread(r, "SourceEconomy-DB-Reader");
                     t.setDaemon(true);
                     return t;
                 }, new ThreadPoolExecutor.AbortPolicy());
@@ -66,7 +92,9 @@ public final class Db {
         }
         plugin.getLogger().info("SQLite JDBC " + driver.getMajorVersion() + "." + driver.getMinorVersion()
                 + " cargado desde " + driver.getClass().getProtectionDomain().getCodeSource());
-        conn = driver.connect("jdbc:sqlite:" + file.getAbsolutePath(), new java.util.Properties());
+        jdbcDriver = driver;
+        jdbcUrl = "jdbc:sqlite:" + file.getAbsolutePath();
+        conn = driver.connect(jdbcUrl, new java.util.Properties());
         if (conn == null) throw new SQLException("El controlador SQLite rechazó la URL de conexión");
         String synchronous = plugin.getConfig().getString("database.synchronous", "FULL");
         if (synchronous == null || !java.util.Set.of("FULL", "NORMAL").contains(synchronous.toUpperCase(java.util.Locale.ROOT))) {
@@ -119,20 +147,101 @@ public final class Db {
         }
     }
 
+    /** Serialized write transaction. Never use this path for report or dashboard reads. */
     public <T> CompletableFuture<T> tx(SqlFn<T> fn) {
         CompletableFuture<T> f = new CompletableFuture<>();
+        long queuedAt = System.nanoTime();
         try {
-            exec.execute(() -> runTx(fn, f, null));
+            exec.execute(() -> runTx(fn, f, null, queuedAt));
         } catch (RejectedExecutionException e) {
+            rejectedWrites.incrementAndGet();
             f.completeExceptionally(e);
         }
         return f;
     }
 
+    /**
+     * Bounded read-only transaction on an independent WAL connection. SQLite query_only
+     * makes accidental writes fail rather than silently bypassing the serialized writer.
+     */
+    public <T> CompletableFuture<T> read(SqlFn<T> fn) {
+        CompletableFuture<T> f = new CompletableFuture<>();
+        long queuedAt = System.nanoTime();
+        try {
+            readExec.execute(() -> runRead(fn, f, queuedAt));
+        } catch (RejectedExecutionException e) {
+            rejectedReads.incrementAndGet();
+            f.completeExceptionally(e);
+        }
+        return f;
+    }
+
+    private Connection readConnection() throws SQLException {
+        Connection current = threadReadConnection.get();
+        if (current != null && !current.isClosed()) return current;
+        java.sql.Driver driver = jdbcDriver;
+        String url = jdbcUrl;
+        if (driver == null || url == null) throw new SQLException("Database read pool is not initialized");
+        Connection opened = driver.connect(url, new java.util.Properties());
+        if (opened == null) throw new SQLException("SQLite rejected a read connection");
+        try (Statement statement = opened.createStatement()) {
+            statement.execute("PRAGMA query_only=ON");
+            statement.execute("PRAGMA foreign_keys=ON");
+            statement.execute("PRAGMA busy_timeout=500");
+        } catch (SQLException failure) {
+            try { opened.close(); } catch (SQLException ignored) {}
+            throw failure;
+        }
+        threadReadConnection.set(opened);
+        readConnections.add(opened);
+        return opened;
+    }
+
+    private <T> void runRead(SqlFn<T> fn, CompletableFuture<T> future, long queuedAt) {
+        long startedAt = System.nanoTime();
+        updateAverage(readQueueWaitNanos, startedAt - queuedAt);
+        Connection connection = null;
+        try {
+            connection = readConnection();
+            connection.setAutoCommit(false);
+            T result = fn.apply(new Tx(connection));
+            connection.commit();
+            connection.setAutoCommit(true);
+            future.complete(result);
+        } catch (Throwable failure) {
+            if (connection != null) {
+                try { connection.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
+                try { connection.setAutoCommit(true); } catch (SQLException reset) { failure.addSuppressed(reset); }
+                if (failure instanceof SQLException) {
+                    try { connection.close(); } catch (SQLException ignored) {}
+                    readConnections.remove(connection);
+                    threadReadConnection.remove();
+                }
+            }
+            future.completeExceptionally(failure);
+            if (!(failure instanceof EcoException)) plugin.getLogger().log(Level.WARNING, "Read-only database query failed", failure);
+            rethrowError(failure);
+        } finally {
+            updateAverage(readExecutionNanos, System.nanoTime() - startedAt);
+        }
+    }
+
+    private static void updateAverage(AtomicLong average, long sample) {
+        average.updateAndGet(old -> old == 0 ? sample : (old * 7L + sample) / 8L);
+    }
+
+    public QueueStats queueStats() {
+        return new QueueStats(exec.getQueue().size(), exec.getActiveCount(), exec.getCompletedTaskCount(), rejectedWrites.get(),
+                readExec.getQueue().size(), readExec.getActiveCount(), readExec.getCompletedTaskCount(), rejectedReads.get(),
+                writeQueueWaitNanos.get() / 1_000L, writeExecutionNanos.get() / 1_000L,
+                readQueueWaitNanos.get() / 1_000L, readExecutionNanos.get() / 1_000L);
+    }
+
     public <T> CancellableTransaction<T> txCancellable(SqlFn<T> fn) {
         CancellableTransaction<T> operation = new CancellableTransaction<>();
         try {
-            exec.execute(() -> runTx(fn, operation.future, operation.state));
+            long queuedAt = System.nanoTime();
+            exec.execute(() -> runTx(fn, operation.future, operation.state, queuedAt));
         } catch (RejectedExecutionException e) {
             operation.state.set(CancellableTransaction.DONE);
             operation.future.completeExceptionally(e);
@@ -140,7 +249,10 @@ public final class Db {
         return operation;
     }
 
-    private <T> void runTx(SqlFn<T> fn, CompletableFuture<T> f, AtomicInteger control) {
+    private <T> void runTx(SqlFn<T> fn, CompletableFuture<T> f, AtomicInteger control, long queuedAt) {
+        long startedAt = System.nanoTime();
+        updateAverage(writeQueueWaitNanos, startedAt - queuedAt);
+        try {
         if (control != null && !control.compareAndSet(
                 CancellableTransaction.QUEUED, CancellableTransaction.RUNNING)) {
             control.set(CancellableTransaction.DONE);
@@ -198,6 +310,9 @@ public final class Db {
             return;
         }
         f.complete(r);
+        } finally {
+            updateAverage(writeExecutionNanos, System.nanoTime() - startedAt);
+        }
     }
 
     private static void rethrowError(Throwable t) {
@@ -364,7 +479,27 @@ public final class Db {
     }
 
     public void shutdown() {
-        ThreadPoolExecutor pool = (ThreadPoolExecutor) exec;
+        // Stop accepting new analytics/report reads first. Let in-flight read callbacks enqueue
+        // any final write work before the serialized writer begins its own drain.
+        readExec.shutdown();
+        try {
+            if (!readExec.awaitTermination(30, TimeUnit.SECONDS)) {
+                plugin.getLogger().warning("Read pool did not drain within 30 seconds; closing it is deferred to avoid interrupting active JDBC work.");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            plugin.getLogger().severe("Read-pool shutdown interrupted; database connections will remain open rather than close under active queries.");
+            return;
+        }
+        if (readExec.isTerminated()) {
+            for (Connection readConnection : readConnections) {
+                try { readConnection.close(); } catch (SQLException e) {
+                    plugin.getLogger().log(Level.WARNING, "Closing read connection failed", e);
+                }
+            }
+            readConnections.clear();
+        }
+        ThreadPoolExecutor pool = exec;
         // Keep accepting completion-triggered refunds while the current queue drains.
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         int quietChecks = 0;
