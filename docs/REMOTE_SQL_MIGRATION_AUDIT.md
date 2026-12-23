@@ -96,3 +96,27 @@ Para PostgreSQL se conserva el predicado parcial original. Para MySQL/MariaDB se
 - `COLLATE NOCASE` en el índice de jugadores: debe reemplazarse por una collation case-insensitive compatible con el charset/collation configurado en cada motor o por una clave normalizada determinista. No se debe cambiar la unicidad de nombres sin auditar datos existentes.
 
 Estas traducciones son decisiones de implementación documentadas; aún no están implementadas ni ejecutadas contra servidores reales.
+
+## Call sites de upsert/insert-ignore revisados
+
+Se inspeccionaron los call sites de `Sql.execIgnore`, `Sql.execUpsert` y `Sql.execUpsertIncrement` en los servicios de bancos, mercados, tiendas de jugador, bolsa, comerciantes y tesorería, además de `Ledger`.
+
+| Tabla | Conflicto declarado | Clave única relevante observada | Riesgo MySQL/MariaDB |
+|---|---|---|---|
+| `balance_locks` | `owner_type,owner_id,currency` | PK compuesta | El no-op por duplicado conserva el comportamiento |
+| `balances` | `owner_type,owner_id,currency` | PK compuesta | Upsert de `amount` sobre la misma clave |
+| `bank_members` | `account,uuid` | PK compuesta | Otras claves únicas deben mantenerse revisadas si se agregan |
+| `bank_interest_runs` | `account,period_key` | PK compuesta; además `operation_id` único nullable | Duplicado de `operation_id` en otro periodo provoca fallo controlado y rollback, no un pago silencioso |
+| `market_limits` | `product_id,player` | PK compuesta | Upsert reemplaza ventana y contador |
+| `pshop_managers` | `shop_id,uuid` | PK compuesta | Upsert actualiza nombre |
+| `stock_history` | `company,ts` | PK compuesta | Upsert actualiza precio/volumen |
+| `stock_index` | `ts` | PK | Upsert actualiza valor/volumen |
+| `trader_bindings` | `npc_key` | PK | Upsert cambia trader asociado |
+| `trader_uses` | `offer_id,player` | PK compuesta | Incremento de usos y actualización de last_use |
+| `trader_command_deliveries` | `operation_id,ordinal` | UNIQUE compuesta | Insert-ignore no-op sólo para la entrega ya existente |
+| `reward_cooldowns` | `reward_id,player` | PK compuesta | Insert-ignore seguido de SELECT FOR UPDATE |
+| `treasury_votes` | `project_id,voter` | PK compuesta | Upsert reemplaza voto y timestamp |
+
+La tabla `bank_interest_runs` es el caso especial: tiene una segunda unicidad por recibo de operación. La lógica exige que el insert-ignore afecte exactamente una fila; cualquier colisión alternativa provoca excepción y revierte la transacción. Esto es importante porque MySQL/MariaDB no aceptan un target de conflicto específico en `ON DUPLICATE KEY UPDATE`.
+
+Esta tabla refleja los call sites recuperados y sus claves declaradas en el esquema actual; no autoriza aún el registro de providers remotos. Antes de activar los motores, hay que cerrar el inventario completo de constraints únicos y probar la semántica de cada colisión en los tres motores.
