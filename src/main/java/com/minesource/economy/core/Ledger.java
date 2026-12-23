@@ -104,7 +104,7 @@ public final class Ledger {
     private static void enqueueClusterCacheInvalidation(Tx tx, Acct account, String currency) throws SQLException {
         SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
         if (plugin == null || !plugin.getConfig().getBoolean("database.cluster.enabled", false)) return;
-        long now = System.currentTimeMillis();
+        long now = Sql.now(tx);
         String serverId = plugin.getConfig().getString("database.cluster.server-id", "").trim();
         ClusterNodeStore.touchOnline(tx, serverId, now);
         String eventId = "balance-cache:" + UUID.randomUUID();
@@ -122,7 +122,7 @@ public final class Ledger {
 
     private static void record(Tx tx, String type, Acct from, Acct to, String cur, BigDecimal amt,
                                BigDecimal fee, BigDecimal tax, String note, String operationId) throws SQLException {
-        long timestamp = System.currentTimeMillis();
+        long timestamp = Sql.now(tx);
         Sql.exec(tx, "INSERT INTO transactions(ts,type,from_type,from_id,to_type,to_id,currency,amount,fee,tax,note,operation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                 timestamp, type, from.type(), from.id(), to.type(), to.id(), cur, amt, fee, tax, note, operationId);
         // Publish only after commit: consumers observe durable journal entries and cannot cancel committed money.
