@@ -25,7 +25,7 @@ database:
     enabled: false
     # Debe ser único y estable por servidor cuando se habilite con un backend SQL compartido.
     server-id: ""
-    heartbeat-seconds: 15
+    heartbeat-seconds: 15 # intervalo limitado a 5-30 segundos
   # SQLite: una sola cola de escritura; las consultas analíticas usan conexiones WAL de solo lectura.
   read-threads: 2
   read-queue-capacity: 256
