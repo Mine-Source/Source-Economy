@@ -37,13 +37,20 @@ final class RedisSignalBus implements Closeable {
         this.plugin = plugin;
         this.onSignal = onSignal;
         this.host = plugin.getConfig().getString("database.redis.host", "127.0.0.1");
-        this.port = Math.max(1, Math.min(65535, plugin.getConfig().getInt("database.redis.port", 6379)));
+        int configuredPort = plugin.getConfig().getInt("database.redis.port", 6379);
+        this.port = configuredPort;
         this.username = plugin.getConfig().getString("database.redis.username", "");
         this.password = plugin.getConfig().getString("database.redis.password", "");
-        this.database = Math.max(0, Math.min(15, plugin.getConfig().getInt("database.redis.database", 0)));
+        int configuredDatabase = plugin.getConfig().getInt("database.redis.database", 0);
+        this.database = configuredDatabase;
         this.tls = plugin.getConfig().getBoolean("database.redis.tls", false);
         this.channel = plugin.getConfig().getString("database.redis.channel", "sourceeconomy:cluster");
         if (host == null || host.isBlank() || host.length() > 255
+                || host.chars().anyMatch(Character::isWhitespace)
+                || configuredPort < 1 || configuredPort > 65535
+                || configuredDatabase < 0 || configuredDatabase > 15
+                || username != null && username.length() > 256
+                || password != null && password.length() > 1024
                 || channel == null || !channel.matches("[A-Za-z0-9:_-]{1,128}")) {
             throw new IllegalArgumentException("Invalid Redis signal configuration");
         }
