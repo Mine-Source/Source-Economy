@@ -47,7 +47,12 @@ public final class MarketService {
     }
 
     public boolean isOpen(Market m) {
-        LocalDateTime now = LocalDateTime.now(zone());
+        return isOpenAt(m, System.currentTimeMillis());
+    }
+
+    /** Transactional checks use the shared SQL clock so nodes cannot disagree on market hours. */
+    private boolean isOpenAt(Market m, long epochMillis) {
+        LocalDateTime now = java.time.Instant.ofEpochMilli(epochMillis).atZone(zone()).toLocalDateTime();
         if (!m.days().isEmpty()) {
             String d = now.getDayOfWeek().name().substring(0, 3);
             boolean ok = false;
@@ -127,7 +132,9 @@ public final class MarketService {
     private Market loadMarket(Tx tx, String id, boolean bypass) throws SQLException {
         Market m = Sql.one(tx, "SELECT * FROM markets WHERE id=?", MarketModels::market, id);
         if (m == null || !m.enabled()) throw new EcoException("market-closed");
-        if (!bypass && !isOpen(m)) throw new EcoException("market-closed-hours", minToStr(m.openMin()), minToStr(m.closeMin()));
+        if (!bypass && !isOpenAt(m, Sql.now(tx))) {
+            throw new EcoException("market-closed-hours", minToStr(m.openMin()), minToStr(m.closeMin()));
+        }
         return m;
     }
 
