@@ -17,7 +17,7 @@ No configures dos servidores contra el mismo archivo SQLite ni declares una econ
 - `cluster_outbox` conserva el evento canónico y `cluster_outbox_deliveries` crea una entrega/lease independiente para cada servidor con heartbeat reciente. El servidor productor se incluye incluso si todavía no completó su primer heartbeat programado. El consumidor debe deduplicar usando `event_id`.
 - Cada recibo económico completado genera un evento `ECONOMIC_OPERATION` en la misma transacción que el recibo. Si no se puede persistir el evento, tampoco se confirma esa transacción.
 - `cluster_consumer_receipts` permite registrar una deduplicación por evento/consumidor dentro de la misma transacción SQL del efecto local. `OutboxStore.recordConsumerReceipt(...)` devuelve `false` si ya existe el recibo; debe llamarse en la misma `Tx` que modifica los datos. Esto no hace exactly-once una llamada externa ni un evento Bukkit.
-- `cluster_locks` conserva leases con tokens de fencing monotónicos. Un consumidor debe validar el token al aplicar su efecto; el lock por sí solo no garantiza exclusión frente a procesos pausados.
+- `cluster_locks` conserva leases con tokens de fencing monotónicos y `cluster_fences` mantiene el último token aceptado por recurso. El consumidor debe llamar `DistributedLockStore.fence(...)` en la misma transacción que su escritura protegida; un token antiguo no puede retroceder el watermark. El lock por sí solo no garantiza exclusión frente a procesos pausados.
 - `cluster_nodes` guarda presencia/heartbeat, pero un heartbeat vencido no demuestra por sí solo que un servidor haya muerto.
 
 ## Contrato de entrega
