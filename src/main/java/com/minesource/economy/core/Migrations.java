@@ -436,6 +436,15 @@ final class Migrations {
             // Durable outbox for external commands awarded by trader offers.
             "CREATE TABLE IF NOT EXISTS trader_command_deliveries(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL, ordinal INTEGER NOT NULL, player TEXT NOT NULL, player_name TEXT NOT NULL, command TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '', delivered_at INTEGER NOT NULL DEFAULT 0, UNIQUE(operation_id,ordinal))",
             "CREATE INDEX IF NOT EXISTS idx_trader_command_pending ON trader_command_deliveries(state,next_attempt,id)"
+        },
+        {
+            // Durable, database-backed coordination primitives. Redis is deliberately
+            // not authoritative; these rows remain recoverable from the SQL database.
+            "CREATE TABLE IF NOT EXISTS cluster_outbox(event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL, payload TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'PENDING', created_at INTEGER NOT NULL, available_at INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, lease_owner TEXT NOT NULL DEFAULT '', lease_until INTEGER NOT NULL DEFAULT 0, delivered_at INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '')",
+            "CREATE INDEX IF NOT EXISTS idx_cluster_outbox_dispatch ON cluster_outbox(state,available_at,lease_until,created_at)",
+            "CREATE TABLE IF NOT EXISTS cluster_locks(lock_name TEXT PRIMARY KEY, owner_id TEXT NOT NULL, fencing_token INTEGER NOT NULL, expires_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS cluster_nodes(server_id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL, state TEXT NOT NULL, metadata TEXT NOT NULL DEFAULT '')",
+            "CREATE INDEX IF NOT EXISTS idx_cluster_nodes_heartbeat ON cluster_nodes(state,heartbeat_at)"
         }
     };
 
