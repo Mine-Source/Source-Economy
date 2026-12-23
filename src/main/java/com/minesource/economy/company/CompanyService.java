@@ -178,7 +178,7 @@ public final class CompanyService {
 
     static void book(Tx tx, String company, String kind, BigDecimal amount, String note) throws SQLException {
         Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,?,?,?)",
-                company, System.currentTimeMillis(), kind, amount, note);
+                company, Sql.now(tx), kind, amount, note);
     }
 
     private static void inventoryBook(Tx tx, String company, long productId, String kind,
@@ -186,7 +186,7 @@ public final class CompanyService {
         if (quantity <= 0 || totalCost == null) throw new EcoException("invalid-amount");
         Sql.exec(tx, "INSERT INTO company_inventory_ledger(company,product_id,ts,kind,quantity,total_cost,operation_id) "
                         + "VALUES(?,?,?,?,?,?,?)",
-                company, productId, System.currentTimeMillis(), kind, quantity, totalCost, operationId);
+                company, productId, Sql.now(tx), kind, quantity, totalCost, operationId);
     }
 
     private static void adjustDistributableProfit(Tx tx, String company, BigDecimal delta) throws SQLException {
@@ -288,9 +288,9 @@ public final class CompanyService {
                         "COMPANY_CREATE", cleanName, operationId);
             }
             Sql.exec(tx, "INSERT INTO companies(id,name,ticker,industry,description,kind,ceo,currency,total_shares,price,prev_price,created,icon) VALUES(?,?,?,?,?,'PLAYER',?,?,?,?,?,?,?)",
-                    cid, cleanName, t, "General", "", id, cur, shares, price, price, System.currentTimeMillis(), "GOLD_BLOCK");
+                    cid, cleanName, t, "General", "", id, cur, shares, price, price, Sql.now(tx), "GOLD_BLOCK");
             Sql.exec(tx, "INSERT INTO company_members(company,uuid,name,role,flags,hired) VALUES(?,?,?,'CEO',?,?)",
-                    cid, id, pname, CompanyModels.defaultFlags("CEO"), System.currentTimeMillis());
+                    cid, id, pname, CompanyModels.defaultFlags("CEO"), Sql.now(tx));
             Sql.exec(tx, "INSERT INTO holdings(owner,company,shares,avg_cost) VALUES(?,?,?,?)", id, cid, shares, price);
             OperationStore.complete(tx, operationId, cid);
             tx.afterCommit(() -> currencyOf.put(cid, cur));
@@ -334,7 +334,7 @@ public final class CompanyService {
                                                     produceCost.multiply(BigDecimal.valueOf(Math.max(0, product.stock()))));
                                             Sql.exec(tx, "UPDATE company_products SET produce_cost=?,stock_cost=?,stock_cost_known=1,last_produce=? "
                                                             + "WHERE id=? AND stock_cost_known=0",
-                                                    produceCost, openingCost, System.currentTimeMillis(), product.id());
+                                                    produceCost, openingCost, Sql.now(tx), product.id());
                                             Sql.exec(tx, "UPDATE company_inventory_ledger SET total_cost=? "
                                                             + "WHERE product_id=? AND kind='CONTRIBUTION' AND ts=0",
                                                     openingCost, product.id());
@@ -391,7 +391,7 @@ public final class CompanyService {
 
                 Sql.exec(tx, "INSERT INTO companies(id,name,ticker,industry,description,kind,ceo,currency,total_shares,price,prev_price,listed,ipo_remaining,ipo_price,auto_div_pct,created,icon) VALUES(?,?,?,?,?,'DEFAULT','',?,?,?,?,1,?,?,?,?,?)",
                         id, name, ticker, industry, description, cur, shares, price, price, shares, price, div,
-                        System.currentTimeMillis(), icon);
+                        Sql.now(tx), icon);
                 if (capital.signum() > 0) {
                     Ledger.transfer(tx, Acct.SYSTEM, Acct.company(id), cur, capital, "COMPANY_CAPITAL", id);
                     book(tx, id, "CAPITAL", capital, "capital inicial");
@@ -426,7 +426,7 @@ public final class CompanyService {
                                     "INSERT INTO company_products(company,kind,name,material,price,stock,stock_cost,stock_cost_known,description,produce_amount,produce_interval_min,produce_cap,produce_cost,last_produce) "
                                             + "VALUES(?,'PRODUCT',?,?,?,?,?,1,?,?,?,?,?,?)",
                                     id, Inv.pretty(material), material.name(), productPrice, stock, initialStockCost, "",
-                                    produceAmount, produceInterval, produceCap, produceCost, System.currentTimeMillis());
+                                    produceAmount, produceInterval, produceCap, produceCost, Sql.now(tx));
                             if (stock > 0) inventoryBook(tx, id, productId, "CONTRIBUTION", stock, initialStockCost, null);
                         } catch (RuntimeException invalidProduct) {
                             pl.getLogger().warning("Se omitió un producto predeterminado de '" + id + "': " + invalidProduct.getMessage());
@@ -615,7 +615,7 @@ public final class CompanyService {
             Players.Ref r = Players.require(tx, target);
             if (Sql.count(tx, "SELECT COUNT(*) FROM company_members WHERE company=? AND uuid=?", id, r.uuid().toString()) > 0) throw new EcoException("company-already-member");
             if (Sql.count(tx, "SELECT COUNT(*) FROM company_members WHERE company=?", id) >= pl.getConfig().getInt("companies.max-members", 50)) throw new EcoException("company-full");
-            Sql.exec(tx, "INSERT INTO company_members(company,uuid,name,role,salary,flags,hired) VALUES(?,?,?,?,?,?,?)", id, r.uuid(), r.name(), role, Money.scale(c.currency(), salary), CompanyModels.defaultFlags(role), System.currentTimeMillis());
+            Sql.exec(tx, "INSERT INTO company_members(company,uuid,name,role,salary,flags,hired) VALUES(?,?,?,?,?,?,?)", id, r.uuid(), r.name(), role, Money.scale(c.currency(), salary), CompanyModels.defaultFlags(role), Sql.now(tx));
             tx.afterCommit(() -> { Player tp = Bukkit.getPlayer(r.uuid()); if (tp != null) Msg.send(tp, "company-hired", c.name(), role); });
             return null;
         });
@@ -758,7 +758,7 @@ public final class CompanyService {
                     "INSERT INTO company_products(company,kind,name,item_data,material,price,stock,stock_cost,stock_cost_known,description,command,last_produce) "
                             + "VALUES(?,?,?,?,?,?,?,?,1,?,?,?)",
                     id, kind, name, data, mat, scaledPrice,
-                    kind.equals("SERVICE") ? -1 : stock, totalCost, "", command, System.currentTimeMillis());
+                    kind.equals("SERVICE") ? -1 : stock, totalCost, "", command, Sql.now(tx));
             if (stock > 0) inventoryBook(tx, id, productId,
                     totalCost.signum() > 0 ? "PURCHASE" : "CONTRIBUTION",
                     stock, totalCost, operation == null ? null : operation.operationId());
@@ -818,7 +818,7 @@ public final class CompanyService {
                     ? Money.scale(company.currency(), baseCost.add(totalCost)) : BigDecimal.ZERO;
             // Product.stock is read as a Java int; reject deposits that would overflow it or heal corrupt stock.
             long nextLastProduce = !pr.stockCostKnown() && nextCostKnown
-                    ? System.currentTimeMillis() : pr.lastProduce();
+                    ? Sql.now(tx) : pr.lastProduce();
             int changed = Sql.exec(tx,
                     "UPDATE company_products SET stock=stock+?,stock_cost=?,stock_cost_known=?,last_produce=? "
                             + "WHERE id=? AND active=1 AND stock>=0 AND stock<=? AND stock_cost=? AND stock_cost_known=?",
@@ -915,7 +915,7 @@ public final class CompanyService {
             if (item) {
                 // Keep the stock deduction conditional even though the product was read in this transaction.
                 long nextLastProduce = !pr.stockCostKnown() && remainingCostKnown
-                        ? System.currentTimeMillis() : pr.lastProduce();
+                        ? Sql.now(tx) : pr.lastProduce();
                 int changed = Sql.exec(tx,
                         "UPDATE company_products SET stock=stock-?,stock_cost=?,stock_cost_known=?,last_produce=? "
                                 + "WHERE id=? AND active=1 AND stock>=? AND stock_cost=? AND stock_cost_known=?",
@@ -1215,7 +1215,7 @@ public final class CompanyService {
         book(tx, c.id(), "DIVIDEND", total.negate(), "dividendo " + perShare.stripTrailingZeros().toPlainString() + "/acción");
         adjustDistributableProfit(tx, c.id(), total.negate());
         Sql.exec(tx, "INSERT INTO dividends(company,ts,per_share,total,holders,operation_id) VALUES(?,?,?,?,?,?)",
-                c.id(), System.currentTimeMillis(), perShare, total, n, operationId);
+                c.id(), Sql.now(tx), perShare, total, n, operationId);
         return total;
     }
 
@@ -1381,7 +1381,7 @@ public final class CompanyService {
             }
             String cid = t.toLowerCase(java.util.Locale.ROOT);
             Sql.exec(tx, "INSERT INTO companies(id,name,ticker,industry,description,kind,ceo,currency,total_shares,price,prev_price,listed,ipo_remaining,ipo_price,created,icon) VALUES(?,?,?,?,?,'DEFAULT','',?,?,?,?,1,?,?,?,?)",
-                    cid, cleanName, t, industry, "", cur, shares, scaledPrice, scaledPrice, shares, scaledPrice, System.currentTimeMillis(), "GOLD_BLOCK");
+                    cid, cleanName, t, industry, "", cur, shares, scaledPrice, scaledPrice, shares, scaledPrice, Sql.now(tx), "GOLD_BLOCK");
             if (scaledCapital.signum() > 0) {
                 Ledger.transferLinked(tx, Acct.SYSTEM, Acct.company(cid), cur, scaledCapital, "COMPANY_CAPITAL", cid, operationId);
                 book(tx, cid, "CAPITAL", scaledCapital, "capital inicial");
@@ -1405,7 +1405,7 @@ public final class CompanyService {
             String nu = r.uuid().toString();
             if (!c.ceo().isEmpty() && !c.ceo().equals(nu)) Sql.exec(tx, "UPDATE company_members SET role='DIRECTOR', flags=? WHERE company=? AND uuid=?", CompanyModels.defaultFlags("DIRECTOR"), id, c.ceo());
             if (Sql.count(tx, "SELECT COUNT(*) FROM company_members WHERE company=? AND uuid=?", id, nu) == 0)
-                Sql.exec(tx, "INSERT INTO company_members(company,uuid,name,role,flags,hired) VALUES(?,?,?,'CEO',?,?)", id, nu, r.name(), CompanyModels.defaultFlags("CEO"), System.currentTimeMillis());
+                Sql.exec(tx, "INSERT INTO company_members(company,uuid,name,role,flags,hired) VALUES(?,?,?,'CEO',?,?)", id, nu, r.name(), CompanyModels.defaultFlags("CEO"), Sql.now(tx));
             else Sql.exec(tx, "UPDATE company_members SET role='CEO', flags=? WHERE company=? AND uuid=?", CompanyModels.defaultFlags("CEO"), id, nu);
             Sql.exec(tx, "UPDATE companies SET ceo=? WHERE id=?", nu, id);
             Audit.log(tx, actor, "company.set-ceo", id, r.name());
