@@ -482,7 +482,19 @@ final class Migrations {
             c.setAutoCommit(false);
             try (Statement s = c.createStatement()) {
                 for (String sql : STEPS[v]) s.execute(sql);
-                s.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('schema_version','" + (v + 1) + "')");
+                try (java.sql.PreparedStatement update = c.prepareStatement(
+                        "UPDATE meta SET value=? WHERE key='schema_version'")) {
+                    update.setString(1, Integer.toString(v + 1));
+                    if (update.executeUpdate() == 0) {
+                        try (java.sql.PreparedStatement insert = c.prepareStatement(
+                                "INSERT INTO meta(key,value) VALUES('schema_version',?)")) {
+                            insert.setString(1, Integer.toString(v + 1));
+                            if (insert.executeUpdate() != 1) {
+                                throw new SQLException("Could not persist schema version " + (v + 1));
+                            }
+                        }
+                    }
+                }
                 c.commit();
             } catch (SQLException e) {
                 c.rollback();
