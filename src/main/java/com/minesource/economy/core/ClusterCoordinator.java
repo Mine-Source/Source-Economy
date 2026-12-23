@@ -57,6 +57,10 @@ final class ClusterCoordinator {
             coordinator.heartbeat();
             coordinator.poll();
             return coordinator;
+        } catch (RuntimeException | Error failure) {
+            coordinator.stop();
+            throw failure;
+        }
     }
 
     void publishWakeup(String eventId) {
