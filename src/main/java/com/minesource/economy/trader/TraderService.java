@@ -143,7 +143,8 @@ public final class TraderService {
 
     public CompletableFuture<Void> bind(String actor, String key, String trader) {
         return pl.db().tx(tx -> {
-            Sql.exec(tx, "INSERT OR REPLACE INTO trader_bindings(npc_key,trader) VALUES(?,?)", key, trader);
+            Sql.execUpsert(tx, "INSERT INTO trader_bindings(npc_key,trader) VALUES(?,?)",
+                    "npc_key", new String[]{"trader"}, key, trader);
             Audit.log(tx, actor, "trader.bind", trader, key);
             return null;
         }).thenAccept(v -> bindings.put(key, trader));
@@ -249,8 +250,9 @@ public final class TraderService {
                 Mailbox.add(tx, id, o.resItem(), o.resItemAmt(), "trader:" + t.name(), operationId + ":item-reward");
             }
 
-            Sql.exec(tx, "INSERT INTO trader_uses(offer_id,player,uses,last_use) VALUES(?,?,1,?) "
-                            + "ON CONFLICT(offer_id,player) DO UPDATE SET uses=uses+1, last_use=excluded.last_use",
+            Sql.execUpsertIncrement(tx,
+                    "INSERT INTO trader_uses(offer_id,player,uses,last_use) VALUES(?,?,1,?)",
+                    "offer_id,player", new String[]{"uses"}, new String[]{"last_use"},
                     o.id(), id.toString(), now);
             if (o.globalStock() > 0) Sql.exec(tx, "UPDATE trader_offers SET global_stock=global_stock-1 WHERE id=?", o.id());
 
@@ -260,9 +262,10 @@ public final class TraderService {
                 for (String command : cmds) {
                     String line = command.trim();
                     if (line.isEmpty()) continue;
-                    Sql.exec(tx, "INSERT INTO trader_command_deliveries(operation_id,ordinal,player,player_name,command,state,attempts,next_attempt,last_error,delivered_at) "
-                                    + "VALUES(?,?,?,?,?,'PENDING',0,0,'',0) ON CONFLICT(operation_id,ordinal) DO NOTHING",
-                            operationId, ordinal++, id.toString(), playerName, line);
+                    Sql.execIgnore(tx,
+                            "INSERT INTO trader_command_deliveries(operation_id,ordinal,player,player_name,command,state,attempts,next_attempt,last_error,delivered_at) "
+                                    + "VALUES(?,?,?,?,?,'PENDING',0,0,'',0)",
+                            "operation_id,ordinal", operationId, ordinal++, id.toString(), playerName, line);
                 }
             }
             for (ItemOperation operation : operations) Mailbox.commitItemOperation(tx, operation);
