@@ -281,7 +281,7 @@ final class ClusterCoordinator {
                                     continueDrain();
                                 }
                             });
-                } catch (Throwable failure) {
+                } catch (RuntimeException failure) {
                     retry(delivery, failure);
                 }
             });
