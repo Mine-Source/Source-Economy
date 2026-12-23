@@ -69,9 +69,21 @@ public final class DistributedLockStore {
                 "SELECT last_token FROM cluster_fences WHERE resource_key=? AND owner_id=?",
                 rs -> rs.getLong(1), resourceKey, lease.ownerId());
         if (currentToken != null) return currentToken == lease.fencingToken();
-        return Sql.execIgnore(tx,
+        int inserted = Sql.execIgnore(tx,
                 "INSERT INTO cluster_fences(resource_key,last_token,owner_id,updated_at) VALUES(?,?,?,?)",
-                "resource_key", resourceKey, lease.fencingToken(), lease.ownerId(), now) == 1;
+                "resource_key", resourceKey, lease.fencingToken(), lease.ownerId(), now);
+        if (inserted == 1) return true;
+        // A concurrent first insert may have won with an older token after our UPDATE
+        // saw no row. Retry the monotonic advance before declaring this lease stale.
+        int racedUpdate = Sql.exec(tx,
+                "UPDATE cluster_fences SET last_token=?,owner_id=?,updated_at=? "
+                        + "WHERE resource_key=? AND last_token<?",
+                lease.fencingToken(), lease.ownerId(), now, resourceKey, lease.fencingToken());
+        if (racedUpdate == 1) return true;
+        Long racedToken = Sql.one(tx,
+                "SELECT last_token FROM cluster_fences WHERE resource_key=? AND owner_id=?",
+                rs -> rs.getLong(1), resourceKey, lease.ownerId());
+        return racedToken != null && racedToken == lease.fencingToken();
     }
 
     public static boolean release(Tx tx, Lease lease, long now) throws SQLException {
