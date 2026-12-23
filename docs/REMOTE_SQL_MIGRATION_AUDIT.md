@@ -120,3 +120,17 @@ Se inspeccionaron los call sites de `Sql.execIgnore`, `Sql.execUpsert` y `Sql.ex
 La tabla `bank_interest_runs` es el caso especial: tiene una segunda unicidad por recibo de operación. La lógica exige que el insert-ignore afecte exactamente una fila; cualquier colisión alternativa provoca excepción y revierte la transacción. Esto es importante porque MySQL/MariaDB no aceptan un target de conflicto específico en `ON DUPLICATE KEY UPDATE`.
 
 Esta tabla refleja los call sites recuperados y sus claves declaradas en el esquema actual; no autoriza aún el registro de providers remotos. Antes de activar los motores, hay que cerrar el inventario completo de constraints únicos y probar la semántica de cada colisión en los tres motores.
+
+### Call sites adicionales de recibos y coordinación
+
+Se revisaron también `AnalyticsService`, `MailboxStore`, `OperationStore` y `OutboxStore`:
+
+- `analytics(ts,currency)`: upsert contra PK compuesta `(ts,currency)`.
+- `item_operations(operation_id)`: upsert contra PK `operation_id`; la ruta comprueba previamente el recibo existente y valida que coincidan propietario, huella, cantidad, baseline y estado antes de consolidar.
+- `mailbox_quarantine(pending_item_id)`: insert-ignore contra UNIQUE `pending_item_id`; conserva una sola cuarentena por pending item.
+- `economic_operations(operation_id)`: insert-ignore contra PK `operation_id`; después de una colisión se lee el recibo duradero y se valida fingerprint/kind para detectar reutilización de clave.
+- `cluster_outbox(event_id)`: insert-ignore contra PK `event_id`; tras una colisión se compara el evento persistido para detectar colisión de identidad/payload.
+- `cluster_consumer_receipts(event_id,consumer_id)`: insert-ignore contra PK compuesta.
+- `cluster_outbox_deliveries(event_id,consumer_id)`: fanout insert-ignore contra PK compuesta.
+
+No se identificó en estos call sites una segunda clave UNIQUE capaz de producir una colisión alternativa a la clave declarada, según las definiciones de tabla revisadas. Se debe volver a comprobar esta condición si el esquema añade constraints únicos.
