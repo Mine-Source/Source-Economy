@@ -77,7 +77,7 @@ public final class TraderService {
     }
 
     public CompletableFuture<Map<Long, Integer>> uses(UUID p, String trader) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             Map<Long, Integer> m = new ConcurrentHashMap<>();
             for (long[] r : Sql.list(tx, "SELECT u.offer_id,u.uses FROM trader_uses u JOIN trader_offers o ON o.id=u.offer_id WHERE o.trader=? AND u.player=?", rs -> new long[]{rs.getLong(1), rs.getLong(2)}, trader, p.toString())) m.put(r[0], (int) r[1]);
             return m;
@@ -86,7 +86,7 @@ public final class TraderService {
 
     /** offer id -> last use timestamp for this player (for cooldown display). */
     public CompletableFuture<Map<Long, Long>> lastUses(UUID p, String trader) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             Map<Long, Long> m = new ConcurrentHashMap<>();
             for (long[] r : Sql.list(tx, "SELECT u.offer_id,u.last_use FROM trader_uses u JOIN trader_offers o ON o.id=u.offer_id WHERE o.trader=? AND u.player=?", rs -> new long[]{rs.getLong(1), rs.getLong(2)}, trader, p.toString())) m.put(r[0], r[1]);
             return m;
