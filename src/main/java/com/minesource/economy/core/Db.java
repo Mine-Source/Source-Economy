@@ -433,8 +433,14 @@ public final class Db {
             return;
         }
 
-        try { c.setAutoCommit(true); } catch (SQLException e) {
-            plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e);
+        try {
+            c.setAutoCommit(true);
+        } catch (SQLException resetFailure) {
+            plugin.getLogger().log(Level.SEVERE, "Could not restore writer connection after commit; discarding it", resetFailure);
+            if (conn == c) conn = null;
+            try { c.close(); } catch (SQLException closeFailure) {
+                resetFailure.addSuppressed(closeFailure);
+            }
         }
         // The commit already happened: a failure in post-commit hooks must never be reported as a failed transaction.
         try {
