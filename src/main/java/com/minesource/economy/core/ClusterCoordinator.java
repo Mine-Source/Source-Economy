@@ -93,6 +93,9 @@ final class ClusterCoordinator {
 
     private void dispatch(OutboxStore.Delivery delivery) {
         try {
+            if ("BALANCE_INVALIDATE".equals(delivery.event().eventType())) {
+                Ledger.CACHE.remove(delivery.event().payload());
+            }
             plugin.getServer().getPluginManager().callEvent(
                     new ClusterOutboxEvent(delivery.event(), delivery.consumerId()));
             plugin.db().txCritical(tx -> OutboxStore.acknowledgeForConsumer(tx,
