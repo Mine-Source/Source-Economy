@@ -1,0 +1,153 @@
+package com.minesource.economy.core;
+
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Explicit translator for the current SQLite migration catalog to PostgreSQL.
+ * It accepts only the known, single-statement migration grammar; unknown SQLite
+ * constructs fail closed instead of being forwarded to PostgreSQL unchanged.
+ */
+final class PostgreSqlMigrationDialect {
+    private static final Pattern TRIGGER = Pattern.compile(
+            "^\\s*CREATE\\s+TRIGGER(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+"
+                    + "(BEFORE|AFTER|INSTEAD\\s+OF)\\s+"
+                    + "(INSERT|UPDATE(?:\\s+OF\\s+[A-Za-z0-9_, ]+)?|DELETE)\\s+ON\\s+"
+                    + "([A-Za-z_][A-Za-z0-9_]*)\\s*(?:WHEN\\s+([\\s\\S]*?))?\\s+"
+                    + "BEGIN\\s+SELECT\\s+RAISE\\s*\\(\\s*ABORT\\s*,\\s*'((?:''|[^'])*)'\\s*\\)\\s*;\\s*END\\s*;?\\s*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern DROP_TRIGGER = Pattern.compile(
+            "^\\s*DROP\\s+TRIGGER(?:\\s+IF\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*;?\\s*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern GLOB = Pattern.compile(
+            "([A-Za-z_][A-Za-z0-9_.]*)\\s+GLOB\\s+'((?:''|[^'])*)'",
+            Pattern.CASE_INSENSITIVE);
+    private static final String ZERO_64 = "0000000000000000000000000000000000000000000000000000000000000000";
+
+    private PostgreSqlMigrationDialect() {}
+
+    static Map<String, String> collectTriggerTables(String[][] steps) throws SQLException {
+        Map<String, String> tables = new HashMap<>();
+        for (String[] step : steps) {
+            for (String sql : step) {
+                Matcher matcher = TRIGGER.matcher(sql);
+                if (matcher.matches()) {
+                    String previous = tables.putIfAbsent(matcher.group(1), matcher.group(4));
+                    if (previous != null && !previous.equalsIgnoreCase(matcher.group(4))) {
+                        throw new SQLException("Trigger name is reused on different tables: " + matcher.group(1));
+                    }
+                }
+            }
+        }
+        return Map.copyOf(tables);
+    }
+
+    static List<String> translate(String sql, Map<String, String> triggerTables) throws SQLException {
+        Matcher trigger = TRIGGER.matcher(sql);
+        if (trigger.matches()) return translateTrigger(trigger);
+
+        Matcher drop = DROP_TRIGGER.matcher(sql);
+        if (drop.matches()) {
+            String name = drop.group(1);
+            String table = triggerTables.get(name);
+            if (table == null) throw new SQLException("Cannot resolve table for SQLite trigger drop: " + name);
+            return List.of("DROP TRIGGER IF EXISTS " + name + " ON " + table);
+        }
+
+        String translated = translateExpressions(sql);
+        if (translated.matches("(?is).*\\b(?:AUTOINCREMENT|GLOB|COLLATE\\s+NOCASE|RAISE\\s*\\(|INSERT\\s+OR\\s+(?:IGNORE|REPLACE))\\b.*")) {
+            throw new SQLException("Untranslated SQLite-only migration syntax remains: " + sql);
+        }
+        return List.of(translated);
+    }
+
+    private static List<String> translateTrigger(Matcher trigger) throws SQLException {
+        String name = trigger.group(1);
+        String timing = trigger.group(2).replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT);
+        String event = trigger.group(3).replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT);
+        String table = trigger.group(4);
+        String condition = trigger.group(5);
+        String message = trigger.group(6).replace("''", "'");
+        if (!"BEFORE".equals(timing) || "INSTEAD OF".equals(timing)) {
+            throw new SQLException("Unsupported PostgreSQL trigger timing for " + name + ": " + timing);
+        }
+        if (event.startsWith("UPDATE OF ")) {
+            String columns = event.substring("UPDATE OF ".length());
+            for (String column : columns.split(",")) {
+                if (!column.trim().matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                    throw new SQLException("Invalid UPDATE OF column in trigger " + name);
+                }
+            }
+        }
+        String function = "source_economy_fn_" + name;
+        if (function.length() > 63) throw new SQLException("PostgreSQL function identifier exceeds 63 characters: " + function);
+        StringBuilder body = new StringBuilder("CREATE OR REPLACE FUNCTION ").append(function)
+                .append("() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ");
+        if (condition != null && !condition.isBlank()) {
+            body.append("IF (").append(translateExpressions(condition)).append(") THEN ");
+        }
+        body.append("RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = '")
+                .append(message.replace("'", "''")).append("';");
+        if (condition != null && !condition.isBlank()) body.append(" END IF;");
+        body.append(" RETURN ").append("DELETE".equals(event) ? "OLD" : "NEW").append("; END; $$");
+
+        String createTrigger = "CREATE TRIGGER " + name + " " + timing + " " + event
+                + " ON " + table + " FOR EACH ROW EXECUTE FUNCTION " + function + "()";
+        return List.of("DROP TRIGGER IF EXISTS " + name + " ON " + table, body.toString(), createTrigger);
+    }
+
+    private static String translateExpressions(String sql) throws SQLException {
+        Matcher glob = GLOB.matcher(sql);
+        StringBuffer globbed = new StringBuffer();
+        while (glob.find()) {
+            String expression = glob.group(1) + " ~ '" + globToRegex(glob.group(2).replace("''", "'")).replace("'", "''") + "'";
+            glob.appendReplacement(globbed, Matcher.quoteReplacement(expression));
+        }
+        glob.appendTail(globbed);
+        String translated = globbed.toString();
+
+        translated = translated.replaceAll("(?i)\\bINTEGER\\s+PRIMARY\\s+KEY\\s+AUTOINCREMENT\\b",
+                "BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY");
+        translated = translated.replaceAll("(?i)\\bAUTOINCREMENT\\b", "");
+        translated = translated.replaceAll("(?i)\\bINTEGER\\b", "BIGINT");
+        translated = translated.replaceAll("(?i)\\bREAL\\b", "DOUBLE PRECISION");
+        translated = translated.replaceAll("(?i)\\bMAX\\s*\\(([^(),]+),\\s*([^()]+)\\)",
+                "GREATEST($1,$2)");
+        translated = translated.replaceAll("(?i)printf\\s*\\(\\s*'%064d'\\s*,\\s*0\\s*\\)",
+                "'" + ZERO_64 + "'");
+        translated = translated.replaceAll("(?i)([A-Za-z_][A-Za-z0-9_]*)\\s+COLLATE\\s+NOCASE",
+                "LOWER($1)");
+        translated = translated.replaceAll("(?i)\\bIS\\s+NOT\\s+(?!NULL\\b)", "IS DISTINCT FROM");
+        return translated;
+    }
+
+    private static String globToRegex(String glob) throws SQLException {
+        StringBuilder regex = new StringBuilder("^");
+        for (int i = 0; i < glob.length(); i++) {
+            char ch = glob.charAt(i);
+            if (ch == '*') {
+                regex.append(".*");
+            } else if (ch == '?') {
+                regex.append('.');
+            } else if (ch == '[') {
+                int end = glob.indexOf(']', i + 1);
+                if (end < 0) throw new SQLException("Invalid SQLite GLOB character class: " + glob);
+                String characterClass = glob.substring(i + 1, end);
+                if (characterClass.isEmpty()) throw new SQLException("Empty SQLite GLOB character class: " + glob);
+                if (characterClass.charAt(0) == '^') regex.append('[').append(characterClass).append(']');
+                else if (characterClass.charAt(0) == '!') regex.append("[^").append(characterClass.substring(1)).append(']');
+                else regex.append('[').append(characterClass).append(']');
+                i = end;
+            } else {
+                if ("\\\\.^$|(){}+".indexOf(ch) >= 0) regex.append('\\\\');
+                regex.append(ch);
+            }
+        }
+        return regex.append('$').toString();
+    }
+}
