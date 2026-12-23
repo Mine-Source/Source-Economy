@@ -147,9 +147,14 @@ final class ClusterCoordinator {
                                 if (failure != null) {
                                     plugin.getLogger().log(Level.WARNING, "Cluster outbox acknowledgement failed",
                                             Db.unwrap(failure));
-                                } else if (!Boolean.TRUE.equals(acknowledged)) {
-                                    plugin.getLogger().warning("Cluster outbox lease was lost before acknowledgement: "
-                                            + delivery.event().eventId());
+                                } else {
+                                    if (!Boolean.TRUE.equals(acknowledged)) {
+                                        plugin.getLogger().warning("Cluster outbox lease was lost before acknowledgement: "
+                                                + delivery.event().eventId());
+                                    }
+                                    // Drain an existing backlog immediately instead of waiting
+                                    // for the next one-second timer tick after every delivery.
+                                    if (plugin.isEnabled()) poll();
                                 }
                             });
                 } catch (Throwable failure) {
@@ -168,6 +173,9 @@ final class ClusterCoordinator {
             if (retryFailure != null) {
                 plugin.getLogger().log(Level.SEVERE, "Cluster outbox retry persistence failed",
                         Db.unwrap(retryFailure));
+            } else if (plugin.isEnabled()) {
+                // The failed delivery is delayed or dead-lettered; continue with other due events.
+                poll();
             }
             plugin.getLogger().log(Level.WARNING, "Cluster outbox listener failed for "
                     + delivery.event().eventId(), failure);
