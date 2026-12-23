@@ -43,7 +43,11 @@ public final class IntegrityAuditor {
     private static String invalidPositiveDecimal(Tx tx, String expression) {
         return switch (tx.dialect()) {
             case SQLITE -> "CAST(" + expression + " AS NUMERIC)<=0";
-            case MYSQL, MARIADB -> "(" + expression + " NOT REGEXP '^[0-9]+([.][0-9]+)?
+            case MYSQL, MARIADB -> "CAST(" + expression + " AS DECIMAL(65,30))<=0";
+            case POSTGRESQL -> "CASE WHEN " + expression + " ~ '^[0-9]+([.][0-9]+){0,1}$' "
+                    + "THEN CAST(" + expression + " AS NUMERIC)<=0 ELSE TRUE END";
+        };
+    }
     /** Run one minute after startup, then hourly; the queries are bounded to active reservations. */
     public static void start(SourceEconomyPlugin plugin) {
         plugin.track(Tasks.timer(1_200L, 72_000L, () -> audit(plugin)));
