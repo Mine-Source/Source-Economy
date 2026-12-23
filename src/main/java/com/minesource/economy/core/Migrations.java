@@ -473,11 +473,6 @@ final class Migrations {
             // Route player-bound command deliveries to the node where the player is online.
             "CREATE TABLE IF NOT EXISTS cluster_player_presence(player_uuid TEXT PRIMARY KEY,server_id TEXT NOT NULL,heartbeat_at INTEGER NOT NULL CHECK(heartbeat_at>=0))",
             "CREATE INDEX IF NOT EXISTS idx_cluster_player_presence_server_heartbeat ON cluster_player_presence(server_id,heartbeat_at)"
-        },
-        {
-            // Distinguish process instances so duplicate server-id configuration cannot
-            // silently merge two live Minecraft servers into one logical cluster node.
-            "ALTER TABLE cluster_nodes ADD COLUMN instance_id TEXT NOT NULL DEFAULT ''"
         }
     };
 
