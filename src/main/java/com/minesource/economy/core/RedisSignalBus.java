@@ -1,0 +1,194 @@
+package com.minesource.economy.core;
+
+import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Level;
+import javax.net.ssl.SSLSocketFactory;
+
+/**
+ * Optional Redis Pub/Sub wake-up transport. SQL outbox rows remain authoritative:
+ * dropped, duplicated, or delayed Redis messages cannot lose an economic operation.
+ */
+final class RedisSignalBus implements Closeable {
+    private final SourceEconomyPlugin plugin;
+    private final String host;
+    private final int port;
+    private final String username;
+    private final String password;
+    private final int database;
+    private final boolean tls;
+    private final String channel;
+    private final Runnable onSignal;
+    private final AtomicBoolean running = new AtomicBoolean();
+    private volatile Socket subscriberSocket;
+    private Thread subscriberThread;
+
+    RedisSignalBus(SourceEconomyPlugin plugin, Runnable onSignal) {
+        this.plugin = plugin;
+        this.onSignal = onSignal;
+        this.host = plugin.getConfig().getString("database.redis.host", "127.0.0.1");
+        this.port = Math.max(1, Math.min(65535, plugin.getConfig().getInt("database.redis.port", 6379)));
+        this.username = plugin.getConfig().getString("database.redis.username", "");
+        this.password = plugin.getConfig().getString("database.redis.password", "");
+        this.database = Math.max(0, Math.min(15, plugin.getConfig().getInt("database.redis.database", 0)));
+        this.tls = plugin.getConfig().getBoolean("database.redis.tls", false);
+        this.channel = plugin.getConfig().getString("database.redis.channel", "sourceeconomy:cluster");
+        if (host == null || host.isBlank() || host.length() > 255
+                || channel == null || !channel.matches("[A-Za-z0-9:_-]{1,128}")) {
+            throw new IllegalArgumentException("Invalid Redis signal configuration");
+        }
+    }
+
+    void start() {
+        if (!running.compareAndSet(false, true)) return;
+        subscriberThread = new Thread(this::subscribeLoop, "SourceEconomy-Redis-Subscriber");
+        subscriberThread.setDaemon(true);
+        subscriberThread.start();
+    }
+
+    void publish(String eventId) throws IOException {
+        if (eventId == null || eventId.isBlank() || eventId.length() > 128) return;
+        try (Socket socket = openSocket(3_000)) {
+            socket.setSoTimeout(3_000);
+            InputStream in = socket.getInputStream();
+            OutputStream out = socket.getOutputStream();
+            authenticate(in, out);
+            writeCommand(out, "PUBLISH", channel, eventId);
+            readResponse(in);
+        }
+    }
+
+    private void subscribeLoop() {
+        long delay = 1_000L;
+        while (running.get()) {
+            try (Socket socket = openSocket(0)) {
+                subscriberSocket = socket;
+                InputStream in = socket.getInputStream();
+                OutputStream out = socket.getOutputStream();
+                authenticate(in, out);
+                writeCommand(out, "SUBSCRIBE", channel);
+                readResponse(in);
+                delay = 1_000L;
+                while (running.get()) {
+                    Object response = readResponse(in);
+                    if (response instanceof List<?> parts && parts.size() >= 3
+                            && "message".equals(parts.get(0)) && channel.equals(parts.get(1))) {
+                        try { onSignal.run(); }
+                        catch (RuntimeException failure) {
+                            plugin.getLogger().log(Level.WARNING, "Redis wake-up callback failed", failure);
+                        }
+                    }
+                }
+            } catch (IOException failure) {
+                if (running.get()) {
+                    plugin.getLogger().log(Level.FINE, "Redis Pub/Sub disconnected; SQL outbox polling remains active.", failure);
+                }
+            } finally {
+                subscriberSocket = null;
+            }
+            if (running.get()) {
+                try { Thread.sleep(delay); }
+                catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                delay = Math.min(30_000L, delay * 2L);
+            }
+        }
+    }
+
+    private Socket openSocket(int timeoutMillis) throws IOException {
+        Socket socket = tls ? SSLSocketFactory.getDefault().createSocket() : new Socket();
+        socket.connect(new InetSocketAddress(host, port), 3_000);
+        socket.setKeepAlive(true);
+        socket.setSoTimeout(timeoutMillis);
+        return socket;
+    }
+
+    private void authenticate(InputStream in, OutputStream out) throws IOException {
+        if (password != null && !password.isEmpty()) {
+            if (username != null && !username.isBlank()) writeCommand(out, "AUTH", username, password);
+            else writeCommand(out, "AUTH", password);
+            readResponse(in);
+        }
+        if (database > 0) {
+            writeCommand(out, "SELECT", Integer.toString(database));
+            readResponse(in);
+        }
+    }
+
+    private static void writeCommand(OutputStream out, String... args) throws IOException {
+        out.write(("*" + args.length + "\r\n").getBytes(StandardCharsets.US_ASCII));
+        for (String arg : args) {
+            byte[] bytes = arg.getBytes(StandardCharsets.UTF_8);
+            out.write(("$" + bytes.length + "\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(bytes);
+            out.write('\r');
+            out.write('\n');
+        }
+        out.flush();
+    }
+
+    private static Object readResponse(InputStream in) throws IOException {
+        int marker = in.read();
+        if (marker < 0) throw new IOException("Redis connection closed");
+        String line = readLine(in);
+        return switch (marker) {
+            case '+' -> line;
+            case '-' -> throw new IOException("Redis error: " + line);
+            case ':' -> Long.parseLong(line);
+            case '$' -> {
+                int length = Integer.parseInt(line);
+                if (length < 0) yield null;
+                byte[] bytes = in.readNBytes(length);
+                if (bytes.length != length || in.read() != '\r' || in.read() != '\n') {
+                    throw new IOException("Invalid Redis bulk response");
+                }
+                yield new String(bytes, StandardCharsets.UTF_8);
+            }
+            case '*' -> {
+                int count = Integer.parseInt(line);
+                if (count < 0) yield null;
+                List<Object> values = new ArrayList<>(count);
+                for (int i = 0; i < count; i++) values.add(readResponse(in));
+                yield values;
+            }
+            default -> throw new IOException("Unsupported Redis response marker: " + marker);
+        };
+    }
+
+    private static String readLine(InputStream in) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream(64);
+        int previous = -1;
+        for (;;) {
+            int current = in.read();
+            if (current < 0) throw new IOException("Unexpected end of Redis response");
+            if (previous == '\r' && current == '\n') {
+                byte[] value = bytes.toByteArray();
+                return new String(value, 0, Math.max(0, value.length - 1), StandardCharsets.UTF_8);
+            }
+            bytes.write(current);
+            previous = current;
+            if (bytes.size() > 16_384) throw new IOException("Redis response line exceeds limit");
+        }
+    }
+
+    @Override
+    public void close() {
+        running.set(false);
+        Socket socket = subscriberSocket;
+        if (socket != null) {
+            try { socket.close(); } catch (IOException ignored) {}
+        }
+        if (subscriberThread != null) subscriberThread.interrupt();
+    }
+}
