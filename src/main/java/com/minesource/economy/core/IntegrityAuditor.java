@@ -30,6 +30,22 @@ public final class IntegrityAuditor {
     private record ProductInventory(long productId, String company, String kind, int stock, String stockCost, boolean costKnown) {}
     private record InventoryMovement(String kind, int quantity, String totalCost) {}
 
+    @FunctionalInterface
+    private interface AuditBatch {
+        void run(Tx tx, long now) throws SQLException;
+    }
+
+    private static CompletableFuture<Void> auditBatch(SourceEconomyPlugin plugin, String job, AuditBatch batch) {
+        return plugin.db().txMaintenance(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, plugin, job);
+            if (guard == null) return null;
+            try (guard) {
+                batch.run(tx, Sql.now(tx));
+                return null;
+            }
+        });
+    }
+
     /** Returns a dialect-specific predicate that detects values outside a fixed character set. */
     private static String invalidPattern(Tx tx, String expression, String regex, String sqliteGlob) {
         return switch (tx.dialect()) {
@@ -62,17 +78,16 @@ public final class IntegrityAuditor {
 
     private static void audit(SourceEconomyPlugin plugin) {
         if (!plugin.isEnabled() || !RUNNING.compareAndSet(false, true)) return;
-        long now = System.currentTimeMillis();
-        // Each reconciliation family is a separate low-priority transaction. Economic
-        // writes can run between audit batches instead of waiting behind one long scan.
+        // Each reconciliation family is a separate low-priority, cluster-fenced transaction.
+        // Economic writes can run between audit batches instead of waiting behind one long scan.
         CompletableFuture<Void> work = CompletableFuture.completedFuture(null)
-                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditEscrow(tx, now); return null; }))
-                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditBalances(tx, now); return null; }))
-                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditCompanyLedger(tx, now); return null; }))
-                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditCompanyInventory(tx, now); return null; }))
-                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditOrphansCore(tx, now); return null; }))
-                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditCompanyMarketRelations(tx, now); return null; }))
-                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditMailboxAndOperations(tx, now); return null; }));
+                .thenCompose(ignored -> auditBatch(plugin, "integrity:escrow", IntegrityAuditor::auditEscrow))
+                .thenCompose(ignored -> auditBatch(plugin, "integrity:balances", IntegrityAuditor::auditBalances))
+                .thenCompose(ignored -> auditBatch(plugin, "integrity:company-ledger", IntegrityAuditor::auditCompanyLedger))
+                .thenCompose(ignored -> auditBatch(plugin, "integrity:company-inventory", IntegrityAuditor::auditCompanyInventory))
+                .thenCompose(ignored -> auditBatch(plugin, "integrity:orphans-core", IntegrityAuditor::auditOrphansCore))
+                .thenCompose(ignored -> auditBatch(plugin, "integrity:company-market", IntegrityAuditor::auditCompanyMarketRelations))
+                .thenCompose(ignored -> auditBatch(plugin, "integrity:mailbox-operations", IntegrityAuditor::auditMailboxAndOperations));
         work.whenComplete((ignored, error) -> {
             RUNNING.set(false);
             if (error != null && plugin.isEnabled()) {
@@ -159,7 +174,7 @@ public final class IntegrityAuditor {
             } catch (RuntimeException invalid) {
                 reportFinding(tx, "escrow-invalid-reservation:" + account + ":" + row.rowId(),
                         "escrow-reservation", "Invalid " + account + " reservation row " + row.rowId()
-                                + "; it was excluded from expected escrow totals and retained for manual review.", System.currentTimeMillis());
+                                + "; it was excluded from expected escrow totals and retained for manual review.", Sql.now(tx));
             }
         }
     }
