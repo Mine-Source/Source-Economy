@@ -114,7 +114,7 @@ public final class OperationStore {
         if (kind == null || operationFingerprint == null) {
             throw new SQLException("Committed operation metadata is missing: " + operationId);
         }
-        // Cache invalidation and cross-node observers receive a durable event in the
+        // Cache invalidation and external outbox consumers receive a durable event in the
         // same transaction as the receipt. The ledger remains the only money source
         // of truth; this event is a notification, not a remote balance mutation.
         String eventId = "economic-op:" + fingerprint(operationId);
