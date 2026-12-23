@@ -35,7 +35,13 @@ public final class ApiException extends RuntimeException {
                 case "insufficient-funds" -> ApiErrorCode.INSUFFICIENT_FUNDS;
                 case "operation-id-conflict" -> ApiErrorCode.OPERATION_ID_CONFLICT;
                 case "operation-incomplete" -> ApiErrorCode.OPERATION_INCOMPLETE;
-                default -> ApiErrorCode.INVALID_ARGUMENT;
+                case "product-gone", "company-gone", "bank-gone", "budget-gone", "market-not-found", "auction-gone" -> ApiErrorCode.NOT_FOUND;
+                case "no-permission" -> ApiErrorCode.PERMISSION_DENIED;
+                case "out-of-stock" -> ApiErrorCode.OUT_OF_STOCK;
+                case "market-closed", "market-closed-hours" -> ApiErrorCode.MARKET_CLOSED;
+                case "limit-reached", "max-orders", "max-listings" -> ApiErrorCode.LIMIT_REACHED;
+                case "invalid-amount", "invalid-number" -> ApiErrorCode.INVALID_ARGUMENT;
+                default -> ApiErrorCode.BUSINESS_RULE_VIOLATION;
             };
             return new ApiException(code, eco.key(), eco.key(), eco);
         }
