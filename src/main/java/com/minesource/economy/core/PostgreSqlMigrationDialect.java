@@ -118,7 +118,7 @@ final class PostgreSqlMigrationDialect {
         Matcher glob = GLOB.matcher(sql);
         StringBuffer globbed = new StringBuffer();
         while (glob.find()) {
-            String expression = glob.group(1) + " ~ '" + globToRegex(glob.group(2).replace("''", "'")).replace("'", "''") + "'";
+            String expression = "(" + glob.group(1) + " COLLATE \"C\") ~ '" + globToRegex(glob.group(2).replace("''", "'")).replace("'", "''") + "'";
             glob.appendReplacement(globbed, Matcher.quoteReplacement(expression));
         }
         glob.appendTail(globbed);
