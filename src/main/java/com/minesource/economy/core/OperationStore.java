@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.SQLException;
+import com.minesource.economy.events.EconomicOperationEvent;
 
 /**
  * Persistent idempotency receipts. Call begin and complete in the same Tx as every
@@ -99,10 +100,21 @@ public final class OperationStore {
     public static void complete(Tx tx, String operationId, String result) throws SQLException {
         String safeResult = result == null ? "" : result;
         if (safeResult.length() > 4096) throw new EcoException("invalid-amount");
+        long completedAt = System.currentTimeMillis();
         int changed = Sql.exec(tx,
                 "UPDATE economic_operations SET state='COMMITTED',result=?,completed_at=? "
                         + "WHERE operation_id=? AND state='PENDING'",
-                safeResult, System.currentTimeMillis(), operationId);
+                safeResult, completedAt, operationId);
         if (changed != 1) throw new SQLException("Operation receipt could not be completed: " + operationId);
+        String kind = Sql.one(tx, "SELECT kind FROM economic_operations WHERE operation_id=?",
+                rs -> rs.getString(1), operationId);
+        if (kind == null) throw new SQLException("Committed operation kind is missing: " + operationId);
+        tx.afterCommit(() -> {
+            SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
+            if (plugin != null && plugin.isEnabled()) {
+                plugin.getServer().getPluginManager().callEvent(
+                        new EconomicOperationEvent(operationId, kind, safeResult, completedAt));
+            }
+        });
     }
 }
