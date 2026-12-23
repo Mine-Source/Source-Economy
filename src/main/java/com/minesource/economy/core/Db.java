@@ -29,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 
-/** SQLite access. A single writer thread serialises every transaction, which makes each one atomic and race free. */
+/** SQLite access with one serialized economic writer, bounded read workers, and isolated backup work. */
 public final class Db {
     private final SourceEconomyPlugin plugin;
     private final ThreadPoolExecutor exec;
