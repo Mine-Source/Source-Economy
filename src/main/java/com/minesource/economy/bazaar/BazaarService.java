@@ -83,7 +83,7 @@ public final class BazaarService {
     public OrderBook book() { return book; }
 
     public CompletableFuture<List<Product>> products() {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM bazaar_products WHERE active=1 ORDER BY name",
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM bazaar_products WHERE active=1 ORDER BY name",
                 rs -> new Product(rs.getString("id"), rs.getString("name"), rs.getString("material"), rs.getString("category"), rs.getString("currency"), rs.getInt("active") == 1)));
     }
 
@@ -106,7 +106,7 @@ public final class BazaarService {
     }
 
     public CompletableFuture<Book> bookOf(String product) {
-        return pl.db().tx(tx -> new Book(book.levels(tx, product, "SELL", 4), book.levels(tx, product, "BUY", 4), last(tx, product)));
+        return pl.db().read(tx -> new Book(book.levels(tx, product, "SELL", 4), book.levels(tx, product, "BUY", 4), last(tx, product)));
     }
 
     public CompletableFuture<Void> addProduct(String actor, Material m, String currency) {
