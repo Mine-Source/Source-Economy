@@ -69,7 +69,7 @@ public final class TreasuryService {
 
     // ---------- treasury overview ----------
     public CompletableFuture<Map<String, BigDecimal>> balances() {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             Map<String, BigDecimal> m = new LinkedHashMap<>();
             for (var c : pl.currencies().all()) m.put(c.id(), Ledger.bal(tx, Acct.TREASURY, c.id()));
             return m;
@@ -78,7 +78,7 @@ public final class TreasuryService {
 
     /** Collected by the treasury during the last `sinceMs`, grouped by transaction type (all currencies of `cur`). */
     public CompletableFuture<Map<String, BigDecimal>> collection(String cur, long since) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             Map<String, BigDecimal> m = new LinkedHashMap<>();
             for (String[] r : Sql.list(tx, "SELECT type, fee, tax, amount, to_type FROM transactions WHERE ts>=? AND currency=? AND (to_type='TREASURY' OR from_type='TREASURY' OR CAST(fee AS REAL)>0 OR CAST(tax AS REAL)>0)",
                     rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)}, since, cur)) {
