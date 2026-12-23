@@ -960,19 +960,25 @@ public final class CompanyService {
         pl.db().tx(tx -> {
             long now = Sql.now(tx);
             long leaseUntil = now + 60_000L;
+            long presenceCutoff = now - 120_000L;
+            String serverId = pl.getConfig().getString("database.cluster.server-id", "local").trim();
             List<ServiceDelivery> candidates = Sql.list(tx,
-                    "SELECT id,player,command,attempts FROM company_service_deliveries "
-                            + "WHERE state='PENDING' AND next_attempt<=? AND (lease_until=0 OR lease_until<=?) "
-                            + "ORDER BY id LIMIT 20",
+                    "SELECT d.id,d.player,d.command,d.attempts FROM company_service_deliveries d "
+                            + "WHERE d.state='PENDING' AND d.next_attempt<=? AND (d.lease_until=0 OR d.lease_until<=?) "
+                            + "AND NOT EXISTS (SELECT 1 FROM cluster_player_presence p WHERE p.player_uuid=d.player "
+                            + "AND p.heartbeat_at>? AND p.server_id<>?) ORDER BY d.id LIMIT 20",
                     rs -> new ServiceDelivery(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)),
-                    now, now);
+                    now, now, presenceCutoff, serverId);
             List<ServiceDelivery> claimed = new ArrayList<>();
             for (ServiceDelivery candidate : candidates) {
                 int changed = Sql.exec(tx,
                         "UPDATE company_service_deliveries SET lease_owner=?,lease_until=? "
                                 + "WHERE id=? AND state='PENDING' AND next_attempt<=? "
-                                + "AND (lease_until=0 OR lease_until<=?)",
-                        serviceWorkerId, leaseUntil, candidate.id(), now, now);
+                                + "AND (lease_until=0 OR lease_until<=?) "
+                                + "AND NOT EXISTS (SELECT 1 FROM cluster_player_presence p "
+                                + "WHERE p.player_uuid=company_service_deliveries.player "
+                                + "AND p.heartbeat_at>? AND p.server_id<>?)",
+                        serviceWorkerId, leaseUntil, candidate.id(), now, now, presenceCutoff, serverId);
                 if (changed == 1) claimed.add(candidate);
             }
             return claimed;
