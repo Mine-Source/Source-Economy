@@ -488,7 +488,7 @@ final class Migrations {
         java.util.Set<String> names = new java.util.LinkedHashSet<>();
         names.add("meta");
         java.util.regex.Pattern table = java.util.regex.Pattern.compile(
-                "(?i)^\\s*CREATE\\s+TABLE\\s+IF\\s+NOT\\s+EXISTS\\s+([A-Za-z_][A-Za-z0-9_]*)");
+                "(?i)^\\s*CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)");
         for (String[] step : STEPS) {
             for (String sql : step) {
                 java.util.regex.Matcher match = table.matcher(sql);
@@ -523,7 +523,7 @@ final class Migrations {
         Map<String, java.util.Set<String>> columns = new java.util.LinkedHashMap<>();
         columns.put("meta", new java.util.LinkedHashSet<>(List.of("key", "value")));
         java.util.regex.Pattern create = java.util.regex.Pattern.compile(
-                "(?is)^\\s*CREATE\\s+TABLE\\s+IF\\s+NOT\\s+EXISTS\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)\\s*$");
+                "(?is)^\\s*CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)\\s*$");
         java.util.regex.Pattern alter = java.util.regex.Pattern.compile(
                 "(?i)^\\s*ALTER\\s+TABLE\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+ADD\\s+COLUMN\\s+([A-Za-z_][A-Za-z0-9_]*)\\b");
         for (String[] step : STEPS) {
