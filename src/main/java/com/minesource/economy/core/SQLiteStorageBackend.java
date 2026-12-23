@@ -95,6 +95,38 @@ final class SQLiteStorageBackend implements StorageBackend {
         }
     }
 
+    @Override
+    public void verifySchema(Connection connection) throws SQLException {
+        java.util.Set<String> tables = new java.util.HashSet<>();
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(
+                     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")) {
+            while (rs.next()) tables.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+        }
+        for (String expected : Migrations.expectedTableNames()) {
+            if (!tables.contains(expected.toLowerCase(java.util.Locale.ROOT))) {
+                throw new SQLException("SQLite is missing required Source Economy table '" + expected + "'.");
+            }
+        }
+        for (java.util.Map.Entry<String, java.util.List<String>> expected : Migrations.expectedColumns().entrySet()) {
+            java.util.Set<String> columns = new java.util.HashSet<>();
+            String table = expected.getKey();
+            if (!table.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                throw new SQLException("Unsafe table identifier in migration catalog: " + table);
+            }
+            try (Statement statement = connection.createStatement();
+                 java.sql.ResultSet rs = statement.executeQuery("PRAGMA table_info('" + table + "')")) {
+                while (rs.next()) columns.add(rs.getString("name").toLowerCase(java.util.Locale.ROOT));
+            }
+            for (String column : expected.getValue()) {
+                if (!columns.contains(column.toLowerCase(java.util.Locale.ROOT))) {
+                    throw new SQLException("SQLite is missing required Source Economy column '"
+                            + table + "." + column + "'.");
+                }
+            }
+        }
+    }
+
     @Override public boolean supportsFileBackup() { return true; }
     @Override public boolean supportsSharedTransactions() { return false; }
 }
