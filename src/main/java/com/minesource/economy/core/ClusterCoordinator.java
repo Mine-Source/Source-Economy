@@ -129,7 +129,8 @@ final class ClusterCoordinator {
     }
 
     private void recoverCaches(long generation) {
-        Tasks.sync(() -> {
+        try {
+            Tasks.sync(() -> {
             if (!plugin.isEnabled() || stopped.get()) return;
             Ledger.CACHE.clear();
             List<CompletableFuture<?>> recoveries = new ArrayList<>();
@@ -171,9 +172,15 @@ final class ClusterCoordinator {
                             poll();
                         }
                     });
-        });
+            });
+        } catch (RuntimeException schedulingFailure) {
+            heartbeatHealthy.set(false);
+            readyForDispatch.set(false);
+            plugin.getLogger().log(Level.SEVERE,
+                    "Could not schedule cluster cache recovery; dispatch remains paused until the next heartbeat.",
+                    schedulingFailure);
+        }
     }
-
     private void cleanup() {
         if (!plugin.isEnabled() || stopped.get() || !heartbeatHealthy.get()) return;
         long retentionDays = Math.max(1L,
