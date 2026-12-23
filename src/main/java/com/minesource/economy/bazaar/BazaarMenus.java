@@ -298,8 +298,8 @@ public final class BazaarMenus {
     /** Step 1 of creating an order: how many units. */
     private void orderAmount(Player p, String id, String cur, Book b, String side, int have, Runnable back) {
         boolean buy = side.equals("BUY");
-        Material m = mat(id);
-        int stack = m.getMaxStackSize();
+        ItemStack template = svc.template(id);
+        int stack = template.getMaxStackSize();
         int[] qs = {1, stack, buy ? stack * 9 : Math.max(1, have)};
         String[] names = buy ? new String[]{"Comprar uno", "Comprar un stack", "Comprar 9 stacks"} : new String[]{"Vender uno", "Vender un stack", "Vender todo lo que tienes"};
         int[] slots = {10, 12, 14};
