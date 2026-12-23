@@ -70,7 +70,7 @@ public final class AuctionService {
     }
 
     public CompletableFuture<List<Auction>> list(Filter f) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             StringBuilder sql = new StringBuilder("SELECT * FROM auctions WHERE state='ACTIVE' AND ends>?");
             List<Object> p = new ArrayList<>();
             p.add(System.currentTimeMillis());
