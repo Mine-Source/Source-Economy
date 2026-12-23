@@ -64,7 +64,7 @@ public final class OperationStore {
         // A different server may have committed the same id after a concurrent
         // caller's initial read. The unique key arbitrates; inspect its durable receipt.
         Receipt prior = Sql.one(tx,
-                "SELECT kind,fingerprint,state FROM economic_operations WHERE operation_id=?",
+                tx.dialect().selectForUpdate("SELECT kind,fingerprint,state FROM economic_operations WHERE operation_id=?"),
                 rs -> new Receipt(rs.getString(1), rs.getString(2), rs.getString(3)), operationId);
         if (prior == null) throw new SQLException("Operation id conflicted without a visible receipt: " + operationId);
         if (!kind.equals(prior.kind()) || !fingerprint.equals(prior.fingerprint())) {
