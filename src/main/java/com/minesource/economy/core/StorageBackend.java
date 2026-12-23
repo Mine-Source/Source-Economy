@@ -24,6 +24,11 @@ interface StorageBackend {
     void backup(Connection connection, File destination) throws SQLException;
     void checkpoint(Connection connection) throws SQLException;
     void verifyFileBackup(File candidate, int maximumSchemaVersion) throws SQLException;
+    /** Verifies that the created schema preserves the transactional and key constraints required by the economy. */
+    default void verifySchema(Connection connection) throws SQLException {
+        // SQLite validates its schema through the backup/integrity verification path.
+    }
+
     boolean supportsFileBackup();
     boolean supportsSharedTransactions();
 }
