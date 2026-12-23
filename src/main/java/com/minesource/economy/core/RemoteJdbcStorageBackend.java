@@ -146,6 +146,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             verifySelectedCatalog(connection, "SELECT DATABASE()");
             verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
                     + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE'");
+            verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
+                    + "WHERE table_schema=DATABASE()");
             verifyTransactionalStorageEngines(connection);
             verifyCaseSensitiveTextCollation(connection);
             verifyIndexedTextColumns(connection);
@@ -154,6 +156,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             verifySelectedCatalog(connection, "SELECT current_schema()");
             verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
                     + "WHERE table_schema=current_schema() AND table_type='BASE TABLE'");
+            verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
+                    + "WHERE table_schema=current_schema()");
             verifyPostgreSqlConstraints(connection);
         }
     }
@@ -168,6 +172,30 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             if (!actual.contains(expected.toLowerCase(java.util.Locale.ROOT))) {
                 throw new SQLException(id() + " is missing required Source Economy table '" + expected
                         + "'; refusing to start with an incomplete schema.");
+            }
+        }
+    }
+
+    private void verifyRequiredColumns(Connection connection, String query) throws SQLException {
+        java.util.Map<String, java.util.Set<String>> actual = new java.util.HashMap<>();
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                String column = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
+                actual.computeIfAbsent(table, ignored -> new java.util.HashSet<>()).add(column);
+            }
+        }
+        for (java.util.Map.Entry<String, java.util.List<String>> expected : Migrations.expectedColumns().entrySet()) {
+            java.util.Set<String> columns = actual.get(expected.getKey());
+            if (columns == null) {
+                throw new SQLException(id() + " is missing required table '" + expected.getKey() + "'.");
+            }
+            for (String column : expected.getValue()) {
+                if (!columns.contains(column)) {
+                    throw new SQLException(id() + " is missing required column '"
+                            + expected.getKey() + "." + column + "'; refusing to start with an incomplete schema.");
+                }
             }
         }
     }
