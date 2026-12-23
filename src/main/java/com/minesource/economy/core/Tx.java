@@ -2,6 +2,7 @@ package com.minesource.economy.core;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
+import java.sql.Savepoint;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -19,29 +20,26 @@ public final class Tx {
 
     /** A savepoint that also remembers the balance cache and hooks, so a partial rollback leaves nothing stale behind. */
     public final class Mark {
-        private final String name;
+        private final Savepoint savepoint;
         private final Map<String, BigDecimal> cache0;
         private final int after0;
-        private Mark(String name) { this.name = name; this.cache0 = new HashMap<>(cache); this.after0 = after.size(); }
+        private Mark(Savepoint savepoint) { this.savepoint = savepoint; this.cache0 = new HashMap<>(cache); this.after0 = after.size(); }
     }
 
-    /** name must be a fixed identifier (letters only). */
+    /** Uses JDBC savepoints so transaction boundaries are not tied to vendor SQL syntax. */
     public Mark savepoint(String name) throws java.sql.SQLException {
-        if (!name.matches("[A-Za-z_]{1,20}")) throw new IllegalArgumentException("bad savepoint name");
-        try (java.sql.Statement st = c.createStatement()) { st.execute("SAVEPOINT " + name); }
-        return new Mark(name);
+        if (name == null || !name.matches("[A-Za-z_]{1,20}")) throw new IllegalArgumentException("bad savepoint name");
+        return new Mark(c.setSavepoint(name));
     }
 
     public void release(Mark m) throws java.sql.SQLException {
-        try (java.sql.Statement st = c.createStatement()) { st.execute("RELEASE " + m.name); }
+        c.releaseSavepoint(m.savepoint);
     }
 
     /** Undoes everything since the savepoint: rows, cached balances and after-commit hooks. */
     public void rollbackTo(Mark m) throws java.sql.SQLException {
-        try (java.sql.Statement st = c.createStatement()) {
-            st.execute("ROLLBACK TO " + m.name);
-            st.execute("RELEASE " + m.name);
-        }
+        c.rollback(m.savepoint);
+        try { c.releaseSavepoint(m.savepoint); } catch (java.sql.SQLException ignored) {}
         cache.clear();
         cache.putAll(m.cache0);
         while (after.size() > m.after0) after.remove(after.size() - 1);
