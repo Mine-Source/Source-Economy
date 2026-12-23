@@ -491,8 +491,9 @@ public final class Db {
         CompletableFuture<File> f = new CompletableFuture<>();
         try {
             backupExec.execute(() -> {
+                File out = null;
                 try {
-                    File out = newBackupFile(label);
+                    out = newBackupFile(label);
                     java.sql.Driver driver = jdbcDriver;
                     String url = jdbcUrl;
                     if (driver == null || url == null) throw new SQLException("Database is not initialized; backup skipped.");
@@ -508,6 +509,9 @@ public final class Db {
                     if (rotateBackups) rotate();
                     f.complete(out);
                 } catch (Throwable t) {
+                    if (out != null) {
+                        try { Files.deleteIfExists(out.toPath()); } catch (Exception cleanup) { t.addSuppressed(cleanup); }
+                    }
                     plugin.getLogger().log(Level.WARNING, "Backup failed", t);
                     f.completeExceptionally(t);
                     rethrowError(t);
@@ -524,8 +528,9 @@ public final class Db {
         if (label == null || !label.matches("[a-zA-Z0-9_-]{1,40}")) {
             throw new SQLException("Etiqueta de copia previa a migración inválida");
         }
+        File out = null;
         try {
-            File out = newBackupFile(label);
+            out = newBackupFile(label);
             if (backend == null || !backend.supportsFileBackup()) {
                 throw new SQLException("The selected storage backend does not support local file snapshots.");
             }
@@ -534,6 +539,9 @@ public final class Db {
             backend.verifyFileBackup(out, Migrations.currentVersion());
             rotate();
         } catch (Throwable t) {
+            if (out != null) {
+                try { Files.deleteIfExists(out.toPath()); } catch (Exception cleanup) { t.addSuppressed(cleanup); }
+            }
             plugin.getLogger().log(Level.SEVERE, "Pre-migration backup failed; migration aborted to protect existing data.", t);
             rethrowError(t);
             throw t instanceof SQLException se ? se : new SQLException("No se pudo crear la copia previa a la migración; se cancela la migración.", t);
