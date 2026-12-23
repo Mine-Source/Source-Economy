@@ -484,8 +484,9 @@ final class Migrations {
     }
 
     /**
-     * Executes only the migration set explicitly authored for the supplied dialect.
-     * Never let a newly registered remote backend accidentally run SQLite DDL.
+     * Executes only a dialect with an explicit migration path. PostgreSQL receives
+     * translated, fail-closed DDL; MySQL/MariaDB remain rejected until their
+     * non-transactional migration journal and complete schema port are implemented.
      */
     static void run(Db db, Connection c, SqlDialect dialect) throws SQLException {
         if (dialect != SqlDialect.SQLITE && dialect != SqlDialect.POSTGRESQL) {
