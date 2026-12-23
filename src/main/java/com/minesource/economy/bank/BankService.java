@@ -1,6 +1,7 @@
 package com.minesource.economy.bank;
 
 import com.minesource.economy.core.Acct;
+import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
 import com.minesource.economy.core.SourceEconomyPlugin;
@@ -274,6 +275,9 @@ public final class BankService {
                 || (personalRate.signum() <= 0 && sharedRate.signum() <= 0)) return;
 
         pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "bank:interest");
+            if (guard == null) return null;
+            try (guard) {
             long now = Sql.now(tx);
             long periodKey = Math.floorDiv(now, intervalMillis);
             List<Account> accounts = new ArrayList<>(Sql.list(tx,
@@ -321,6 +325,7 @@ public final class BankService {
                 OperationStore.complete(tx, operationId, paid.toPlainString());
             }
             return null;
+            }
         });
     }
 }
