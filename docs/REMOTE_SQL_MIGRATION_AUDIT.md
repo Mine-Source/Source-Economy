@@ -211,3 +211,16 @@ Hallazgos:
 - No aparecieron otras llamadas a esos relojes en los 13 servicios revisados.
 
 La búsqueda se limita a esos métodos/servicios; las tareas de coordinación y heartbeat ya revisadas deben seguir usando el reloj SQL, y cualquier nuevo lease persistente debe hacerlo también.
+
+## Restricción adicional del esquema MySQL/MariaDB: columnas TEXT indexadas
+
+La inspección de las declaraciones de tablas muestra múltiples claves primarias, únicas y foráneas declaradas sobre columnas `TEXT` (por ejemplo, `players.uuid`, `currencies.id`, `balances(owner_type,owner_id,currency)`, `markets.id`, `companies.id`, `economic_operations.operation_id`, `cluster_outbox.event_id` y otras). PostgreSQL acepta `TEXT` en estas claves; MySQL/MariaDB no permiten usar una columna `TEXT` como clave completa sin prefijo y las claves foráneas exigen tipos/collations compatibles.
+
+Por tanto, un port MySQL/MariaDB necesita un mapa de tipos explícito por columna, no un reemplazo global de `TEXT`:
+- IDs, UUIDs, códigos, estados, tipos, claves de operación y nombres indexados deben convertirse a `VARCHAR(n)` con longitudes fundamentadas en validaciones de entrada y límites de dominio.
+- Las columnas de una clave foránea deben usar exactamente tipos y collations compatibles con la columna referenciada.
+- Los campos de payload, JSON serializado, descripciones, comandos y datos de ítems que no forman claves pueden seguir como `TEXT`/tipo largo.
+- Las claves compuestas deben revisarse frente al límite de longitud de índice del motor/charset elegido; no se deben truncar ni usar índices de prefijo como sustituto de unicidad.
+- Cualquier conversión de una base SQLite existente debe comprobar primero datos fuera de los nuevos límites y abortar sin truncar ni normalizar silenciosamente.
+
+Esto afecta tanto a DDL inicial como a migraciones de columnas `ALTER TABLE` añadidas en versiones posteriores. Es otro motivo por el que no se debe activar MySQL/MariaDB mediante una traducción automática de `Migrations.java`.
