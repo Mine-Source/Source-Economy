@@ -9,19 +9,17 @@ import org.bukkit.event.HandlerList;
  */
 public final class EconomicOperationEvent extends Event {
     private static final HandlerList HANDLERS = new HandlerList();
-    private final String operationId, kind, result;
+    private final String operationId, kind;
     private final long completedAt;
 
-    public EconomicOperationEvent(String operationId, String kind, String result, long completedAt) {
+    public EconomicOperationEvent(String operationId, String kind, long completedAt) {
         this.operationId = operationId;
         this.kind = kind;
-        this.result = result == null ? "" : result;
         this.completedAt = completedAt;
     }
 
     public String operationId() { return operationId; }
     public String kind() { return kind; }
-    public String result() { return result; }
     public long completedAt() { return completedAt; }
 
     @Override public HandlerList getHandlers() { return HANDLERS; }
