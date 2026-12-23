@@ -3,6 +3,7 @@ package com.minesource.economy.trader;
 import com.minesource.economy.core.Cmds;
 import com.minesource.economy.core.Module;
 import com.minesource.economy.core.Msg;
+import com.minesource.economy.core.Tasks;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,8 @@ public final class TraderModule extends Module implements Listener {
     public void enable() {
         svc = new TraderService(pl);
         try { svc.loadBindings(); } catch (Exception e) { pl.getLogger().warning("Trader bindings: " + e); }
+        // Resume durable command rewards and retry pending deliveries after startup.
+        pl.track(Tasks.timer(100L, 100L, svc::dispatchCommandDeliveries));
         menus = new TraderMenus(pl, svc);
         pl.getServer().getPluginManager().registerEvents(this, pl);
         Cmds.register(pl, "trader", "sourceeconomy.use", false, (s, a) -> {
