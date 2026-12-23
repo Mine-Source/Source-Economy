@@ -104,9 +104,9 @@ public final class OutboxStore {
                 || processedAt < 0) {
             throw new IllegalArgumentException("Invalid consumer receipt");
         }
-        return Sql.exec(tx,
-                "INSERT OR IGNORE INTO cluster_consumer_receipts(event_id,consumer_id,processed_at) VALUES(?,?,?)",
-                eventId, consumerId, processedAt) == 1;
+        return Sql.execIgnore(tx,
+                "INSERT INTO cluster_consumer_receipts(event_id,consumer_id,processed_at) VALUES(?,?,?)",
+                "event_id,consumer_id", eventId, consumerId, processedAt) == 1;
     }
 
     /** Requeues a dead per-node delivery after an operator has reconciled its side effects. */
@@ -144,9 +144,9 @@ public final class OutboxStore {
                 rs -> rs.getString(1), cutoff);
         int created = 0;
         for (String consumer : consumers) {
-            created += Sql.exec(tx,
-                    "INSERT OR IGNORE INTO cluster_outbox_deliveries(event_id,consumer_id,state,available_at) "
-                            + "VALUES(?,?,'PENDING',?)",
+            created += Sql.execIgnore(tx,
+                    "INSERT INTO cluster_outbox_deliveries(event_id,consumer_id,state,available_at) "
+                            + "VALUES(?,?,'PENDING',?)", "event_id,consumer_id",
                     eventId, consumer, now);
         }
         return created;
