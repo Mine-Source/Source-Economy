@@ -149,6 +149,7 @@ final class RedisSignalBus implements Closeable {
             case '$' -> {
                 int length = Integer.parseInt(line);
                 if (length < 0) yield null;
+                if (length > 1_048_576) throw new IOException("Redis bulk response exceeds 1 MiB");
                 byte[] bytes = in.readNBytes(length);
                 if (bytes.length != length || in.read() != '\r' || in.read() != '\n') {
                     throw new IOException("Invalid Redis bulk response");
@@ -158,6 +159,7 @@ final class RedisSignalBus implements Closeable {
             case '*' -> {
                 int count = Integer.parseInt(line);
                 if (count < 0) yield null;
+                if (count > 1024) throw new IOException("Redis array response exceeds 1024 elements");
                 List<Object> values = new ArrayList<>(count);
                 for (int i = 0; i < count; i++) values.add(readResponse(in));
                 yield values;
