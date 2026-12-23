@@ -39,16 +39,28 @@ public final class OutboxStore {
 
     /** Claims one due event with a bounded lease; expired leases are eligible for redelivery. */
     public static Event claimNext(Tx tx, String workerId, long now, long leaseMillis) throws SQLException {
+        return claimNext(tx, workerId, now, leaseMillis, 8);
+    }
+
+    public static Event claimNext(Tx tx, String workerId, long now, long leaseMillis,
+                                  int maxAttempts) throws SQLException {
         if (workerId == null || workerId.isBlank() || workerId.length() > 128
-                || now < 0 || leaseMillis < 1_000L || leaseMillis > 300_000L) {
+                || now < 0 || leaseMillis < 1_000L || leaseMillis > 300_000L
+                || maxAttempts < 1 || maxAttempts > 100) {
             throw new IllegalArgumentException("Invalid outbox lease");
         }
+        // A worker that repeatedly crashes must not leave an expired event leased forever.
+        Sql.exec(tx, "UPDATE cluster_outbox SET state='DEAD',lease_owner='',lease_until=0,"
+                        + "last_error='Lease expired after maximum attempts' "
+                        + "WHERE state='LEASED' AND lease_until<=? AND attempts>=?",
+                now, maxAttempts);
         Event candidate = Sql.one(tx,
                 "SELECT event_id,event_type,payload,created_at,attempts,lease_owner,lease_until "
-                        + "FROM cluster_outbox WHERE (state='PENDING' AND available_at<=?) "
-                        + "OR (state='LEASED' AND lease_until<=?) ORDER BY created_at,event_id LIMIT 1",
+                        + "FROM cluster_outbox WHERE attempts<? AND ((state='PENDING' AND available_at<=?) "
+                        + "OR (state='LEASED' AND lease_until<=?)) ORDER BY created_at,event_id LIMIT 1",
                 rs -> new Event(rs.getString(1), rs.getString(2), rs.getString(3),
-                        rs.getLong(4), rs.getInt(5), rs.getString(6), rs.getLong(7)), now, now);
+                        rs.getLong(4), rs.getInt(5), rs.getString(6), rs.getLong(7)),
+                maxAttempts, now, now);
         if (candidate == null) return null;
         long leaseUntil = Math.addExact(now, leaseMillis);
         int changed = Sql.exec(tx,
