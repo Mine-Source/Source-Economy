@@ -60,9 +60,13 @@ public final class DistributedLockStore {
         if (valid == null) return false;
         int updated = Sql.exec(tx,
                 "UPDATE cluster_fences SET last_token=?,owner_id=?,updated_at=? "
-                        + "WHERE resource_key=? AND last_token<=?",
+                        + "WHERE resource_key=? AND last_token<?",
                 lease.fencingToken(), lease.ownerId(), now, resourceKey, lease.fencingToken());
         if (updated == 1) return true;
+        Long currentToken = Sql.one(tx,
+                "SELECT last_token FROM cluster_fences WHERE resource_key=? AND owner_id=?",
+                rs -> rs.getLong(1), resourceKey, lease.ownerId());
+        if (currentToken != null) return currentToken == lease.fencingToken();
         return Sql.execIgnore(tx,
                 "INSERT INTO cluster_fences(resource_key,last_token,owner_id,updated_at) VALUES(?,?,?,?)",
                 "resource_key", resourceKey, lease.fencingToken(), lease.ownerId(), now) == 1;
