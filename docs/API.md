@@ -1,55 +1,155 @@
 # Source Economy Bukkit API
 
-Source Economy by Mine Source exposes one public service interface: `com.minesource.economy.api.SourceEconomyAPI`. It is registered through Bukkit's ServicesManager. Internal implementation classes are not part of the public contract.
+**Public contract:** com.minesource.economy.api.SourceEconomyAPI  
+**API SemVer:** 1.1.0 (independent of the plugin/JAR version)  
+**Registration:** Bukkit ServicesManager  
+**Compatibility:** additive API surface; internal core and module implementation packages are not public contracts.
 
 ## Obtain the service
 
 ```java
+import com.minesource.economy.api.SourceEconomyAPI;
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.RegisteredServiceProvider;
+
 RegisteredServiceProvider<SourceEconomyAPI> registration =
     Bukkit.getServicesManager().getRegistration(SourceEconomyAPI.class);
 if (registration == null) return;
+
 SourceEconomyAPI economy = registration.getProvider();
+if (!"1.1.0".equals(economy.apiVersion())) return;
 ```
 
-## Read balances
+The service is registered after the configured modules finish startup. It is unregistered automatically when Source Economy disables.
+
+## Threading and lifecycle
+
+- Database operations return CompletableFuture and must not be awaited with get() or join() on the server thread.
+- Methods accepting Bukkit Player objects are intended to be called on the server thread while that player is online. The returned database work is asynchronous.
+- Do not retain Player references after the call. Retain UUIDs instead.
+- Schedule Bukkit entity, inventory, and UI work back to the main thread from future callbacks.
+- Read-only module methods fail with ApiException(MODULE_DISABLED) when the corresponding module is disabled.
+- Use BigDecimal for all money values. Never convert money through double.
+
+## Currencies and balances
 
 ```java
-UUID playerId = player.getUniqueId();
 String currency = economy.defaultCurrency();
+var currencies = economy.currencyInfo();
 
-BigDecimal cached = economy.getCachedBalance(playerId, currency);
-economy.getBalance(playerId, currency).thenAccept(balance -> {
-    Bukkit.getScheduler().runTask(plugin, () ->
-        player.sendMessage(economy.format(currency, balance)));
+BigDecimal cached = economy.getCachedBalance(player.getUniqueId(), currency);
+economy.getBalance(player.getUniqueId(), currency).thenAccept(balance -> {
+    // asynchronous committed balance
 });
+
+economy.getAccountBalance(
+    com.minesource.economy.api.AccountRef.bank("B1001"), currency);
 ```
 
-- `defaultCurrency()`: configured default currency ID.
-- `currencies()`: immutable collection of currency IDs.
-- `format(currency, amount)`: formats an amount; throws for an unknown currency.
-- `getCachedBalance(uuid, currency)`: last committed cached balance.
-- `getBalance(uuid, currency)`: asynchronous database read.
+- currencies() returns immutable currency IDs.
+- currencyInfo() returns ID, display name, symbol, precision, starting balance, transferability and default flag.
+- getCachedBalance is a last-committed cache value, not a database freshness guarantee.
+- getAccountBalance supports PLAYER, BANK, COMPANY, TREASURY and ESCROW account references. SYSTEM accounts are deliberately not exposed.
+- getTransactions(uuid, currency, limit) returns the player's journal entries, newest first; limit is 1–500.
 
-## Money operations
+## Idempotent money operations and typed failures
+
+Legacy deposit, withdraw and transfer methods still return CompletableFuture<Boolean> for compatibility. New integrations should prefer the detailed methods:
 
 ```java
-BigDecimal amount = new BigDecimal("12.50");
+String operationId = "quest-reward:" + questRunId;
 
-economy.has(playerId, "coins", amount);
-economy.transfer(fromUuid, toUuid, "coins", amount, "my-plugin:purchase");
-economy.deposit(playerId, "coins", amount, "my-plugin:quest-reward");
-economy.withdraw(playerId, "coins", amount, "my-plugin:fee");
+economy.depositDetailed(playerId, "coins", new BigDecimal("25.00"),
+        "quest-complete", operationId)
+    .whenComplete((receipt, failure) -> {
+        if (failure != null) {
+            var error = com.minesource.economy.api.ApiException.from(failure);
+            // Handle error.code() without parsing a localized message.
+            return;
+        }
+        // receipt.applied() is false when this exact operation was already committed.
+    });
 ```
 
-All writes return `CompletableFuture<Boolean>`. A true result means the transaction committed. Use positive `BigDecimal` values; never use `double` for money. Idempotent overloads accept an operation ID for safe retries.
+- Reuse an operation ID only when retrying the exact same request with identical arguments.
+- A different payload under an existing key fails with OPERATION_ID_CONFLICT; it is never treated as a successful retry.
+- Receipts, balance mutations and journal entries commit atomically.
+- OperationReceipt.applied() is false when the request had already committed.
+- Player-to-player API transfers respect the currency's transferable setting.
+- Deposit/withdraw represent explicit SYSTEM source/sink operations. Use them only for legitimate plugin rewards or fees.
 
-## Threading and integrations
+Stable error categories are exposed by ApiErrorCode: INVALID_ARGUMENT, UNKNOWN_CURRENCY, INSUFFICIENT_FUNDS, OPERATION_ID_CONFLICT, OPERATION_INCOMPLETE, ACCOUNT_NOT_FOUND, MODULE_DISABLED, DATABASE_UNAVAILABLE, NOT_FOUND, PERMISSION_DENIED, OUT_OF_STOCK, LIMIT_REACHED, MARKET_CLOSED, INVALID_STATE, BUSINESS_RULE_VIOLATION and INTERNAL_ERROR. ApiException.sourceCode() preserves the originating Source Economy message key when one exists.
 
-- Never call `get()` or `join()` on an API future from the main server thread.
-- Schedule Bukkit/player/inventory work back onto the main thread from completion callbacks.
-- Vault is an optional separate bridge. Direct API transfers do not apply Vault fees.
-- PlaceholderAPI uses the single identifier `sourceeconomy`, for example `%sourceeconomy_balance%`.
+## Escrow
+
+Use a namespaced escrow bucket to reserve money without creating or destroying it:
+
+```java
+var escrow = new com.minesource.economy.api.EscrowRef("myplugin", "auction-842");
+
+economy.reserve(playerId, escrow, "coins", new BigDecimal("100.00"),
+        "auction deposit", "auction-842:reserve");
+
+// On cancellation:
+economy.release(playerId, escrow, "coins", new BigDecimal("100.00"),
+        "auction refund", "auction-842:refund");
+
+// On successful sale:
+economy.settle(sellerId, escrow, "coins", new BigDecimal("100.00"),
+        "auction settlement", "auction-842:settle");
+```
+
+Every reserve/release/settle call has its own stable operation ID. The escrow namespace is part of the persisted account ID; keep it stable across restarts and releases. The escrow API moves only the specified amount and never implicitly releases a remainder.
+
+## Bank accounts
+
+listBankAccounts(ownerUuid) returns only accounts where that UUID is a member. Create, deposit, withdraw and transfer operations are checked by the bank module's existing membership/role rules and use durable operation IDs:
+
+- createBankAccount(ownerUuid, ownerName, name, PERSONAL or SHARED, currency, operationId)
+- depositBankAccount(actorUuid, accountId, amount, operationId)
+- withdrawBankAccount(actorUuid, accountId, amount, operationId)
+- transferBankAccount(actorUuid, accountId, targetAccountOrPlayerName, amount, operationId)
+
+## Markets, auctions, Bazaar and companies
+
+The API exposes immutable DTOs rather than internal service/model classes:
+
+- **Markets:** listMarkets(), listMarketProducts(marketId, category), buyMarketProduct(player, productId, quantity, operationId).
+- **Auctions:** listAuctions(category, type, sort, limit), bidAuction(player, auctionId, amount, operationId), buyAuctionNow(...), cancelAuction(...).
+- **Bazaar:** listBazaarProducts(), bazaarBook(productId), placeBazaarOrder(player, productId, BUY or SELL, priceOrNull, quantity, operationId), cancelBazaarOrder(...). A null price requests a market order. SELL orders use the module's durable inventory-removal journal.
+- **Companies:** listCompanies(), listCompanyProducts(companyId), buyCompanyProduct(player, productId, quantity, operationId).
+
+Purchases, bids, order placement/cancellation and company purchases delegate to the same module services used by the in-game menus. The module remains responsible for its own permissions, limits, inventory custody, taxes, fees, stock and escrow rules; an API call is not an administrator bypass.
+
+## Treasury, taxes and deliveries
+
+- treasuryBalances() and treasuryBudgets() expose read-only treasury data.
+- depositTreasury(player, currency, amount, operationId) uses the treasury module's player deposit flow.
+- quoteTax(kind, subjectUuid, currency, gross) calculates a read-only estimate for SALES, INCOME, TRANSFER or WEALTH. Pass a null subject for an exempt/no-subject quote. A quote does not reserve a rate or guarantee the final amount; the actual transaction recalculates tax atomically.
+- pendingDeliveries(playerUuid, limit) exposes mailbox row metadata (ID, amount, source, creation time), not serialized item payloads. Players claim items through the normal mailbox flow.
+
+## Domain events
+
+Listen for com.minesource.economy.events.EconomyTransactionEvent:
+
+```java
+@EventHandler
+public void onEconomyTransaction(EconomyTransactionEvent event) {
+    if ("API_TRANSFER".equals(event.type())) {
+        // Journal row is already committed.
+        String operationId = event.operationId();
+    }
+}
+```
+
+The event is fired synchronously on the main thread after the ledger transaction commits. It is observational and cannot cancel or roll back money. It includes timestamp, transaction type, source/destination account, currency, amount, fee, tax, note and operation ID. One event is emitted per committed ledger journal row, including separate fee/tax postings where the ledger records them separately. Do not use it as a pre-transaction veto hook.
+
+## Vault and PlaceholderAPI
+
+Vault is a separate compatibility adapter and uses the configured Vault currency. It does not expose the full multi-currency, escrow or transaction-history API. PlaceholderAPI uses the sourceeconomy identifier.
 
 ## API stability
 
-`SourceEconomyAPI` is the public integration contract. Packages below `com.minesource.economy.core` and the module packages are implementation details and may change between releases.
+- Check apiVersion() and compare the major component before depending on newer methods.
+- Additive methods and DTOs are introduced under SemVer minor versions; incompatible removals or behavior changes require a major version.
+- Do not access com.minesource.economy.core.*, module internals, SQLite tables, or private service implementations. They are not stable integration points.
