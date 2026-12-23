@@ -121,6 +121,77 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         connection.setReadOnly(readOnly);
     }
 
+
+    @Override public void verifySchema(Connection connection) throws SQLException {
+        if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
+            verifyTransactionalStorageEngines(connection);
+            verifyIndexedTextColumns(connection);
+            verifyForeignKeyColumnCompatibility(connection);
+        } else if (dialect() == SqlDialect.POSTGRESQL) {
+            verifyPostgreSqlConstraints(connection);
+        }
+    }
+
+    private void verifyTransactionalStorageEngines(Connection connection) throws SQLException {
+        String sql = "SELECT table_name, engine FROM information_schema.tables "
+                + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE' "
+                + "AND (engine IS NULL OR UPPER(engine)<>'INNODB') LIMIT 1";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(sql)) {
+            if (rs.next()) {
+                throw new SQLException(id() + " requires InnoDB for every economy table; "
+                        + rs.getString(1) + " uses " + rs.getString(2) + ".");
+            }
+        }
+    }
+
+    private void verifyIndexedTextColumns(Connection connection) throws SQLException {
+        String sql = "SELECT DISTINCT c.table_name,c.column_name,c.data_type "
+                + "FROM information_schema.columns c "
+                + "JOIN information_schema.statistics s ON s.table_schema=c.table_schema "
+                + "AND s.table_name=c.table_name AND s.column_name=c.column_name "
+                + "WHERE c.table_schema=DATABASE() AND s.non_unique=0 "
+                + "AND c.data_type IN ('text','tinytext','mediumtext','longtext') LIMIT 1";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(sql)) {
+            if (rs.next()) {
+                throw new SQLException(id() + " cannot preserve full-key uniqueness on TEXT column "
+                        + rs.getString(1) + "." + rs.getString(2) + "; use a bounded VARCHAR with a verified length.");
+            }
+        }
+    }
+
+    private void verifyForeignKeyColumnCompatibility(Connection connection) throws SQLException {
+        String sql = "SELECT k.table_name,k.column_name,k.referenced_table_name,k.referenced_column_name "
+                + "FROM information_schema.key_column_usage k "
+                + "JOIN information_schema.columns c ON c.table_schema=k.constraint_schema "
+                + "AND c.table_name=k.table_name AND c.column_name=k.column_name "
+                + "JOIN information_schema.columns r ON r.table_schema=k.constraint_schema "
+                + "AND r.table_name=k.referenced_table_name AND r.column_name=k.referenced_column_name "
+                + "WHERE k.constraint_schema=DATABASE() AND k.referenced_table_name IS NOT NULL "
+                + "AND (c.column_type<>r.column_type OR NOT (c.collation_name <=> r.collation_name)) LIMIT 1";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(sql)) {
+            if (rs.next()) {
+                throw new SQLException(id() + " found incompatible foreign-key column definitions: "
+                        + rs.getString(1) + "." + rs.getString(2) + " references "
+                        + rs.getString(3) + "." + rs.getString(4) + ".");
+            }
+        }
+    }
+
+    private void verifyPostgreSqlConstraints(Connection connection) throws SQLException {
+        String sql = "SELECT conname FROM pg_constraint "
+                + "WHERE connamespace = ANY (current_schemas(false)::regnamespace[]) "
+                + "AND NOT convalidated LIMIT 1";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(sql)) {
+            if (rs.next()) {
+                throw new SQLException("PostgreSQL contains an unvalidated constraint: " + rs.getString(1));
+            }
+        }
+    }
+
     @Override public void backup(Connection connection, File destination) throws SQLException {
         throw new SQLException(id() + " does not support SQLite-style file snapshots; use database-native backups.");
     }
