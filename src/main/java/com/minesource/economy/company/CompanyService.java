@@ -277,7 +277,7 @@ public final class CompanyService {
             if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ceo=? AND active=1", id.toString()) >= max) {
                 throw new EcoException("company-limit", max);
             }
-            if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR name=? COLLATE NOCASE", t, cleanName) > 0) {
+            if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR LOWER(name)=LOWER(?)", t, cleanName) > 0) {
                 throw new EcoException("company-exists");
             }
             String cid = t.toLowerCase(java.util.Locale.ROOT);
@@ -354,7 +354,7 @@ public final class CompanyService {
                     }
                     continue;
                 }
-                if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR name=? COLLATE NOCASE",
+                if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR LOWER(name)=LOWER(?)",
                         ticker, name) > 0) continue;
 
                 final String cur = pl.currencies().defId();
@@ -1335,7 +1335,7 @@ public final class CompanyService {
                 return previous;
             }
             if (shares <= 0 || price.signum() <= 0 || capital.signum() < 0) throw new EcoException("invalid-amount");
-            if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR name=? COLLATE NOCASE", t, cleanName) > 0) {
+            if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE ticker=? OR LOWER(name)=LOWER(?)", t, cleanName) > 0) {
                 throw new EcoException("company-exists");
             }
             String cur = pl.currencies().defId();
