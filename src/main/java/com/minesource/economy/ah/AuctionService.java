@@ -75,22 +75,18 @@ public final class AuctionService {
         String position;
         String substring;
         String trimFraction;
-        String concatenate;
         if (dialect == SqlDialect.POSTGRESQL) {
             position = "POSITION('.' IN " + value + ")";
             substring = "SUBSTRING";
             trimFraction = "RTRIM";
-            concatenate = "(";
         } else if (dialect == SqlDialect.MYSQL || dialect == SqlDialect.MARIADB) {
             position = "LOCATE('.', " + value + ")";
             substring = "SUBSTRING";
             trimFraction = "TRIM";
-            concatenate = "CONCAT(";
         } else {
             position = "INSTR(" + value + ",'.')";
             substring = "SUBSTR";
             trimFraction = "RTRIM";
-            concatenate = "(";
         }
         String integerPart = dialect == SqlDialect.POSTGRESQL
                 ? substring + "(" + value + " FROM 1 FOR " + position + "-1)"
