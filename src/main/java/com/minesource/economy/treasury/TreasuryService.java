@@ -256,7 +256,7 @@ public final class TreasuryService {
     /** Periodic job: pays due subsidies from the treasury. */
     public void paySubsidies() {
         pl.db().tx(tx -> {
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             for (Subsidy s : Sql.list(tx, "SELECT * FROM subsidies WHERE active=1", TreasuryService::subsidy)) {
                 if (s.lastPaid() + s.intervalMin() * 60_000L > now) continue;
                 Tx.Mark mk = tx.savepoint("sub");
@@ -461,7 +461,7 @@ public final class TreasuryService {
     /** Periodic: closes finished votes and retries funding of approved projects. */
     public void resolveProjects() {
         pl.db().tx(tx -> {
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             int minVotes = pl.getConfig().getInt("treasury.min-votes", 1);
             for (Project pr : Sql.list(tx, "SELECT * FROM treasury_projects WHERE status IN ('VOTING','APPROVED')", TreasuryService::project)) {
                 if (pr.status().equals("APPROVED")) { fund(tx, pr); continue; }
@@ -477,9 +477,9 @@ public final class TreasuryService {
     public void wealthTax() {
         long hours = Math.max(1L, Math.min(8760L, pl.getConfig().getLong("treasury.wealth-tax-interval-hours", 24L)));
         long intervalMillis = hours * 3_600_000L;
-        long now = System.currentTimeMillis();
-        long periodKey = Math.floorDiv(now, intervalMillis);
         pl.db().tx(tx -> {
+            long now = Sql.now(tx);
+            long periodKey = Math.floorDiv(now, intervalMillis);
             for (var c : pl.currencies().all()) {
                 if (Taxes.brackets(tx, "WEALTH", c.id()).isEmpty()) continue;
                 for (String[] r : Sql.list(tx, "SELECT owner_id, amount FROM balances WHERE owner_type='PLAYER' AND currency=?",
