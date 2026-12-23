@@ -494,6 +494,72 @@ final class Migrations {
         return List.copyOf(names);
     }
 
+    static Map<String, List<String>> expectedColumns() {
+        Map<String, java.util.Set<String>> columns = new java.util.LinkedHashMap<>();
+        columns.put("meta", new java.util.LinkedHashSet<>(List.of("key", "value")));
+        java.util.regex.Pattern create = java.util.regex.Pattern.compile(
+                "(?is)^\\s*CREATE\\s+TABLE\\s+IF\\s+NOT\\s+EXISTS\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)\\s*$");
+        java.util.regex.Pattern alter = java.util.regex.Pattern.compile(
+                "(?i)^\\s*ALTER\\s+TABLE\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+ADD\\s+COLUMN\\s+([A-Za-z_][A-Za-z0-9_]*)\\b");
+        for (String[] step : STEPS) {
+            for (String sql : step) {
+                java.util.regex.Matcher createMatch = create.matcher(sql);
+                if (createMatch.matches()) {
+                    String table = createMatch.group(1).toLowerCase(java.util.Locale.ROOT);
+                    java.util.Set<String> names = columns.computeIfAbsent(table, ignored -> new java.util.LinkedHashSet<>());
+                    for (String definition : splitColumnDefinitions(createMatch.group(2))) {
+                        String trimmed = definition.trim();
+                        java.util.regex.Matcher column = java.util.regex.Pattern
+                                .compile("^([A-Za-z_][A-Za-z0-9_]*)\\\\s+").matcher(trimmed);
+                        if (!column.find()) continue;
+                        String name = column.group(1).toLowerCase(java.util.Locale.ROOT);
+                        if (!java.util.Set.of("primary", "unique", "foreign", "check", "constraint").contains(name)) {
+                            names.add(name);
+                        }
+                    }
+                    continue;
+                }
+                java.util.regex.Matcher alterMatch = alter.matcher(sql);
+                if (alterMatch.find()) {
+                    String table = alterMatch.group(1).toLowerCase(java.util.Locale.ROOT);
+                    String column = alterMatch.group(2).toLowerCase(java.util.Locale.ROOT);
+                    columns.computeIfAbsent(table, ignored -> new java.util.LinkedHashSet<>()).add(column);
+                }
+            }
+        }
+        Map<String, List<String>> result = new java.util.LinkedHashMap<>();
+        columns.forEach((table, names) -> result.put(table, List.copyOf(names)));
+        return Map.copyOf(result);
+    }
+
+    private static List<String> splitColumnDefinitions(String body) {
+        List<String> definitions = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        int depth = 0;
+        boolean quoted = false;
+        for (int i = 0; i < body.length(); i++) {
+            char ch = body.charAt(i);
+            if (ch == '\\'' ) {
+                if (quoted && i + 1 < body.length() && body.charAt(i + 1) == '\\'') {
+                    current.append(ch).append(body.charAt(++i));
+                    continue;
+                }
+                quoted = !quoted;
+            } else if (!quoted) {
+                if (ch == '(') depth++;
+                else if (ch == ')') depth--;
+                else if (ch == ',' && depth == 0) {
+                    definitions.add(current.toString());
+                    current.setLength(0);
+                    continue;
+                }
+            }
+            current.append(ch);
+        }
+        if (!current.isEmpty()) definitions.add(current.toString());
+        return definitions;
+    }
+
     static int currentVersion() { return STEPS.length; }
 
     /** Legacy SQLite entry point retained for existing migration callers. */
