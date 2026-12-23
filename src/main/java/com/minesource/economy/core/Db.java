@@ -38,6 +38,7 @@ public final class Db {
     private final SourceEconomyPlugin plugin;
     private final ThreadPoolExecutor exec;
     private final ThreadPoolExecutor readExec;
+    private final ThreadPoolExecutor backupExec;
     private final int writeQueueCapacity;
     private final int readQueueCapacity;
     private final AtomicLong taskSequence = new AtomicLong();
@@ -136,6 +137,12 @@ public final class Db {
         this.readExec = new ThreadPoolExecutor(readThreads, readThreads, 0L, TimeUnit.MILLISECONDS,
                 new java.util.concurrent.ArrayBlockingQueue<>(readCapacity), r -> {
                     Thread t = new Thread(r, "SourceEconomy-DB-Reader");
+                    t.setDaemon(true);
+                    return t;
+                }, new ThreadPoolExecutor.AbortPolicy());
+        this.backupExec = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
+                new java.util.concurrent.ArrayBlockingQueue<>(4), r -> {
+                    Thread t = new Thread(r, "SourceEconomy-DB-Backup");
                     t.setDaemon(true);
                     return t;
                 }, new ThreadPoolExecutor.AbortPolicy());
@@ -456,15 +463,20 @@ public final class Db {
         }
         CompletableFuture<File> f = new CompletableFuture<>();
         try {
-            exec.execute(new PrioritizedTask(WritePriority.MAINTENANCE.weight, taskSequence.incrementAndGet(), () -> {
+            backupExec.execute(() -> {
                 try {
                     File out = newBackupFile(label);
-                    Connection current = conn;
-                    if (current == null || current.isClosed()) {
-                        throw new SQLException("Database connection is not open; backup skipped.");
-                    }
-                    try (Statement s = current.createStatement()) {
-                        s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
+                    java.sql.Driver driver = jdbcDriver;
+                    String url = jdbcUrl;
+                    if (driver == null || url == null) throw new SQLException("Database is not initialized; backup skipped.");
+                    try (Connection current = driver.connect(url, new java.util.Properties())) {
+                        if (current == null) throw new SQLException("SQLite rejected the backup connection.");
+                        try (Statement setup = current.createStatement()) {
+                            setup.execute("PRAGMA busy_timeout=5000");
+                        }
+                        try (Statement statement = current.createStatement()) {
+                            statement.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
+                        }
                     }
                     if (!out.isFile() || out.length() == 0) throw new SQLException("La copia de seguridad está vacía");
                     if (rotateBackups) rotate();
@@ -474,9 +486,8 @@ public final class Db {
                     f.completeExceptionally(t);
                     rethrowError(t);
                 }
-            }));
+            });
         } catch (RejectedExecutionException e) {
-            rejectedWrites.incrementAndGet();
             f.completeExceptionally(e);
         }
         return f;
@@ -588,6 +599,15 @@ public final class Db {
     }
 
     public void shutdown() {
+        backupExec.shutdown();
+        try {
+            if (!backupExec.awaitTermination(30, TimeUnit.SECONDS))
+                plugin.getLogger().warning("Backup worker did not drain within 30 seconds; active backup will finish independently.");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            plugin.getLogger().severe("Backup-pool shutdown interrupted; leaving active backup connection untouched.");
+            return;
+        }
         // Stop accepting new analytics/report reads first. Let in-flight read callbacks enqueue
         // any final write work before the serialized writer begins its own drain.
         readExec.shutdown();
