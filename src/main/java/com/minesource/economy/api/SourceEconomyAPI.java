@@ -109,7 +109,7 @@ public interface SourceEconomyAPI {
     CompletableFuture<List<TreasuryBudgetInfo>> treasuryBudgets(org.bukkit.entity.Player viewer);
     CompletableFuture<Void> depositTreasury(org.bukkit.entity.Player depositor, String currency,
                                              BigDecimal amount, String operationId);
-    CompletableFuture<BigDecimal> quoteTax(String kind, UUID subject, String currency, BigDecimal gross);
+    CompletableFuture<BigDecimal> quoteTax(String kind, org.bukkit.entity.Player subject, String currency, BigDecimal gross);
     CompletableFuture<List<PendingDelivery>> pendingDeliveries(org.bukkit.entity.Player viewer, int limit);
     void claimDeliveries(org.bukkit.entity.Player player);
 
