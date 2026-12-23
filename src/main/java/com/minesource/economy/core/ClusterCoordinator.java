@@ -41,7 +41,7 @@ final class ClusterCoordinator {
 
     private void heartbeat() {
         long now = System.currentTimeMillis();
-        plugin.db().txMaintenance(tx -> {
+        plugin.db().txCritical(tx -> {
             ClusterNodeStore.heartbeat(tx, serverId, startedAt, now, "ONLINE", "");
             return null;
         }).exceptionally(failure -> {
