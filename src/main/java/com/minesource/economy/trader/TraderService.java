@@ -164,7 +164,7 @@ public final class TraderService {
         UUID id = p.getUniqueId();
         String name = p.getName();
         String fingerprint = OperationStore.fingerprint("TRADER_EXECUTE", id.toString(), Long.toString(offerId));
-        return pl.db().tx(tx -> OperationStore.committed(tx, operationId, "TRADER_EXECUTE", fingerprint))
+        return pl.db().read(tx -> OperationStore.committed(tx, operationId, "TRADER_EXECUTE", fingerprint))
                 .thenCompose(alreadyCompleted -> {
                     if (alreadyCompleted) return CompletableFuture.completedFuture(null);
                     return offer(offerId).thenCompose(o -> {
