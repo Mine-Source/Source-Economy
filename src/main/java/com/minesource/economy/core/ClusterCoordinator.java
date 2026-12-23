@@ -22,8 +22,9 @@ final class ClusterCoordinator {
     private ClusterCoordinator(SourceEconomyPlugin plugin) {
         this.plugin = plugin;
         this.serverId = plugin.getConfig().getString("database.cluster.server-id", "").trim();
-        this.heartbeatMillis = Math.max(5_000L,
-                plugin.getConfig().getLong("database.cluster.heartbeat-seconds", 15L) * 1_000L);
+        long heartbeatSeconds = Math.max(5L,
+                Math.min(30L, plugin.getConfig().getLong("database.cluster.heartbeat-seconds", 15L)));
+        this.heartbeatMillis = heartbeatSeconds * 1_000L;
         this.leaseMillis = Math.max(10_000L, Math.min(60_000L, heartbeatMillis * 2L));
     }
 
