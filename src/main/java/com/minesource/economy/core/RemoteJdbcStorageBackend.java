@@ -236,7 +236,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         String triggerInventory = "SELECT t.tgname,c.relname,p.proname FROM pg_trigger t "
                 + "JOIN pg_class c ON c.oid=t.tgrelid "
                 + "JOIN pg_namespace n ON n.oid=c.relnamespace "
-                + "JOIN pg_proc p ON p.oid=t.tgfoid "
+                + "JOIN pg_proc p ON p.oid=t.tgfoid AND p.pronamespace=n.oid "
                 + "WHERE n.nspname=current_schema() AND NOT t.tgisinternal";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(triggerInventory)) {
