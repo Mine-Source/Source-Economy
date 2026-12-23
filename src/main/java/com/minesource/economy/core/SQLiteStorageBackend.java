@@ -64,6 +64,37 @@ final class SQLiteStorageBackend implements StorageBackend {
         }
     }
 
+
+    @Override
+    public void verifyFileBackup(File candidate, int maximumSchemaVersion) throws SQLException {
+        try (Connection check = driver.connect("jdbc:sqlite:" + candidate.getAbsolutePath(), new Properties())) {
+            if (check == null) throw new SQLException("SQLite rejected the backup file.");
+            try (Statement statement = check.createStatement();
+                 java.sql.ResultSet result = statement.executeQuery("PRAGMA integrity_check")) {
+                if (!result.next() || !"ok".equalsIgnoreCase(result.getString(1)) || result.next()) {
+                    throw new SQLException("Backup failed PRAGMA integrity_check.");
+                }
+            }
+            int version;
+            try (Statement statement = check.createStatement();
+                 java.sql.ResultSet result = statement.executeQuery("SELECT value FROM meta WHERE key='schema_version'")) {
+                if (!result.next()) throw new SQLException("Backup has no schema_version.");
+                try {
+                    version = Integer.parseInt(result.getString(1));
+                } catch (NumberFormatException invalid) {
+                    throw new SQLException("Backup has an invalid schema_version.", invalid);
+                }
+            }
+            if (version < 1 || version > maximumSchemaVersion) {
+                throw new SQLException("Backup schema version " + version + " is not supported by this plugin.");
+            }
+            try (Statement statement = check.createStatement();
+                 java.sql.ResultSet result = statement.executeQuery("PRAGMA foreign_key_check")) {
+                if (result.next()) throw new SQLException("Backup contains foreign-key violations.");
+            }
+        }
+    }
+
     @Override public boolean supportsFileBackup() { return true; }
     @Override public boolean supportsSharedTransactions() { return false; }
 }
