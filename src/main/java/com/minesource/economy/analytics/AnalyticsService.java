@@ -25,6 +25,7 @@ public final class AnalyticsService {
     private record SnapshotRow(String currency, BigDecimal supply, BigDecimal players, BigDecimal banks,
                                BigDecimal companies, BigDecimal treasury, BigDecimal escrow,
                                BigDecimal topPlayerBalance, long txCount, BigDecimal txVolume, int accounts) {}
+    private record SnapshotBatch(long timestamp, List<SnapshotRow> rows) {}
 
     public AnalyticsService(SourceEconomyPlugin pl) { this.pl = pl; }
 
@@ -37,9 +38,9 @@ public final class AnalyticsService {
     // Heavy scans run on the bounded read pool; only compact snapshot writes and alert transitions
     // are submitted to the serialized writer.
     public void snapshot() {
-        long now = System.currentTimeMillis();
         long window = Math.max(1, pl.getConfig().getLong("analytics.snapshot-minutes", 10)) * 60_000L;
         pl.db().read(tx -> {
+            long now = Sql.now(tx);
             List<SnapshotRow> rows = new ArrayList<>();
             for (var currency : pl.currencies().all()) {
                 Map<String, BigDecimal> byOwnerType = new HashMap<>();
@@ -71,14 +72,15 @@ public final class AnalyticsService {
                 rows.add(new SnapshotRow(currency.id(), players.add(banks).add(companies).add(treasury).add(escrow),
                         players, banks, companies, treasury, escrow, topPlayer, count, volume, playerAccounts));
             }
-            return rows;
-        }).whenComplete((rows, readFailure) -> {
+            return new SnapshotBatch(now, rows);
+        }).whenComplete((batch, readFailure) -> {
             if (readFailure != null) {
                 pl.getLogger().log(Level.WARNING, "Analytics snapshot read failed; previous snapshot retained.", com.minesource.economy.core.Db.unwrap(readFailure));
                 return;
             }
+            long now = batch.timestamp();
             pl.db().txMaintenance(tx -> {
-                for (SnapshotRow row : rows {
+                for (SnapshotRow row : batch.rows()) {
                     Sql.execUpsert(tx,
                             "INSERT INTO analytics(ts,currency,supply,players,banks,companies,treasury,escrow,tx_count,tx_volume,accounts) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                             "ts,currency", new String[]{"supply", "players", "banks", "companies", "treasury", "escrow", "tx_count", "tx_volume", "accounts"},
