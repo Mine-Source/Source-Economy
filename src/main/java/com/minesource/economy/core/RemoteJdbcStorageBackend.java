@@ -144,12 +144,30 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     @Override public void verifySchema(Connection connection) throws SQLException {
         if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
             verifySelectedCatalog(connection, "SELECT DATABASE()");
+            verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
+                    + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE'");
             verifyTransactionalStorageEngines(connection);
             verifyIndexedTextColumns(connection);
             verifyForeignKeyColumnCompatibility(connection);
         } else if (dialect() == SqlDialect.POSTGRESQL) {
             verifySelectedCatalog(connection, "SELECT current_schema()");
+            verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
+                    + "WHERE table_schema=current_schema() AND table_type='BASE TABLE'");
             verifyPostgreSqlConstraints(connection);
+        }
+    }
+
+    private void verifyRequiredTables(Connection connection, String query) throws SQLException {
+        java.util.Set<String> actual = new java.util.HashSet<>();
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) actual.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+        }
+        for (String expected : Migrations.expectedTableNames()) {
+            if (!actual.contains(expected.toLowerCase(java.util.Locale.ROOT))) {
+                throw new SQLException(id() + " is missing required Source Economy table '" + expected
+                        + "'; refusing to start with an incomplete schema.");
+            }
         }
     }
 
