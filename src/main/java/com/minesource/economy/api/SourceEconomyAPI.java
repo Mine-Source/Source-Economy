@@ -24,6 +24,8 @@ public interface SourceEconomyAPI {
     BigDecimal getCachedBalance(UUID player, String currency);
     CompletableFuture<BigDecimal> getBalance(UUID player, String currency);
     CompletableFuture<BigDecimal> getAccountBalance(AccountRef account, String currency);
+    CompletableFuture<BigDecimal> getBankAccountBalance(UUID viewer, String accountId);
+    CompletableFuture<BigDecimal> getEscrowBalance(EscrowRef escrow, String currency);
     CompletableFuture<List<TransactionRecord>> getTransactions(UUID player, String currency, int limit);
 
     CompletableFuture<Boolean> has(UUID player, String currency, BigDecimal amount);
@@ -85,19 +87,18 @@ public interface SourceEconomyAPI {
     CompletableFuture<AuctionBidReceipt> bidAuction(org.bukkit.entity.Player bidder, long auctionId,
                                                      BigDecimal amount, String operationId);
     CompletableFuture<AuctionBidReceipt> buyAuctionNow(org.bukkit.entity.Player buyer, long auctionId, String operationId);
-    CompletableFuture<Void> cancelAuction(org.bukkit.entity.Player actor, long auctionId, boolean admin, String operationId);
+    CompletableFuture<Void> cancelAuction(org.bukkit.entity.Player actor, long auctionId, String operationId);
     CompletableFuture<List<BazaarProductInfo>> listBazaarProducts();
     CompletableFuture<BazaarBookInfo> bazaarBook(String productId);
     CompletableFuture<BazaarOrderReceipt> placeBazaarOrder(org.bukkit.entity.Player owner, String productId,
                                                             String side, BigDecimal price, int quantity, String operationId);
-    CompletableFuture<Void> cancelBazaarOrder(org.bukkit.entity.Player owner, long orderId,
-                                               boolean admin, String operationId);
+    CompletableFuture<Void> cancelBazaarOrder(org.bukkit.entity.Player owner, long orderId, String operationId);
     CompletableFuture<List<CompanyInfo>> listCompanies();
     CompletableFuture<List<CompanyProductInfo>> listCompanyProducts(String companyId);
     CompletableFuture<CompanyPurchaseReceipt> buyCompanyProduct(org.bukkit.entity.Player buyer, long productId,
                                                                   int quantity, String operationId);
     CompletableFuture<List<BankAccountInfo>> listBankAccounts(UUID owner);
-    CompletableFuture<String> createBankAccount(UUID owner, String ownerName, String name, String type,
+    CompletableFuture<String> createBankAccount(org.bukkit.entity.Player owner, String name, String type,
                                                  String currency, String operationId);
     CompletableFuture<Void> depositBankAccount(UUID actor, String accountId, BigDecimal amount, String operationId);
     CompletableFuture<Void> withdrawBankAccount(UUID actor, String accountId, BigDecimal amount, String operationId);
@@ -109,6 +110,7 @@ public interface SourceEconomyAPI {
                                              BigDecimal amount, String operationId);
     CompletableFuture<BigDecimal> quoteTax(String kind, UUID subject, String currency, BigDecimal gross);
     CompletableFuture<List<PendingDelivery>> pendingDeliveries(UUID player, int limit);
+    void claimDeliveries(org.bukkit.entity.Player player);
 
     /** Move funds into a namespaced escrow bucket; no funds are created or destroyed. */
     CompletableFuture<OperationReceipt> reserve(UUID player, EscrowRef escrow, String currency,
