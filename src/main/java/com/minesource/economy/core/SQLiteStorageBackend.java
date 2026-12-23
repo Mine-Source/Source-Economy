@@ -92,6 +92,10 @@ final class SQLiteStorageBackend implements StorageBackend {
                  java.sql.ResultSet result = statement.executeQuery("PRAGMA foreign_key_check")) {
                 if (result.next()) throw new SQLException("Backup contains foreign-key violations.");
             }
+            // Current-version backups must also contain every migration-defined table,
+            // column and index. Older pre-migration snapshots remain valid restore points
+            // and will be upgraded before the live schema verifier runs.
+            if (version == maximumSchemaVersion) verifySchema(check);
         }
     }
 
