@@ -277,4 +277,211 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
             return new OperationReceipt(key, applied, resolved, scaled, fromRef, toRef);
         }));
     }
+    private com.minesource.economy.market.MarketService marketService() {
+        if (pl.module("markets") instanceof com.minesource.economy.market.MarketModule module && module.service() != null)
+            return module.service();
+        throw new ApiException(ApiErrorCode.MODULE_DISABLED, "Markets module is disabled");
+    }
+
+    private com.minesource.economy.ah.AuctionService auctionService() {
+        if (pl.module("auction") instanceof com.minesource.economy.ah.AuctionModule module && module.service() != null)
+            return module.service();
+        throw new ApiException(ApiErrorCode.MODULE_DISABLED, "Auction module is disabled");
+    }
+
+    private com.minesource.economy.bazaar.BazaarService bazaarService() {
+        if (pl.module("bazaar") instanceof com.minesource.economy.bazaar.BazaarModule module && module.service() != null)
+            return module.service();
+        throw new ApiException(ApiErrorCode.MODULE_DISABLED, "Bazaar module is disabled");
+    }
+
+    private com.minesource.economy.company.CompanyService companyService() {
+        if (pl.module("company") instanceof com.minesource.economy.company.CompanyModule module && module.service() != null)
+            return module.service();
+        throw new ApiException(ApiErrorCode.MODULE_DISABLED, "Company module is disabled");
+    }
+
+    private com.minesource.economy.treasury.TreasuryService treasuryService() {
+        if (pl.module("treasury") instanceof com.minesource.economy.treasury.TreasuryModule module && module.service() != null)
+            return module.service();
+        throw new ApiException(ApiErrorCode.MODULE_DISABLED, "Treasury module is disabled");
+    }
+
+    @Override public CompletableFuture<List<MarketInfo>> listMarkets() {
+        final var service;
+        try { service = marketService(); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.markets().thenApply(rows -> rows.stream().map(m ->
+                new MarketInfo(m.id(), m.name(), m.currency(), m.enabled(), m.isShop(), m.taxPct(), m.commissionPct())).toList()));
+    }
+
+    @Override public CompletableFuture<List<MarketProductInfo>> listMarketProducts(String marketId, String category) {
+        if (marketId == null || marketId.isBlank()) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Market id is required"));
+        final var service;
+        try { service = marketService(); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.products(marketId.trim(), category == null || category.isBlank() ? null : category.trim(), false)
+                .thenApply(rows -> rows.stream().map(p -> {
+                    var market = new MarketProductInfo(p.id(), p.market(), p.category(), p.name(), p.material(),
+                            null, p.buy(), p.sell(), p.stock(), p.active());
+                    return market;
+                }).toList()).thenCompose(rows -> {
+                    // Product currency is owned by its market; resolve it from the same service snapshot.
+                    return service.market(marketId.trim()).thenApply(m -> {
+                        if (m == null) throw new ApiException(ApiErrorCode.ACCOUNT_NOT_FOUND, "Market does not exist");
+                        return rows.stream().map(p -> new MarketProductInfo(p.id(), p.market(), p.category(), p.name(),
+                                p.material(), m.currency(), p.buyPrice(), p.sellPrice(), p.stock(), p.active())).toList();
+                    });
+                }));
+    }
+
+    @Override public CompletableFuture<MarketPurchaseReceipt> buyMarketProduct(org.bukkit.entity.Player buyer,
+            long productId, int quantity, String operationId) {
+        if (buyer == null || productId <= 0 || quantity <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer, product and positive quantity are required"));
+        final var service; final String key;
+        try { service = marketService(); key = operationId(operationId); }
+        catch (RuntimeException e) { return failed(e); }
+        return typed(service.buy(buyer, productId, quantity, key).thenApply(r ->
+                new MarketPurchaseReceipt(r.unit(), r.total(), r.tax(), r.qty(), r.currency())));
+    }
+
+    @Override public CompletableFuture<List<AuctionInfo>> listAuctions(String category, String type, String sort, int limit) {
+        if (limit < 1 || limit > 500) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Limit must be between 1 and 500"));
+        if (category != null && !java.util.Arrays.asList(com.minesource.economy.ah.AuctionService.CATEGORIES).contains(category))
+            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Unknown auction category"));
+        if (type != null && !java.util.Set.of("BIN", "AUCTION").contains(type.toUpperCase(java.util.Locale.ROOT)))
+            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Auction type must be BIN or AUCTION"));
+        String safeSort = sort == null ? "ending" : sort.toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Arrays.asList(com.minesource.economy.ah.AuctionService.SORTS).contains(safeSort))
+            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Unknown auction sort"));
+        final var service;
+        try { service = auctionService(); } catch (RuntimeException e) { return failed(e); }
+        var filter = new com.minesource.economy.ah.AuctionService.Filter(category,
+                type == null ? null : type.toUpperCase(java.util.Locale.ROOT), safeSort, null, null, null);
+        return typed(service.list(filter).thenApply(rows -> rows.stream().limit(limit).map(a ->
+                new AuctionInfo(a.id(), a.seller(), a.sellerName(), a.material(), a.itemName(), a.amount(),
+                        a.category(), a.currency(), a.type(), a.shownPrice(), a.buyNow(), a.ends(), a.bidCount())).toList()));
+    }
+
+    @Override public CompletableFuture<AuctionBidReceipt> bidAuction(org.bukkit.entity.Player bidder, long auctionId,
+            BigDecimal bid, String operationId) {
+        if (bidder == null || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Bidder and auction id are required"));
+        final var service; final String key;
+        try { service = auctionService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.bid(bidder, auctionId, bid, key).thenApply(r -> new AuctionBidReceipt(r.amount(), r.bought(), r.endsAt())));
+    }
+
+    @Override public CompletableFuture<AuctionBidReceipt> buyAuctionNow(org.bukkit.entity.Player buyer, long auctionId, String operationId) {
+        if (buyer == null || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer and auction id are required"));
+        final var service; final String key;
+        try { service = auctionService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.buyNow(buyer, auctionId, key).thenApply(r -> new AuctionBidReceipt(r.amount(), r.bought(), r.endsAt())));
+    }
+
+    @Override public CompletableFuture<Void> cancelAuction(org.bukkit.entity.Player actor, long auctionId,
+            boolean admin, String operationId) {
+        if (actor == null || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Actor and auction id are required"));
+        final var service; final String key;
+        try { service = auctionService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.cancel(actor, auctionId, admin, key));
+    }
+
+    @Override public CompletableFuture<List<BazaarProductInfo>> listBazaarProducts() {
+        final var service;
+        try { service = bazaarService(); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.products().thenApply(rows -> rows.stream().map(p ->
+                new BazaarProductInfo(p.id(), p.name(), p.material(), p.category(), p.currency(), p.active())).toList()));
+    }
+
+    @Override public CompletableFuture<BazaarBookInfo> bazaarBook(String productId) {
+        if (productId == null || productId.isBlank()) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Product id is required"));
+        final var service;
+        try { service = bazaarService(); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.bookOf(productId.trim()).thenApply(book -> new BazaarBookInfo(
+                book.asks().stream().map(l -> new OrderLevel(l.price(), l.qty())).toList(),
+                book.bids().stream().map(l -> new OrderLevel(l.price(), l.qty())).toList(), book.last())));
+    }
+
+    @Override public CompletableFuture<BazaarOrderReceipt> placeBazaarOrder(org.bukkit.entity.Player owner,
+            String productId, String side, BigDecimal price, int quantity, String operationId) {
+        if (owner == null || productId == null || productId.isBlank() || quantity <= 0)
+            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Owner, product and positive quantity are required"));
+        String safeSide = side == null ? "" : side.toUpperCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("BUY", "SELL").contains(safeSide))
+            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Side must be BUY or SELL"));
+        final var service; final String key;
+        try { service = bazaarService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.place(owner, productId.trim(), safeSide, price, quantity, key).thenApply(r ->
+                new BazaarOrderReceipt(r.orderId(), r.filled(), r.remaining(), r.money())));
+    }
+
+    @Override public CompletableFuture<Void> cancelBazaarOrder(org.bukkit.entity.Player owner, long orderId,
+            boolean admin, String operationId) {
+        if (owner == null || orderId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Owner and order id are required"));
+        final var service; final String key;
+        try { service = bazaarService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.cancel(owner, orderId, admin, key));
+    }
+
+    @Override public CompletableFuture<List<CompanyInfo>> listCompanies() {
+        final var service;
+        try { service = companyService(); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.list().thenApply(rows -> rows.stream().map(c ->
+                new CompanyInfo(c.id(), c.name(), c.ticker(), c.industry(), c.currency(),
+                        c.listed(), c.totalShares(), c.price())).toList()));
+    }
+
+    @Override public CompletableFuture<List<CompanyProductInfo>> listCompanyProducts(String companyId) {
+        if (companyId == null || companyId.isBlank()) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Company id is required"));
+        final var service;
+        try { service = companyService(); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.products(companyId.trim(), false).thenApply(rows -> rows.stream().map(p ->
+                new CompanyProductInfo(p.id(), p.company(), p.kind(), p.name(), p.price(), p.stock(), p.active())).toList()));
+    }
+
+    @Override public CompletableFuture<CompanyPurchaseReceipt> buyCompanyProduct(org.bukkit.entity.Player buyer,
+            long productId, int quantity, String operationId) {
+        if (buyer == null || productId <= 0 || quantity <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer, product and positive quantity are required"));
+        final var service; final String key;
+        try { service = companyService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.buy(buyer, productId, quantity, key).thenApply(r ->
+                new CompanyPurchaseReceipt(r.total(), r.currency(), r.name())));
+    }
+
+    @Override public CompletableFuture<java.util.Map<String, BigDecimal>> treasuryBalances() {
+        final var service;
+        try { service = treasuryService(); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.balances());
+    }
+
+    @Override public CompletableFuture<List<TreasuryBudgetInfo>> treasuryBudgets() {
+        final var service;
+        try { service = treasuryService(); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.budgets().thenApply(rows -> rows.stream().map(b ->
+                new TreasuryBudgetInfo(b.id(), b.name(), b.currency(), b.allocated(), b.spent())).toList()));
+    }
+
+    @Override public CompletableFuture<Void> depositTreasury(org.bukkit.entity.Player depositor,
+            String currency, BigDecimal value, String operationId) {
+        if (depositor == null) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Depositor is required"));
+        final var service; final String key;
+        try { service = treasuryService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.deposit(depositor, cur(currency), value, key));
+    }
+
+    @Override public CompletableFuture<BigDecimal> quoteTax(String kind, UUID subject, String currency, BigDecimal gross) {
+        if (kind == null || !java.util.Arrays.asList(com.minesource.economy.core.Taxes.KINDS).contains(kind.toUpperCase(java.util.Locale.ROOT))
+                || gross == null || gross.signum() < 0) {
+            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Tax kind and non-negative gross amount are required"));
+        }
+        final String resolved;
+        try { resolved = cur(currency); } catch (RuntimeException e) { return failed(e); }
+        String safeKind = kind.toUpperCase(java.util.Locale.ROOT);
+        return typed(pl.db().read(tx -> com.minesource.economy.core.Taxes.compute(tx, safeKind, resolved, gross, subject)));
+    }
+
+    @Override public CompletableFuture<List<PendingDelivery>> pendingDeliveries(UUID player, int limit) {
+        if (player == null || limit < 1 || limit > 200) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Player and a limit between 1 and 200 are required"));
+        return typed(pl.db().read(tx -> com.minesource.economy.core.Mailbox.list(tx, player, limit).stream()
+                .map(row -> new PendingDelivery(row.id(), row.amount(), row.source(), row.ts())).toList()));
+    }
+
 }
