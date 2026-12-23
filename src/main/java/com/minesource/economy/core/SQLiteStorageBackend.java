@@ -17,6 +17,7 @@ final class SQLiteStorageBackend implements StorageBackend {
     }
 
     @Override public String id() { return "sqlite"; }
+    @Override public SqlDialect dialect() { return SqlDialect.SQLITE; }
     @Override public Driver driver() { return driver; }
     @Override public String jdbcUrl(File dataFile) { return "jdbc:sqlite:" + dataFile.getAbsolutePath(); }
 
