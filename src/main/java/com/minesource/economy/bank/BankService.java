@@ -87,7 +87,7 @@ public final class BankService {
             Long mx = Sql.one(tx, "SELECT MAX(CAST(SUBSTR(id,2) AS INTEGER)) FROM bank_accounts", rs -> rs.getLong(1));
             String id = "B" + ((mx == null || mx < 1000 ? 1000 : mx) + 1);
             Sql.exec(tx, "INSERT INTO bank_accounts(id,name,type,owner,currency,created) VALUES(?,?,?,?,?,?)",
-                    id, name, type, owner, currency, System.currentTimeMillis());
+                    id, name, type, owner, currency, Sql.now(tx));
             Sql.exec(tx, "INSERT INTO bank_members(account,uuid,name,role) VALUES(?,?,?,'OWNER')",
                     id, owner, ownerName);
             OperationStore.complete(tx, operationId, id);
