@@ -539,6 +539,9 @@ final class Migrations {
                 throw new SQLException("PostgreSQL schema upgrades require a verified native database backup; migration aborted.");
             }
             if (cur == STEPS.length) {
+                if (installState == null) {
+                    throw new SQLException("PostgreSQL schema has a complete version but no installation completion marker; refusing to trust it.");
+                }
                 if ("IN_PROGRESS".equals(installState)) setMetaValue(c, "schema_install_state", "COMPLETE");
                 return;
             }
