@@ -501,7 +501,7 @@ final class Migrations {
     static Map<String, String> expectedIndexTables() {
         Map<String, String> indexes = new java.util.LinkedHashMap<>();
         java.util.regex.Pattern index = java.util.regex.Pattern.compile(
-                "(?i)^\\s*CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+IF\\s+NOT\\s+EXISTS\\s+"
+                "(?i)^\\s*CREATE\\s+(?:UNIQUE\\s+)?INDEX(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+"
                         + "([A-Za-z_][A-Za-z0-9_]*)\\s+ON\\s+([A-Za-z_][A-Za-z0-9_]*)\\b");
         for (String[] step : STEPS) {
             for (String sql : step) {
