@@ -285,8 +285,8 @@ public final class Db {
         Connection opened = currentBackend.connect(url);
         try {
             currentBackend.configure(opened, true);
-        } catch (SQLException failure) {
-            try { opened.close(); } catch (SQLException ignored) {}
+        } catch (SQLException | RuntimeException | Error failure) {
+            try { opened.close(); } catch (SQLException closeFailure) { failure.addSuppressed(closeFailure); }
             throw failure;
         }
         threadReadConnection.set(opened);
