@@ -40,6 +40,7 @@ import org.bukkit.inventory.ItemStack;
 public final class CompanyService {
     private final SourceEconomyPlugin pl;
     private final Set<Long> serviceDispatching = ConcurrentHashMap.newKeySet();
+    private final String serviceWorkerId = UUID.randomUUID().toString();
     public final Map<String, String> currencyOf = new ConcurrentHashMap<>();
 
     private record ServiceDelivery(long id, String player, String command, int attempts) {}
@@ -930,7 +931,7 @@ public final class CompanyService {
                             .replace("%operation%", operationId + ":" + i);
                     Sql.exec(tx, "INSERT INTO company_service_deliveries(operation_id,sequence,player,command,state,attempts,next_attempt,last_error,created) "
                                     + "VALUES(?,?,?,?,'PENDING',0,0,'',?)",
-                            operationId, i, id.toString(), deliveryCommand, System.currentTimeMillis());
+                            operationId, i, id.toString(), deliveryCommand, Sql.now(tx));
                 }
                 // Delivery is durable with the purchase. The worker retries failed dispatches after restarts.
                 tx.afterCommit(this::dispatchServiceDeliveries);
@@ -956,22 +957,36 @@ public final class CompanyService {
      */
     public void dispatchServiceDeliveries() {
         if (!pl.isEnabled()) return;
-        pl.db().read(tx -> Sql.list(tx,
-                "SELECT id,player,command,attempts FROM company_service_deliveries "
-                        + "WHERE state='PENDING' AND next_attempt<=? ORDER BY id LIMIT 20",
-                rs -> new ServiceDelivery(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)),
-                System.currentTimeMillis()))
-                .whenComplete((pending, error) -> {
-                    if (error != null) {
-                        pl.getLogger().log(java.util.logging.Level.WARNING,
-                                "No se pudo consultar la cola de servicios empresariales.", Db.unwrap(error));
-                        return;
-                    }
-                    Tasks.sync(() -> {
-                        if (!pl.isEnabled()) return;
-                        for (ServiceDelivery delivery : pending) dispatchServiceDelivery(delivery);
-                    });
-                });
+        pl.db().tx(tx -> {
+            long now = Sql.now(tx);
+            long leaseUntil = now + 60_000L;
+            List<ServiceDelivery> candidates = Sql.list(tx,
+                    "SELECT id,player,command,attempts FROM company_service_deliveries "
+                            + "WHERE state='PENDING' AND next_attempt<=? AND (lease_until=0 OR lease_until<=?) "
+                            + "ORDER BY id LIMIT 20",
+                    rs -> new ServiceDelivery(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getInt(4)),
+                    now, now);
+            List<ServiceDelivery> claimed = new ArrayList<>();
+            for (ServiceDelivery candidate : candidates) {
+                int changed = Sql.exec(tx,
+                        "UPDATE company_service_deliveries SET lease_owner=?,lease_until=? "
+                                + "WHERE id=? AND state='PENDING' AND next_attempt<=? "
+                                + "AND (lease_until=0 OR lease_until<=?)",
+                        serviceWorkerId, leaseUntil, candidate.id(), now, now);
+                if (changed == 1) claimed.add(candidate);
+            }
+            return claimed;
+        }).whenComplete((pending, error) -> {
+            if (error != null) {
+                pl.getLogger().log(java.util.logging.Level.WARNING,
+                        "No se pudo reclamar la cola de servicios empresariales.", Db.unwrap(error));
+                return;
+            }
+            Tasks.sync(() -> {
+                if (!pl.isEnabled()) return;
+                for (ServiceDelivery delivery : pending) dispatchServiceDelivery(delivery);
+            });
+        });
     }
 
     private void dispatchServiceDelivery(ServiceDelivery delivery) {
@@ -985,18 +1000,23 @@ public final class CompanyService {
             failure = dispatchError.getClass().getSimpleName() + ": " + String.valueOf(dispatchError.getMessage());
         }
 
-        long now = System.currentTimeMillis();
         if (failure == null) {
-            pl.db().tx(tx -> Sql.exec(tx,
-                    "UPDATE company_service_deliveries SET state='DELIVERED',delivered_at=?,last_error='' "
-                            + "WHERE id=? AND state='PENDING'",
-                    now, delivery.id()))
-                    .whenComplete((changed, error) -> {
-                        serviceDispatching.remove(delivery.id());
-                        if (error != null) pl.getLogger().log(java.util.logging.Level.SEVERE,
-                                "El comando de un servicio se ejecutó, pero no se pudo guardar su recibo. "
-                                        + "Puede repetirse al recuperar la cola. delivery=" + delivery.id(), Db.unwrap(error));
-                    });
+            pl.db().tx(tx -> {
+                long now = Sql.now(tx);
+                return Sql.exec(tx,
+                        "UPDATE company_service_deliveries SET state='DELIVERED',delivered_at=?,last_error='',"
+                                + "lease_owner='',lease_until=0 "
+                                + "WHERE id=? AND state='PENDING' AND lease_owner=? AND lease_until>=?",
+                        now, delivery.id(), serviceWorkerId, now);
+            }).whenComplete((changed, error) -> {
+                serviceDispatching.remove(delivery.id());
+                if (error != null) pl.getLogger().log(java.util.logging.Level.SEVERE,
+                        "El comando de un servicio se ejecutó, pero no se pudo guardar su recibo. "
+                                + "Puede repetirse al recuperar la cola. delivery=" + delivery.id(), Db.unwrap(error));
+                else if (changed == 0) pl.getLogger().warning(
+                        "El comando de servicio se ejecutó, pero perdió su lease antes de confirmar el recibo. delivery="
+                                + delivery.id() + ". La entrega puede repetirse.");
+            });
             return;
         }
 
@@ -1004,22 +1024,24 @@ public final class CompanyService {
         long delay = Math.min(3_600_000L, 5_000L << Math.min(9, attempts - 1));
         String detail = failure.length() > 512 ? failure.substring(0, 512) : failure;
         pl.db().tx(tx -> {
+            long now = Sql.now(tx);
             int changed = Sql.exec(tx,
-                    "UPDATE company_service_deliveries SET attempts=?,next_attempt=?,last_error=? "
-                            + "WHERE id=? AND state='PENDING'",
-                    attempts, now + delay, detail, delivery.id());
+                    "UPDATE company_service_deliveries SET attempts=?,next_attempt=?,last_error=?,"
+                            + "lease_owner='',lease_until=0 "
+                            + "WHERE id=? AND state='PENDING' AND lease_owner=? AND lease_until>=?",
+                    attempts, now + delay, detail, delivery.id(), serviceWorkerId, now);
             if (changed == 1 && attempts == 1) {
                 Notify.to(tx, UUID.fromString(delivery.player()), "company-service-pending");
             }
             return changed;
         }).whenComplete((changed, error) -> {
-                    serviceDispatching.remove(delivery.id());
-                    if (error != null) pl.getLogger().log(java.util.logging.Level.SEVERE,
-                            "No se pudo registrar el fallo de entrega del servicio. delivery=" + delivery.id(), Db.unwrap(error));
-                    else if (attempts == 1 || attempts % 10 == 0) pl.getLogger().warning(
-                            "Servicio empresarial pendiente de entrega (intento " + attempts + ", delivery="
-                                    + delivery.id() + "): " + detail);
-                });
+            serviceDispatching.remove(delivery.id());
+            if (error != null) pl.getLogger().log(java.util.logging.Level.SEVERE,
+                    "No se pudo registrar el fallo de entrega del servicio. delivery=" + delivery.id(), Db.unwrap(error));
+            else if (changed == 1 && (attempts == 1 || attempts % 10 == 0)) pl.getLogger().warning(
+                    "Servicio empresarial pendiente de entrega (intento " + attempts + ", delivery="
+                            + delivery.id() + "): " + detail);
+        });
     }
 
     // ---------- periodic jobs ----------
