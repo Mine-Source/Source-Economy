@@ -611,7 +611,7 @@ final class Migrations {
             }
             current.append(ch);
         }
-        if (!current.isEmpty()) definitions.add(current.toString());
+        if (current.length() > 0) definitions.add(current.toString());
         return definitions;
     }
 
