@@ -165,6 +165,9 @@ public final class OutboxStore {
                         + "last_error='Lease expired after maximum attempts' "
                         + "WHERE consumer_id=? AND state='LEASED' AND lease_until<=? AND attempts>=?",
                 consumerId, now, maxAttempts);
+        Sql.exec(tx, "UPDATE cluster_outbox SET state='DEAD' WHERE state<>'DELIVERED' "
+                        + "AND EXISTS(SELECT 1 FROM cluster_outbox_deliveries d "
+                        + "WHERE d.event_id=cluster_outbox.event_id AND d.state='DEAD')");
         Event event = Sql.one(tx,
                 "SELECT o.event_id,o.event_type,o.payload,o.created_at,d.attempts,d.lease_owner,d.lease_until "
                         + "FROM cluster_outbox_deliveries d JOIN cluster_outbox o ON o.event_id=d.event_id "
