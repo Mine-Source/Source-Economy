@@ -232,18 +232,24 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         + rs.getString(1));
             }
         }
-        java.util.Set<String> actualTriggers = new java.util.HashSet<>();
-        String triggerInventory = "SELECT t.tgname FROM pg_trigger t "
+        java.util.Map<String, String[]> actualTriggers = new java.util.HashMap<>();
+        String triggerInventory = "SELECT t.tgname,c.relname,p.proname FROM pg_trigger t "
                 + "JOIN pg_class c ON c.oid=t.tgrelid "
                 + "JOIN pg_namespace n ON n.oid=c.relnamespace "
+                + "JOIN pg_proc p ON p.oid=t.tgfoid "
                 + "WHERE n.nspname=current_schema() AND NOT t.tgisinternal";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(triggerInventory)) {
-            while (rs.next()) actualTriggers.add(rs.getString(1));
+            while (rs.next()) actualTriggers.put(rs.getString(1),
+                    new String[]{rs.getString(2), rs.getString(3)});
         }
-        for (String expected : Migrations.expectedTriggerNames()) {
-            if (!actualTriggers.contains(expected)) {
-                throw new SQLException("PostgreSQL is missing a required economy integrity trigger: " + expected);
+        for (java.util.Map.Entry<String, String> expected : Migrations.expectedTriggerTables().entrySet()) {
+            String[] actual = actualTriggers.get(expected.getKey());
+            String expectedFunction = "source_economy_fn_" + expected.getKey();
+            if (actual == null || !expected.getValue().equals(actual[0])
+                    || !expectedFunction.equals(actual[1])) {
+                throw new SQLException("PostgreSQL integrity trigger is missing or does not match its expected table/function: "
+                        + expected.getKey());
             }
         }
     }
