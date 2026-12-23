@@ -110,10 +110,13 @@ public final class MarketService {
 
     private Product applyRestock(Tx tx, Product p) throws SQLException {
         if (p.restock() > 0 && p.maxStock() > 0 && p.stock() >= 0) {
-            long hours = (Sql.now(tx) - p.lastRestock()) / 3_600_000L;
+            long now = Sql.now(tx);
+            long hours = (now - p.lastRestock()) / 3_600_000L;
             if (hours > 0) {
                 int ns = (int) Math.min(p.maxStock(), p.stock() + hours * p.restock());
-                Sql.exec(tx, "UPDATE market_products SET stock=?, last_restock=last_restock+? WHERE id=?", ns, hours * 3_600_000L, p.id());
+                Sql.exec(tx, "UPDATE market_products SET stock=?, last_restock=last_restock+? "
+                                + "WHERE id=? AND stock=? AND last_restock=?",
+                        ns, hours * 3_600_000L, p.id(), p.stock(), p.lastRestock());
                 return Sql.one(tx, "SELECT * FROM market_products WHERE id=?", MarketModels::product, p.id());
             }
         }
