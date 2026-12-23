@@ -1,9 +1,12 @@
 package com.minesource.economy.core;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.logging.Level;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -20,6 +23,9 @@ final class ClusterCoordinator {
     private final long leaseMillis;
     private final AtomicBoolean polling = new AtomicBoolean();
     private final AtomicBoolean heartbeatHealthy = new AtomicBoolean();
+    private final AtomicBoolean readyForDispatch = new AtomicBoolean();
+    private final AtomicBoolean stopped = new AtomicBoolean();
+    private final AtomicLong heartbeatGeneration = new AtomicLong();
     private final AtomicInteger immediateDrainCount = new AtomicInteger();
     private BukkitTask heartbeatTask;
     private BukkitTask pollTask;
@@ -76,6 +82,7 @@ final class ClusterCoordinator {
     }
 
     private void heartbeat() {
+        if (stopped.get()) return;
         plugin.db().txCritical(tx -> {
             long now = Sql.now(tx);
             if (startedAt < 0) startedAt = now;
@@ -83,8 +90,11 @@ final class ClusterCoordinator {
                     heartbeatMillis * 3L, "ONLINE", "");
             return null;
         }).whenComplete((ignored, failure) -> {
+            if (stopped.get()) return;
             if (failure != null) {
+                heartbeatGeneration.incrementAndGet();
                 heartbeatHealthy.set(false);
+                readyForDispatch.set(false);
                 Throwable cause = Db.unwrap(failure);
                 plugin.getLogger().log(Level.WARNING, "Cluster heartbeat failed", cause);
                 if (cause instanceof java.sql.SQLException sqlFailure
@@ -98,27 +108,57 @@ final class ClusterCoordinator {
                 }
                 return;
             }
-            // A node may have missed invalidations while it was loading modules or
-            // while its shared database was unreachable. Clear/reload on first success
-            // and on every later recovery.
             if (heartbeatHealthy.compareAndSet(false, true)) {
-                Tasks.sync(() -> {
-                    if (!plugin.isEnabled()) return;
-                    // A node may have been offline while events were fanned out only to online consumers.
-                    Ledger.CACHE.clear();
-                    plugin.currencies().reload().whenComplete((ignored, reloadFailure) -> {
-                        if (reloadFailure != null) plugin.getLogger().log(Level.WARNING,
-                                "Currency cache recovery after cluster reconnect failed", Db.unwrap(reloadFailure));
-                    });
-                    for (Module module : plugin.modules().values()) {
-                        module.onClusterReconnect().whenComplete((ignored, reloadFailure) -> {
-                            if (reloadFailure != null) plugin.getLogger().log(Level.WARNING,
-                                    "Module cache recovery failed after cluster reconnect: " + module.id(),
-                                    Db.unwrap(reloadFailure));
-                        });
-                    }
-                });
+                long generation = heartbeatGeneration.incrementAndGet();
+                readyForDispatch.set(false);
+                recoverCaches(generation);
             }
+        });
+    }
+
+    private void recoverCaches(long generation) {
+        Tasks.sync(() -> {
+            if (!plugin.isEnabled() || stopped.get()) return;
+            Ledger.CACHE.clear();
+            List<CompletableFuture<?>> recoveries = new ArrayList<>();
+            try {
+                CompletableFuture<Void> currencyReload = plugin.currencies().reload();
+                recoveries.add(currencyReload.whenComplete((ignored, failure) -> {
+                    if (failure != null) plugin.getLogger().log(Level.WARNING,
+                            "Currency cache recovery after cluster reconnect failed", Db.unwrap(failure));
+                }));
+            } catch (Throwable failure) {
+                recoveries.add(CompletableFuture.failedFuture(failure));
+            }
+            for (Module module : plugin.modules().values()) {
+                try {
+                    CompletableFuture<Void> reload = module.onClusterReconnect();
+                    if (reload == null) reload = CompletableFuture.completedFuture(null);
+                    recoveries.add(reload.whenComplete((ignored, failure) -> {
+                        if (failure != null) plugin.getLogger().log(Level.WARNING,
+                                "Module cache recovery failed after cluster reconnect: " + module.id(),
+                                Db.unwrap(failure));
+                    }));
+                } catch (Throwable failure) {
+                    recoveries.add(CompletableFuture.failedFuture(failure));
+                }
+            }
+            CompletableFuture.allOf(recoveries.toArray(CompletableFuture[]::new))
+                    .whenComplete((ignored, failure) -> {
+                        if (stopped.get() || heartbeatGeneration.get() != generation) return;
+                        if (failure != null) {
+                            heartbeatHealthy.set(false);
+                            readyForDispatch.set(false);
+                            plugin.getLogger().log(Level.SEVERE,
+                                    "Cluster cache recovery failed; outbox dispatch remains paused until recovery succeeds.",
+                                    Db.unwrap(failure));
+                            return;
+                        }
+                        if (heartbeatHealthy.get() && plugin.isEnabled()) {
+                            readyForDispatch.set(true);
+                            poll();
+                        }
+                    });
         });
     }
 
@@ -151,6 +191,7 @@ final class ClusterCoordinator {
     }
 
     private void poll() {
+        if (!readyForDispatch.get() || stopped.get()) return;
         if (!polling.compareAndSet(false, true)) return;
         plugin.db().txCritical(tx ->
                 OutboxStore.claimForConsumer(tx, serverId, serverId, Sql.now(tx), leaseMillis, 8))
@@ -239,6 +280,9 @@ final class ClusterCoordinator {
     }
 
     void stop() {
+        if (!stopped.compareAndSet(false, true)) return;
+        heartbeatGeneration.incrementAndGet();
+        readyForDispatch.set(false);
         if (heartbeatTask != null) heartbeatTask.cancel();
         if (redisBus != null) redisBus.close();
         if (pollTask != null) pollTask.cancel();
