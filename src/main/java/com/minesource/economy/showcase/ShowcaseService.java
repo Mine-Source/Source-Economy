@@ -61,7 +61,7 @@ public final class ShowcaseService {
     }
 
     CompletableFuture<Showcase> find(String idOrName) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             try { return Sql.one(tx, "SELECT * FROM showcases WHERE id=?", ShowcaseService::map, Long.parseLong(idOrName.trim())); }
             catch (NumberFormatException e) { return Sql.one(tx, "SELECT * FROM showcases WHERE name=? COLLATE NOCASE", ShowcaseService::map, idOrName.trim()); }
         });
@@ -202,7 +202,7 @@ public final class ShowcaseService {
 
     /** Which of these refs are no longer valid (sold, expired, removed, out of stock)? */
     CompletableFuture<Set<String>> invalid(Set<String> refs) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             Set<String> bad = new HashSet<>();
             long now = System.currentTimeMillis();
             for (String r : refs) {
