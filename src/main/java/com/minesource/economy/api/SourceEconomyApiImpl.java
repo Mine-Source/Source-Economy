@@ -107,9 +107,8 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
                     if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE id=?", account.id()) == 0)
                         throw new ApiException(ApiErrorCode.ACCOUNT_NOT_FOUND, "Company account does not exist");
                 }
-                case "TREASURY" -> {
-                    if (!account.id().equals("main")) throw new ApiException(ApiErrorCode.ACCOUNT_NOT_FOUND, "Treasury account does not exist");
-                }
+                case "TREASURY" -> throw new ApiException(ApiErrorCode.PERMISSION_DENIED,
+                        "Use getTreasuryBalance(viewer, currency) to enforce treasury permissions");
                 case "PLAYER" -> { }
                 case "ESCROW" -> throw new ApiException(ApiErrorCode.INVALID_ARGUMENT,
                         "Use getEscrowBalance with a namespaced EscrowRef");
@@ -133,6 +132,14 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
         final String resolved;
         try { resolved = cur(currency); } catch (RuntimeException e) { return failed(e); }
         return typed(pl.db().read(tx -> Ledger.bal(tx, Acct.escrow(escrow.accountId()), resolved)));
+    }
+
+    @Override public CompletableFuture<BigDecimal> getTreasuryBalance(org.bukkit.entity.Player viewer, String currency) {
+        if (viewer == null || !viewer.isOnline() || !viewer.hasPermission("sourceeconomy.treasury.admin"))
+            return failed(new ApiException(ApiErrorCode.PERMISSION_DENIED, "Treasury balance access requires sourceeconomy.treasury.admin"));
+        final String resolved;
+        try { resolved = cur(currency); } catch (RuntimeException e) { return failed(e); }
+        return typed(pl.db().read(tx -> Ledger.bal(tx, Acct.TREASURY, resolved)));
     }
 
     @Override public CompletableFuture<List<TransactionRecord>> getTransactions(org.bukkit.entity.Player viewer, UUID player, String currency, int limit) {
