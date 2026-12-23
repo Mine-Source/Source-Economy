@@ -314,7 +314,7 @@ public final class IntegrityAuditor {
                         + "(bidder IS NOT NULL AND (current_bid IS NULL OR " + invalidPositiveDecimal(tx, "current_bid") + ")))",
                 "SELECT CAST(id AS TEXT) FROM auctions WHERE state='ACTIVE' AND "
                         + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
-                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR CAST(current_bid AS REAL)<=0))) "
+                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR " + invalidPositiveDecimal(tx, "current_bid") + "))) "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_orders_product", "Open Bazaar orders without a product",
                 "SELECT COUNT(*) FROM bazaar_orders o LEFT JOIN bazaar_products p ON p.id=o.product "
@@ -390,7 +390,7 @@ public final class IntegrityAuditor {
                 "SELECT COUNT(*) FROM bank_interest_runs WHERE period_key<0 OR " + invalidPositiveDecimal(tx, "amount") + " "
                         + "OR operation_id IS NULL OR trim(operation_id)=''",
                 "SELECT CONCAT(account,'/',period_key) FROM bank_interest_runs WHERE period_key<0 "
-                        + "OR CAST(amount AS REAL)<=0 OR operation_id IS NULL OR trim(operation_id)='' "
+                        + "OR " + invalidPositiveDecimal(tx, "amount") + " OR operation_id IS NULL OR trim(operation_id)='' "
                         + "ORDER BY account,period_key LIMIT 8", now);
         auditRelation(tx, "company_service_deliveries_invalid", "Invalid durable company service deliveries",
                 "SELECT COUNT(*) FROM company_service_deliveries WHERE sequence<=0 OR attempts<0 OR next_attempt<0 "
@@ -556,13 +556,13 @@ public final class IntegrityAuditor {
                 "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' "
                         + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ")",
                 "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0) "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ") "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_open_orders_invalid", "Open Bazaar orders with invalid quantities or prices",
                 "SELECT COUNT(*) FROM bazaar_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0)",
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ")",
                 "SELECT CAST(id AS TEXT) FROM bazaar_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0) "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ") "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "stock_negative_holdings", "Negative share holdings",
                 "SELECT COUNT(*) FROM holdings WHERE shares<0",
@@ -898,10 +898,10 @@ public final class IntegrityAuditor {
         auditRelation(tx, "auction_active_bid_state", "Active auctions with an inconsistent bidder/price pair",
                 "SELECT COUNT(*) FROM auctions WHERE state='ACTIVE' AND "
                         + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
-                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR CAST(current_bid AS REAL)<=0)))",
+                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR " + invalidPositiveDecimal(tx, "current_bid") + ")))",
                 "SELECT CAST(id AS TEXT) FROM auctions WHERE state='ACTIVE' AND "
                         + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
-                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR CAST(current_bid AS REAL)<=0))) "
+                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR " + invalidPositiveDecimal(tx, "current_bid") + "))) "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_orders_product", "Open Bazaar orders without a product",
                 "SELECT COUNT(*) FROM bazaar_orders o LEFT JOIN bazaar_products p ON p.id=o.product "
@@ -974,10 +974,10 @@ public final class IntegrityAuditor {
                 "SELECT CONCAT(r.account,'/',r.period_key) FROM bank_interest_runs r LEFT JOIN bank_accounts a ON a.id=r.account "
                         + "WHERE a.id IS NULL ORDER BY r.account,r.period_key LIMIT 8", now);
         auditRelation(tx, "bank_interest_runs_invalid", "Invalid bank interest payout receipts",
-                "SELECT COUNT(*) FROM bank_interest_runs WHERE period_key<0 OR CAST(amount AS REAL)<=0 "
+                "SELECT COUNT(*) FROM bank_interest_runs WHERE period_key<0 OR " + invalidPositiveDecimal(tx, "amount") + " "
                         + "OR operation_id IS NULL OR trim(operation_id)=''",
                 "SELECT CONCAT(account,'/',period_key) FROM bank_interest_runs WHERE period_key<0 "
-                        + "OR CAST(amount AS REAL)<=0 OR operation_id IS NULL OR trim(operation_id)='' "
+                        + "OR " + invalidPositiveDecimal(tx, "amount") + " OR operation_id IS NULL OR trim(operation_id)='' "
                         + "ORDER BY account,period_key LIMIT 8", now);
         auditRelation(tx, "company_service_deliveries_invalid", "Invalid durable company service deliveries",
                 "SELECT COUNT(*) FROM company_service_deliveries WHERE sequence<=0 OR attempts<0 OR next_attempt<0 "
@@ -1141,15 +1141,15 @@ public final class IntegrityAuditor {
         resolveFinding(tx, "orphan:stock_sell_reservations_invalid");
         auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with invalid quantities or prices",
                 "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0)",
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ")",
                 "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0) "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ") "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_open_orders_invalid", "Open Bazaar orders with invalid quantities or prices",
                 "SELECT COUNT(*) FROM bazaar_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0)",
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ")",
                 "SELECT CAST(id AS TEXT) FROM bazaar_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0) "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ") "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "stock_negative_holdings", "Negative share holdings",
                 "SELECT COUNT(*) FROM holdings WHERE shares<0",
@@ -1484,10 +1484,10 @@ public final class IntegrityAuditor {
         auditRelation(tx, "auction_active_bid_state", "Active auctions with an inconsistent bidder/price pair",
                 "SELECT COUNT(*) FROM auctions WHERE state='ACTIVE' AND "
                         + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
-                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR CAST(current_bid AS REAL)<=0)))",
+                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR " + invalidPositiveDecimal(tx, "current_bid") + ")))",
                 "SELECT CAST(id AS TEXT) FROM auctions WHERE state='ACTIVE' AND "
                         + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
-                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR CAST(current_bid AS REAL)<=0))) "
+                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR " + invalidPositiveDecimal(tx, "current_bid") + "))) "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_orders_product", "Open Bazaar orders without a product",
                 "SELECT COUNT(*) FROM bazaar_orders o LEFT JOIN bazaar_products p ON p.id=o.product "
@@ -1560,10 +1560,10 @@ public final class IntegrityAuditor {
                 "SELECT CONCAT(r.account,'/',r.period_key) FROM bank_interest_runs r LEFT JOIN bank_accounts a ON a.id=r.account "
                         + "WHERE a.id IS NULL ORDER BY r.account,r.period_key LIMIT 8", now);
         auditRelation(tx, "bank_interest_runs_invalid", "Invalid bank interest payout receipts",
-                "SELECT COUNT(*) FROM bank_interest_runs WHERE period_key<0 OR CAST(amount AS REAL)<=0 "
+                "SELECT COUNT(*) FROM bank_interest_runs WHERE period_key<0 OR " + invalidPositiveDecimal(tx, "amount") + " "
                         + "OR operation_id IS NULL OR trim(operation_id)=''",
                 "SELECT CONCAT(account,'/',period_key) FROM bank_interest_runs WHERE period_key<0 "
-                        + "OR CAST(amount AS REAL)<=0 OR operation_id IS NULL OR trim(operation_id)='' "
+                        + "OR " + invalidPositiveDecimal(tx, "amount") + " OR operation_id IS NULL OR trim(operation_id)='' "
                         + "ORDER BY account,period_key LIMIT 8", now);
         auditRelation(tx, "company_service_deliveries_invalid", "Invalid durable company service deliveries",
                 "SELECT COUNT(*) FROM company_service_deliveries WHERE sequence<=0 OR attempts<0 OR next_attempt<0 "
@@ -1727,15 +1727,15 @@ public final class IntegrityAuditor {
         resolveFinding(tx, "orphan:stock_sell_reservations_invalid");
         auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with invalid quantities or prices",
                 "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0)",
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ")",
                 "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0) "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ") "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_open_orders_invalid", "Open Bazaar orders with invalid quantities or prices",
                 "SELECT COUNT(*) FROM bazaar_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0)",
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ")",
                 "SELECT CAST(id AS TEXT) FROM bazaar_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0) "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ") "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "stock_negative_holdings", "Negative share holdings",
                 "SELECT COUNT(*) FROM holdings WHERE shares<0",
@@ -2073,10 +2073,10 @@ public final class IntegrityAuditor {
         auditRelation(tx, "auction_active_bid_state", "Active auctions with an inconsistent bidder/price pair",
                 "SELECT COUNT(*) FROM auctions WHERE state='ACTIVE' AND "
                         + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
-                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR CAST(current_bid AS REAL)<=0)))",
+                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR " + invalidPositiveDecimal(tx, "current_bid") + ")))",
                 "SELECT CAST(id AS TEXT) FROM auctions WHERE state='ACTIVE' AND "
                         + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
-                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR CAST(current_bid AS REAL)<=0))) "
+                        + "(bidder IS NOT NULL AND (current_bid IS NULL OR " + invalidPositiveDecimal(tx, "current_bid") + "))) "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_orders_product", "Open Bazaar orders without a product",
                 "SELECT COUNT(*) FROM bazaar_orders o LEFT JOIN bazaar_products p ON p.id=o.product "
@@ -2149,10 +2149,10 @@ public final class IntegrityAuditor {
                 "SELECT CONCAT(r.account,'/',r.period_key) FROM bank_interest_runs r LEFT JOIN bank_accounts a ON a.id=r.account "
                         + "WHERE a.id IS NULL ORDER BY r.account,r.period_key LIMIT 8", now);
         auditRelation(tx, "bank_interest_runs_invalid", "Invalid bank interest payout receipts",
-                "SELECT COUNT(*) FROM bank_interest_runs WHERE period_key<0 OR CAST(amount AS REAL)<=0 "
+                "SELECT COUNT(*) FROM bank_interest_runs WHERE period_key<0 OR " + invalidPositiveDecimal(tx, "amount") + " "
                         + "OR operation_id IS NULL OR trim(operation_id)=''",
                 "SELECT CONCAT(account,'/',period_key) FROM bank_interest_runs WHERE period_key<0 "
-                        + "OR CAST(amount AS REAL)<=0 OR operation_id IS NULL OR trim(operation_id)='' "
+                        + "OR " + invalidPositiveDecimal(tx, "amount") + " OR operation_id IS NULL OR trim(operation_id)='' "
                         + "ORDER BY account,period_key LIMIT 8", now);
         auditRelation(tx, "company_service_deliveries_invalid", "Invalid durable company service deliveries",
                 "SELECT COUNT(*) FROM company_service_deliveries WHERE sequence<=0 OR attempts<0 OR next_attempt<0 "
@@ -2316,15 +2316,15 @@ public final class IntegrityAuditor {
         resolveFinding(tx, "orphan:stock_sell_reservations_invalid");
         auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with invalid quantities or prices",
                 "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0)",
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ")",
                 "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0) "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ") "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_open_orders_invalid", "Open Bazaar orders with invalid quantities or prices",
                 "SELECT COUNT(*) FROM bazaar_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0)",
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ")",
                 "SELECT CAST(id AS TEXT) FROM bazaar_orders WHERE state='OPEN' "
-                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR CAST(price AS REAL)<=0) "
+                        + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ") "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "stock_negative_holdings", "Negative share holdings",
                 "SELECT COUNT(*) FROM holdings WHERE shares<0",
