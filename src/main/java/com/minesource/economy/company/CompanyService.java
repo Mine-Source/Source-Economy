@@ -1024,7 +1024,7 @@ public final class CompanyService {
     // ---------- periodic jobs ----------
     public void produce() {
         pl.db().tx(tx -> {
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             for (Product pr : Sql.list(tx,
                     "SELECT * FROM company_products WHERE active=1 AND kind='PRODUCT' "
                             + "AND produce_interval_min>0 AND produce_amount>0",
@@ -1078,9 +1078,9 @@ public final class CompanyService {
     public void payroll() {
         long intervalMinutes = Math.max(1L, Math.min(525_600L,
                 pl.getConfig().getLong("companies.payroll-interval-minutes", 60L)));
-        long periodKey = Math.floorDiv(System.currentTimeMillis(), intervalMinutes * 60_000L);
         pl.db().tx(tx -> {
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
+            long periodKey = Math.floorDiv(now, intervalMinutes * 60_000L);
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1", CompanyModels::company)) {
                 String operationId = "company-payroll:" + intervalMinutes + ":" + periodKey + ":" + c.id();
                 String fingerprint = OperationStore.fingerprint("COMPANY_PAYROLL", Long.toString(intervalMinutes), Long.toString(periodKey), c.id());
@@ -1191,8 +1191,8 @@ public final class CompanyService {
     public void autoDividends() {
         long intervalHours = Math.max(1L, Math.min(8_760L,
                 pl.getConfig().getLong("companies.dividend-interval-hours", 24L)));
-        long periodKey = Math.floorDiv(System.currentTimeMillis(), intervalHours * 3_600_000L);
         pl.db().tx(tx -> {
+            long periodKey = Math.floorDiv(Sql.now(tx), intervalHours * 3_600_000L);
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1", CompanyModels::company)) {
                 if (c.autoDivPct().signum() <= 0) continue;
                 Long held = Sql.one(tx,
