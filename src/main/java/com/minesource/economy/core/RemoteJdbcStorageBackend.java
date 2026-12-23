@@ -15,6 +15,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
 
     RemoteJdbcStorageBackend(ClassLoader loader, String driverClass, String url,
                               String username, String password, boolean tls) throws Exception {
+        if (url == null || !url.startsWith("jdbc:") || url.length() > 2048)
+            throw new IllegalArgumentException("Invalid JDBC endpoint");
         this.driver = (Driver) Class.forName(driverClass, true, loader).getDeclaredConstructor().newInstance();
         this.url = url;
         this.properties = new Properties();
@@ -31,8 +33,15 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     @Override public Connection connect(String ignored) throws SQLException {
         Connection connection = driver.connect(url, properties);
         if (connection == null) throw new SQLException(id() + " rejected the configured JDBC URL");
-        configure(connection, false);
-        return connection;
+        try {
+            configure(connection, false);
+            return connection;
+        } catch (SQLException failure) {
+            try { connection.close(); } catch (SQLException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            }
+            throw failure;
+        }
     }
 
     @Override public void initialize(Connection connection, String ignored) throws SQLException {
@@ -41,8 +50,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     @Override public void configure(Connection connection, boolean readOnly) throws SQLException {
-        connection.setReadOnly(readOnly);
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+        connection.setReadOnly(readOnly);
     }
 
     @Override public void backup(Connection connection, File destination) throws SQLException {
