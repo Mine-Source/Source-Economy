@@ -21,7 +21,7 @@ No configures dos servidores contra el mismo archivo SQLite ni declares una econ
 
 ## Contrato de entrega
 
-El outbox ofrece **at-least-once**, no exactly-once. Un proceso puede ejecutar un efecto externo y caer antes de confirmar el evento; por eso el consumidor debe hacer el efecto idempotente usando el identificador estable del evento. Los eventos económicos actuales notifican que un recibo cambió; no replican saldos ni sustituyen al ledger.
+El outbox ofrece **at-least-once**, no exactly-once. Un proceso puede ejecutar un efecto externo y caer antes de confirmar el evento; por eso el consumidor debe hacer el efecto idempotente usando el identificador estable del evento. Cada nodo online recibe su propia entrega; los nodos offline al producirse el evento deben reconstruir su caché/estado desde SQL al reconectar. Los eventos económicos actuales notifican que un recibo cambió; no replican saldos ni sustituyen al ledger.
 
 ## Requisitos antes de habilitar multiserver
 
