@@ -384,6 +384,19 @@ final class Migrations {
             "CREATE TRIGGER IF NOT EXISTS trg_pending_items_delivery_key_immutable BEFORE UPDATE OF delivery_key ON pending_items "
                     + "WHEN OLD.delivery_key IS NOT NEW.delivery_key "
                     + "BEGIN SELECT RAISE(ABORT,'pending_item_delivery_key_is_immutable'); END"
+        },
+        {
+            // Existing interest-period rows predate operation receipts. Give them
+            // permanent legacy tombstones so reconciliation does not misclassify them.
+            "INSERT INTO economic_operations(operation_id,kind,fingerprint,state,result,created,completed_at) "
+                    + "SELECT 'legacy-bank-interest:' || account || ':' || period_key,'LEGACY_BANK_INTEREST',"
+                    + "printf('%064d',0),'PENDING','',MAX(ts,1),0 FROM bank_interest_runs WHERE operation_id IS NULL",
+            "UPDATE economic_operations SET state='COMMITTED',"
+                    + "result=(SELECT r.amount FROM bank_interest_runs r WHERE economic_operations.operation_id="
+                    + "'legacy-bank-interest:' || r.account || ':' || r.period_key),"
+                    + "completed_at=MAX(created,1) WHERE kind='LEGACY_BANK_INTEREST' AND state='PENDING'",
+            "UPDATE bank_interest_runs SET operation_id='legacy-bank-interest:' || account || ':' || period_key "
+                    + "WHERE operation_id IS NULL"
         }
     };
 
