@@ -85,6 +85,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 - Mercado de **órdenes de compra y de venta** con libro de órdenes por producto.
 - Prioridad precio-tiempo, **ejecución parcial y automática**, órdenes de mercado y límite.
 - El dinero de una orden de compra queda **reservado** (escrow) y se devuelve si cancelas.
+- Los administradores pueden registrar materiales o el objeto de su mano con su identidad completa (nombre, lore, encantamientos y datos personalizados); las entregas y devoluciones conservan esa variante.
 - Comisión configurable y máximo de órdenes por jugador.
 
 ### Comerciantes (`/trader`)
