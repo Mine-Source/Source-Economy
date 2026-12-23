@@ -110,7 +110,8 @@ public final class SinksModule extends Module implements Listener {
             try (guard) {
             long databaseNow = Sql.now(tx);
             long periodKey = Math.floorDiv(databaseNow, Math.max(1L, intervalMin) * 60_000L);
-            long cutoff = databaseNow - inactivityDays * 86_400_000L;
+            // The grace window covers the cross-node online-presence heartbeat.
+            long cutoff = databaseNow - inactivityDays * 86_400_000L - 120_000L;
             String periodOperationId = "sinks-period:" + intervalMin + ":" + periodKey;
             String periodFingerprint = OperationStore.fingerprint("SINKS_PERIOD",
                     Long.toString(intervalMin), Long.toString(periodKey));
