@@ -124,11 +124,22 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
 
     @Override public void verifySchema(Connection connection) throws SQLException {
         if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
+            verifySelectedCatalog(connection, "SELECT DATABASE()");
             verifyTransactionalStorageEngines(connection);
             verifyIndexedTextColumns(connection);
             verifyForeignKeyColumnCompatibility(connection);
         } else if (dialect() == SqlDialect.POSTGRESQL) {
+            verifySelectedCatalog(connection, "SELECT current_schema()");
             verifyPostgreSqlConstraints(connection);
+        }
+    }
+
+    private void verifySelectedCatalog(Connection connection, String query) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(query)) {
+            if (!rs.next() || rs.getString(1) == null || rs.getString(1).isBlank()) {
+                throw new SQLException(id() + " has no selected database/schema; refusing to verify an ambiguous catalog.");
+            }
         }
     }
 
