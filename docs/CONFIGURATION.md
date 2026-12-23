@@ -48,6 +48,7 @@ Backups are also created at startup and before migrations/restores. The database
 | database.cluster.enabled | false | Must remain false with SQLite; cluster mode requires a shared transactional SQL backend. |
 | database.cluster.server-id | empty | Unique, stable ID per Minecraft server; required when cluster mode is enabled with a supported shared backend. |
 | database.cluster.heartbeat-seconds | 15 | Node heartbeat interval, clamped to 5–30 seconds. |
+| database.cluster.outbox-retention-days | 7 | Retention for fully delivered events (1–90 days); pending and dead-letter deliveries are never purged. |
 | database.redis.enabled | false | Optional Pub/Sub wake-up signal, started only when `database.cluster.enabled` is true. SQL outbox remains authoritative; Redis does not store balances or provide a distributed cache. |
 | database.redis.host / port | 127.0.0.1 / 6379 | Redis endpoint. |
 | database.redis.username / password | empty | Optional Redis ACL credentials. |
