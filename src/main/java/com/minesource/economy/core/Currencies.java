@@ -259,6 +259,14 @@ public final class Currencies {
         return out;
     }
 
+    private static long nonZeroBalanceCount(Tx tx, String currency) throws java.sql.SQLException {
+        long count = 0;
+        for (String amount : Sql.list(tx, "SELECT amount FROM balances WHERE currency=?", rs -> rs.getString(1), currency)) {
+            if (Money.dec(amount, BigDecimal.ZERO).signum() != 0) count++;
+        }
+        return count;
+    }
+
     private static long liveOrders(Tx tx, String id) throws java.sql.SQLException {
         long n = Sql.count(tx, "SELECT COUNT(*) FROM bazaar_orders o JOIN bazaar_products p ON p.id=o.product WHERE p.currency=? AND o.state='OPEN'", id);
         n += Sql.count(tx, "SELECT COUNT(*) FROM stock_orders o JOIN companies c ON c.id=o.product WHERE c.currency=? AND o.state='OPEN'", id);
@@ -268,7 +276,7 @@ public final class Currencies {
     public CompletableFuture<Impact> impact(String id) {
         return plugin.db().tx(tx -> {
             if (get(id) == null) throw new EcoException("unknown-currency", id);
-            long holders = Sql.count(tx, "SELECT COUNT(*) FROM balances WHERE currency=? AND CAST(amount AS REAL)<>0", id);
+            long holders = nonZeroBalanceCount(tx, id);
             BigDecimal total = BigDecimal.ZERO;
             for (String a : Sql.list(tx, "SELECT amount FROM balances WHERE currency=?", rs -> rs.getString(1))) total = total.add(Money.dec(a, BigDecimal.ZERO));
             long auctions = Sql.count(tx, "SELECT COUNT(*) FROM auctions WHERE currency=? AND state='ACTIVE'", id);
@@ -300,7 +308,7 @@ public final class Currencies {
             long orders = liveOrders(tx, from);
             if (auctions > 0 || orders > 0) throw new EcoException("currency-has-live", auctions, orders);
 
-            long holders = Sql.count(tx, "SELECT COUNT(*) FROM balances WHERE currency=? AND CAST(amount AS REAL)<>0", from);
+            long holders = nonZeroBalanceCount(tx, from);
             BigDecimal total = BigDecimal.ZERO;
             if (r.signum() > 0) {
                 List<String[]> rows = Sql.list(tx, "SELECT owner_type, owner_id, amount FROM balances WHERE currency=?", rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)}, from);
