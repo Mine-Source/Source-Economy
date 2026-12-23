@@ -175,15 +175,27 @@ public final class Db {
         plugin.getLogger().info("Storage backend: " + backend.id() + " ("
                 + jdbcDriver.getMajorVersion() + "." + jdbcDriver.getMinorVersion() + ")");
         jdbcUrl = backend.jdbcUrl(file);
-        conn = backend.connect(jdbcUrl);
-        String synchronous = plugin.getConfig().getString("database.synchronous", "FULL");
-        if (synchronous == null || !java.util.Set.of("FULL", "NORMAL").contains(synchronous.toUpperCase(java.util.Locale.ROOT))) {
-            plugin.getLogger().warning("database.synchronous inválido; se usará FULL para priorizar la durabilidad.");
-            synchronous = "FULL";
+        Connection opened = backend.connect(jdbcUrl);
+        conn = opened;
+        try {
+            String synchronous = plugin.getConfig().getString("database.synchronous", "FULL");
+            if (synchronous == null || !java.util.Set.of("FULL", "NORMAL").contains(synchronous.toUpperCase(java.util.Locale.ROOT))) {
+                plugin.getLogger().warning("database.synchronous inválido; se usará FULL para priorizar la durabilidad.");
+                synchronous = "FULL";
+            }
+            backend.initialize(opened, synchronous);
+            backend.configure(opened, false);
+            Migrations.run(this, opened, backend.dialect());
+        } catch (Exception | Error startupFailure) {
+            try {
+                opened.close();
+            } catch (SQLException closeFailure) {
+                startupFailure.addSuppressed(closeFailure);
+            } finally {
+                if (conn == opened) conn = null;
+            }
+            throw startupFailure;
         }
-        backend.initialize(conn, synchronous);
-        backend.configure(conn, false);
-        Migrations.run(this, conn, backend.dialect());
     }
 
     /** Whether startup completed and the SQLite connection is still usable. */
