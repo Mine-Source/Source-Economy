@@ -30,7 +30,7 @@ El outbox ofrece **at-least-once**, no exactly-once. Un proceso puede ejecutar u
 ## Requisitos antes de habilitar multiserver
 
 1. Completar la capa de dialectos: `SqlDialect` declara capacidades explícitas y no reescribe SQL de forma heurística. Su presencia no implica que un motor esté habilitado.
-2. Implementar proveedores JDBC completos para MySQL/MariaDB y PostgreSQL, incluyendo migraciones y consultas específicas de cada dialecto.
+2. Implementar proveedores JDBC completos para MySQL/MariaDB y PostgreSQL, incluyendo migraciones y consultas específicas de cada dialecto. La auditoría de código ya localizó SQL dependiente de motor fuera de las migraciones: `Db` usa `PRAGMA integrity_check` y `PRAGMA foreign_key_check` en la validación de backups; `Ledger` contiene upserts `ON CONFLICT`; `MailboxStore` e `IntegrityAuditor` también dependen de `ON CONFLICT`. No basta con añadir drivers ni cambiar el DDL.
 3. Portar las consultas de `Sql`, `Db`, módulos y migraciones: el código actual contiene sintaxis SQLite (`PRAGMA`, `INSERT OR IGNORE`, `last_insert_rowid()`, `AUTOINCREMENT`, triggers y `ON CONFLICT`). Verificar aislamiento, bloqueo de filas, índices únicos, precisión decimal, recuperación y orden de commits en cada motor.
 4. Activar el heartbeat y el dispatcher del outbox sobre una base compartida, con apagado limpio y leases renovables.
 5. Añadir invalidación de caché/versionado opcional mediante Redis; Pub/Sub de wake-up ya existe, pero no debe sustituir la reconciliación/polling SQL.
