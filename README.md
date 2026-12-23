@@ -226,6 +226,8 @@ Los textos están en `messages.yml` (español) y se pueden editar. `/eco reload`
 
 ---
 
+Los sumideros monetarios se mantienen desactivados hasta que el administrador establezca `sinks.enabled: true`; así no se cobran tarifas, mantenimiento ni decaimiento por inactividad sin consentimiento explícito.
+
 ## Integración con Vault y API
 
 **Vault (opcional).** Si Vault está instalado, Source Economy se registra como proveedor de economía. Otros plugins (tiendas, rangos, `/sell`…) leerán y cobrarán de Source Economy.
