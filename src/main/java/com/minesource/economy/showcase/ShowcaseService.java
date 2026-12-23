@@ -226,7 +226,7 @@ public final class ShowcaseService {
     CompletableFuture<Set<String>> invalid(Set<String> refs) {
         return pl.db().read(tx -> {
             Set<String> bad = new HashSet<>();
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             for (String r : refs) {
                 long id;
                 try { id = Long.parseLong(r.substring(2)); } catch (NumberFormatException e) { bad.add(r); continue; }
