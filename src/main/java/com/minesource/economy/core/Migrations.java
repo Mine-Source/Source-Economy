@@ -449,6 +449,11 @@ final class Migrations {
             "CREATE TABLE IF NOT EXISTS cluster_fences(resource_key TEXT PRIMARY KEY, last_token INTEGER NOT NULL, owner_id TEXT NOT NULL, updated_at INTEGER NOT NULL)",
             "CREATE TABLE IF NOT EXISTS cluster_nodes(server_id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL, state TEXT NOT NULL, metadata TEXT NOT NULL DEFAULT '')",
             "CREATE INDEX IF NOT EXISTS idx_cluster_nodes_heartbeat ON cluster_nodes(state,heartbeat_at)"
+        },
+        {
+            // Stable per-account mutex rows serialize read/modify/write balance operations
+            // across independent server processes using a shared SQL database.
+            "CREATE TABLE IF NOT EXISTS balance_locks(owner_type TEXT NOT NULL, owner_id TEXT NOT NULL, currency TEXT NOT NULL, PRIMARY KEY(owner_type,owner_id,currency))"
         }
     };
 
