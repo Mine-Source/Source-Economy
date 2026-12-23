@@ -342,6 +342,44 @@ final class Migrations {
             // The receipt column is added in a new version; never rewrite shipped migrations.
             "ALTER TABLE bank_interest_runs ADD COLUMN operation_id TEXT REFERENCES economic_operations(operation_id)",
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_bank_interest_operation ON bank_interest_runs(operation_id) WHERE operation_id IS NOT NULL"
+        },
+        {
+            // Durable receipts are append-only tombstones. A linked transaction must be
+            // written while its receipt is pending, in the same SQLite transaction.
+            "CREATE TRIGGER IF NOT EXISTS trg_economic_operations_valid_insert BEFORE INSERT ON economic_operations "
+                    + "WHEN NEW.operation_id IS NULL OR trim(NEW.operation_id)='' OR length(NEW.operation_id)>128 "
+                    + "OR NEW.kind IS NULL OR trim(NEW.kind)='' OR length(NEW.kind)>64 "
+                    + "OR NEW.fingerprint IS NULL OR length(NEW.fingerprint)<>64 OR NEW.fingerprint GLOB '*[^0-9a-f]*' "
+                    + "OR NEW.state<>'PENDING' OR NEW.result<>'' OR NEW.completed_at<>0 "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_economic_operation_receipt'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_economic_operations_valid_update BEFORE UPDATE ON economic_operations "
+                    + "WHEN OLD.state<>'PENDING' OR NEW.state<>'COMMITTED' "
+                    + "OR NEW.operation_id<>OLD.operation_id OR NEW.kind<>OLD.kind "
+                    + "OR NEW.fingerprint<>OLD.fingerprint OR NEW.created<>OLD.created "
+                    + "OR NEW.completed_at<=0 OR length(NEW.result)>4096 "
+                    + "BEGIN SELECT RAISE(ABORT,'economic_operation_receipt_immutable'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_economic_operations_no_delete BEFORE DELETE ON economic_operations "
+                    + "BEGIN SELECT RAISE(ABORT,'economic_operation_receipts_are_permanent'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_transactions_pending_operation_insert BEFORE INSERT ON transactions "
+                    + "WHEN NEW.operation_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM economic_operations "
+                    + "WHERE operation_id=NEW.operation_id AND state='PENDING') "
+                    + "BEGIN SELECT RAISE(ABORT,'transaction_requires_pending_operation'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_transactions_pending_operation_update BEFORE UPDATE OF operation_id ON transactions "
+                    + "WHEN NEW.operation_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM economic_operations "
+                    + "WHERE operation_id=NEW.operation_id AND state='PENDING') "
+                    + "BEGIN SELECT RAISE(ABORT,'transaction_requires_pending_operation'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_mailbox_receipts_no_update BEFORE UPDATE ON mailbox_receipts "
+                    + "BEGIN SELECT RAISE(ABORT,'mailbox_receipts_are_immutable'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_mailbox_receipts_no_delete BEFORE DELETE ON mailbox_receipts "
+                    + "BEGIN SELECT RAISE(ABORT,'mailbox_receipts_are_permanent'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_pending_items_delivery_receipt_insert BEFORE INSERT ON pending_items "
+                    + "WHEN NEW.delivery_key IS NOT NULL AND NOT EXISTS(SELECT 1 FROM mailbox_receipts r "
+                    + "WHERE r.operation_id=NEW.delivery_key AND r.owner=NEW.owner "
+                    + "AND r.amount=NEW.amount AND r.source=NEW.source) "
+                    + "BEGIN SELECT RAISE(ABORT,'pending_item_requires_matching_receipt'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_pending_items_delivery_key_immutable BEFORE UPDATE OF delivery_key ON pending_items "
+                    + "WHEN OLD.delivery_key IS NOT NEW.delivery_key "
+                    + "BEGIN SELECT RAISE(ABORT,'pending_item_delivery_key_is_immutable'); END"
         }
     };
 
