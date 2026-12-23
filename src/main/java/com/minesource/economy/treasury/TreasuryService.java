@@ -373,8 +373,9 @@ public final class TreasuryService {
                 rewardCooldown.remove(ck, last);
             }
             pl.db().tx(tx -> {
+                long databaseNow = Sql.now(tx);
                 Long dbLast = Sql.one(tx, "SELECT last FROM reward_cooldowns WHERE reward_id=? AND player=?", rs2 -> rs2.getLong(1), r.id(), u.toString());
-                if (dbLast != null && now - dbLast < Math.max(r.cooldown(), 1) * 1000L) return false;
+                if (dbLast != null && databaseNow - dbLast < Math.max(r.cooldown(), 1) * 1000L) return false;
                 Acct from = r.source().equals("SYSTEM") ? Acct.SYSTEM : Acct.TREASURY;
                 Tx.Mark mk = tx.savepoint("reward");
                 try {
@@ -384,7 +385,7 @@ public final class TreasuryService {
                     tx.rollbackTo(mk);
                     return false;
                 }
-                Sql.execUpsert(tx, "INSERT INTO reward_cooldowns(reward_id,player,last) VALUES(?,?,?)", "reward_id,player", new String[]{"last"}, r.id(), u.toString(), now);
+                Sql.execUpsert(tx, "INSERT INTO reward_cooldowns(reward_id,player,last) VALUES(?,?,?)", "reward_id,player", new String[]{"last"}, r.id(), u.toString(), databaseNow);
                 tx.afterCommit(() -> { Player pp = Bukkit.getPlayer(u); if (pp != null) Msg.send(pp, "reward-received", r.name(), Money.fmt(r.currency(), r.amount())); });
                 return true;
             }).whenComplete((applied, error) -> {
