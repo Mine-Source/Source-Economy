@@ -44,6 +44,18 @@ public final class EconomyTransactionEvent extends Event {
     public BigDecimal tax() { return tax; }
     public String note() { return note; }
     public String operationId() { return operationId; }
+    public long getTimestamp() { return timestamp; }
+    public String getType() { return type; }
+    public String getFromType() { return fromType; }
+    public String getFromId() { return fromId; }
+    public String getToType() { return toType; }
+    public String getToId() { return toId; }
+    public String getCurrency() { return currency; }
+    public BigDecimal getAmount() { return amount; }
+    public BigDecimal getFee() { return fee; }
+    public BigDecimal getTax() { return tax; }
+    public String getNote() { return note; }
+    public String getOperationId() { return operationId; }
 
     @Override public HandlerList getHandlers() { return HANDLERS; }
     public static HandlerList getHandlerList() { return HANDLERS; }
