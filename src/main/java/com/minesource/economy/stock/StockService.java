@@ -105,7 +105,7 @@ public final class StockService {
     }
 
     public CompletableFuture<List<Row>> listed() {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             List<Row> out = new ArrayList<>();
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE listed=1 AND active=1 ORDER BY ticker", CompanyModels::company)) {
                 List<Level> a = book.levels(tx, c.id(), "SELL", 1), b = book.levels(tx, c.id(), "BUY", 1);
@@ -116,7 +116,7 @@ public final class StockService {
     }
 
     public CompletableFuture<Detail> detail(String id) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, id);
             if (c == null) throw new EcoException("company-gone");
             List<BigDecimal> h = Sql.list(tx, "SELECT price FROM stock_history WHERE company=? ORDER BY ts DESC LIMIT 24", rs -> new BigDecimal(rs.getString(1)), id);
@@ -131,7 +131,7 @@ public final class StockService {
                 rs -> new Holding(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4), Money.dec(rs.getString(5), BigDecimal.ZERO), Money.dec(rs.getString(6), BigDecimal.ZERO), rs.getString(7)), u.toString()));
     }
 
-    public CompletableFuture<List<Order>> myOrders(UUID u) { return pl.db().tx(tx -> book.orders(tx, u)); }
+    public CompletableFuture<List<Order>> myOrders(UUID u) { return pl.db().read(tx -> book.orders(tx, u)); }
 
     public CompletableFuture<Void> cancel(Player p, long id, boolean admin) {
         return cancel(p, id, admin, UUID.randomUUID().toString());
