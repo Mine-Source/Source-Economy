@@ -457,8 +457,8 @@ final class Migrations {
         },
         {
             // Distributed leases prevent multiple servers from executing the same external company service command concurrently.
-            "ALTER TABLE company_service_deliveries ADD COLUMN lease_owner TEXT NOT NULL DEFAULT ''",
-            "ALTER TABLE company_service_deliveries ADD COLUMN lease_until INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE company_service_deliveries ADD COLUMN lease_owner TEXT NOT NULL DEFAULT '' CHECK(length(lease_owner)<=128)",
+            "ALTER TABLE company_service_deliveries ADD COLUMN lease_until INTEGER NOT NULL DEFAULT 0 CHECK(lease_until>=0)",
             "CREATE INDEX IF NOT EXISTS idx_company_service_delivery_lease ON company_service_deliveries(state,next_attempt,lease_until,id)"
         },
         {
