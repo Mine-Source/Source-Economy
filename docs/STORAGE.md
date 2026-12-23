@@ -12,6 +12,7 @@ No configures dos servidores contra el mismo archivo SQLite ni declares una econ
 ## Arquitectura implementada
 
 - `StorageBackend` separa la apertura/configuración de conexiones y checkpoints del coordinador `Db`.
+- `Sql.insert(...)` solicita claves generadas mediante `Statement.RETURN_GENERATED_KEYS`; ya no depende de `last_insert_rowid()` ni de una segunda consulta sobre el estado implícito de la conexión. Cada proveedor compartido deberá implementar y conservar esta semántica JDBC.
 - `SQLiteStorageBackend` conserva WAL, foreign keys, busy timeout y conexiones de lectura `query_only`.
 - Las migraciones de SQLite siguen siendo versionadas y se ejecutan antes de habilitar los módulos.
 - `cluster_outbox` conserva el evento canónico y `cluster_outbox_deliveries` crea una entrega/lease independiente para cada servidor con heartbeat reciente. El servidor productor se incluye incluso si todavía no completó su primer heartbeat programado. El consumidor debe deduplicar usando `event_id`.
