@@ -205,13 +205,17 @@ public final class Currencies {
                 String tableSchema = tables.getString("TABLE_SCHEM");
                 if (table == null || HISTORY.contains(table) || table.equalsIgnoreCase("currencies")
                         || tableSchema != null && (tableSchema.equalsIgnoreCase("information_schema")
-                        || tableSchema.equalsIgnoreCase("pg_catalog"))
+                        || tableSchema.equalsIgnoreCase("pg_catalog")
+                        || tableSchema.equalsIgnoreCase("mysql")
+                        || tableSchema.equalsIgnoreCase("performance_schema")
+                        || tableSchema.equalsIgnoreCase("sys"))
                         || !table.matches("[A-Za-z0-9_]+")) continue;
                 try (ResultSet columns = metadata.getColumns(catalog, tableSchema == null ? schema : tableSchema, table, null)) {
                     while (columns.next()) {
                         String column = columns.getString("COLUMN_NAME");
-                        if ("currency".equalsIgnoreCase(column) || "cost_currency".equalsIgnoreCase(column)
-                                || "res_currency".equalsIgnoreCase(column)) {
+                        if (column != null && column.matches("[A-Za-z0-9_]+")
+                                && ("currency".equalsIgnoreCase(column) || "cost_currency".equalsIgnoreCase(column)
+                                || "res_currency".equalsIgnoreCase(column))) {
                             out.add(new String[]{table, column});
                         }
                     }
