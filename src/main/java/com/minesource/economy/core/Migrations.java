@@ -498,19 +498,6 @@ final class Migrations {
         return List.copyOf(names);
     }
 
-    static List<String> expectedIndexNames() {
-        java.util.Set<String> names = new java.util.LinkedHashSet<>();
-        java.util.regex.Pattern index = java.util.regex.Pattern.compile(
-                "(?i)^\\s*CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+IF\\s+NOT\\s+EXISTS\\s+([A-Za-z_][A-Za-z0-9_]*)\\b");
-        for (String[] step : STEPS) {
-            for (String sql : step) {
-                java.util.regex.Matcher match = index.matcher(sql);
-                if (match.find()) names.add(match.group(1).toLowerCase(java.util.Locale.ROOT));
-            }
-        }
-        return List.copyOf(names);
-    }
-
     static Map<String, String> expectedIndexTables() {
         Map<String, String> indexes = new java.util.LinkedHashMap<>();
         java.util.regex.Pattern index = java.util.regex.Pattern.compile(
