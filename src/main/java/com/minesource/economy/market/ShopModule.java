@@ -9,6 +9,8 @@ import org.bukkit.entity.Player;
 public final class ShopModule extends Module {
     private MarketHub hub;
 
+    public MarketService service() { return hub == null ? null : hub.service; }
+
     @Override public String id() { return "shop"; }
     @Override public String title() { return "&aTienda"; }
     @Override public String icon() { return "EMERALD"; }
