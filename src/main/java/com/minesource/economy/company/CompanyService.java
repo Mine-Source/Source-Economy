@@ -1087,8 +1087,8 @@ public final class CompanyService {
                 if (!OperationStore.begin(tx, operationId, "COMPANY_PAYROLL", fingerprint)) continue;
 
                 List<Member> ms = Sql.list(tx,
-                        "SELECT * FROM company_members WHERE company=? AND CAST(salary AS REAL)>0",
-                        CompanyModels::member, c.id());
+                        "SELECT * FROM company_members WHERE company=?",
+                        CompanyModels::member, c.id()).stream().filter(m -> m.salary().signum() > 0).toList();
                 BigDecimal paid = BigDecimal.ZERO, unpaid = BigDecimal.ZERO;
                 for (Member m : ms) {
                     UUID employee = UUID.fromString(m.uuid());
@@ -1193,8 +1193,8 @@ public final class CompanyService {
                 pl.getConfig().getLong("companies.dividend-interval-hours", 24L)));
         long periodKey = Math.floorDiv(System.currentTimeMillis(), intervalHours * 3_600_000L);
         pl.db().tx(tx -> {
-            for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1 AND CAST(auto_div_pct AS REAL)>0",
-                    CompanyModels::company)) {
+            for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE active=1", CompanyModels::company)) {
+                if (c.autoDivPct().signum() <= 0) continue;
                 Long held = Sql.one(tx,
                         "SELECT SUM(shares) FROM ("
                                 + "SELECT shares FROM holdings WHERE company=? AND shares>0 "
