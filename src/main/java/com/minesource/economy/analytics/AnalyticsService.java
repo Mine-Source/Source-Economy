@@ -153,7 +153,7 @@ public final class AnalyticsService {
 
     public CompletableFuture<Map<String, String>> stats() {
         return pl.db().read(tx -> {
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             Map<String, String> values = new LinkedHashMap<>();
             values.put("Jugadores registrados", String.valueOf(Sql.count(tx, "SELECT COUNT(*) FROM players")));
             values.put("Transacciones (24h)", String.valueOf(Sql.count(tx, "SELECT COUNT(*) FROM transactions WHERE ts>?", now - 86_400_000L)));
