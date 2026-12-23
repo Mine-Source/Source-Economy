@@ -200,3 +200,14 @@ Corrección aplicada en el código:
 Tras la corrección, el patrón `INSERT OR IGNORE` debe desaparecer de los call sites de producción. La búsqueda cubrió también `INSERT OR REPLACE`, `ON CONFLICT` directo, `PRAGMA`, `sqlite_master`, `GLOB`, `COLLATE NOCASE`, `AUTOINCREMENT`, `REPLACE INTO`, `IFNULL`, `printf`, `last_insert_rowid`, `datetime()` y `julianday()`. Los resultados restantes conocidos están limitados a ramas/implementaciones SQLite o expresiones explícitas del dialecto, según se detalla arriba.
 
 Esta auditoría es estática y por patrones; no demuestra que cada SQL dinámico o cada diferencia de tipos, collation, locking y DDL sea equivalente. Los 138 archivos están cubiertos por esta pasada de búsqueda, pero la revisión semántica de todos los SQL generados y de todas las transacciones continúa siendo una condición para habilitar los motores remotos.
+
+## Segunda pasada de fuentes de reloj en servicios
+
+Se inspeccionaron los 13 archivos `*Service.java` para llamadas a `System.currentTimeMillis()`, `Instant.now()`, `LocalDateTime.now()` y `new Date()`.
+
+Hallazgos:
+- `MarketService` usa `LocalDateTime.now(zone())` para evaluar el horario local de apertura/cierre del mercado. Es una regla de calendario de zona horaria, no un lease ni un timestamp de coordinación compartida; no debe sustituirse por UTC de SQL.
+- `TreasuryService` toma `System.currentTimeMillis()` para una caché local de cooldowns de recompensas cuando el modo cluster está desactivado. En modo cluster omite esa caché y lee/compara `last` contra `Sql.now(tx)` bajo la fila bloqueada en SQL. El reloj autoritativo compartido permanece en la base de datos.
+- No aparecieron otras llamadas a esos relojes en los 13 servicios revisados.
+
+La búsqueda se limita a esos métodos/servicios; las tareas de coordinación y heartbeat ya revisadas deben seguir usando el reloj SQL, y cualquier nuevo lease persistente debe hacerlo también.
