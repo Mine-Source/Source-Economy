@@ -152,7 +152,7 @@ public final class TreasuryService {
 
     // ---------- budgets ----------
     public CompletableFuture<List<Budget>> budgets() {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM treasury_budgets ORDER BY name", TreasuryService::budget));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM treasury_budgets ORDER BY name", TreasuryService::budget));
     }
 
     public CompletableFuture<Void> createBudget(Player p, String name, String cur, BigDecimal allocated) {
@@ -190,7 +190,7 @@ public final class TreasuryService {
 
     // ---------- subsidies ----------
     public CompletableFuture<List<Subsidy>> subsidies() {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM subsidies ORDER BY id DESC", TreasuryService::subsidy));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM subsidies ORDER BY id DESC", TreasuryService::subsidy));
     }
 
     public CompletableFuture<Void> createSubsidy(Player p, String targetType, String target, String cur, BigDecimal amount, int intervalMin, long budgetId) {
@@ -273,11 +273,11 @@ public final class TreasuryService {
 
     // ---------- rewards ----------
     public CompletableFuture<List<Reward>> rewards() {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM rewards ORDER BY id DESC", TreasuryService::reward));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM rewards ORDER BY id DESC", TreasuryService::reward));
     }
 
     public CompletableFuture<Void> reloadRewards() {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM rewards WHERE active=1", TreasuryService::reward)).thenAccept(l -> rewardCache = l);
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM rewards WHERE active=1", TreasuryService::reward)).thenAccept(l -> rewardCache = l);
     }
 
     public CompletableFuture<Void> createReward(Player p, String name, String trigger, String key,
@@ -374,7 +374,7 @@ public final class TreasuryService {
 
     // ---------- projects & votes ----------
     public CompletableFuture<List<Project>> projects() {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM treasury_projects ORDER BY CASE status WHEN 'VOTING' THEN 0 WHEN 'APPROVED' THEN 1 ELSE 2 END, id DESC LIMIT 300", TreasuryService::project));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM treasury_projects ORDER BY CASE status WHEN 'VOTING' THEN 0 WHEN 'APPROVED' THEN 1 ELSE 2 END, id DESC LIMIT 300", TreasuryService::project));
     }
 
     public CompletableFuture<Void> createProject(Player p, boolean admin, String name, String desc, String cur, BigDecimal cost, String payeeName, int votingHours) {
