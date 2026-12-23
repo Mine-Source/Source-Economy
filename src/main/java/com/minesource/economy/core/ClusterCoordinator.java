@@ -20,6 +20,7 @@ final class ClusterCoordinator {
     private final AtomicBoolean heartbeatHealthy = new AtomicBoolean();
     private BukkitTask heartbeatTask;
     private BukkitTask pollTask;
+    private BukkitTask cleanupTask;
     private RedisSignalBus redisBus;
 
     private ClusterCoordinator(SourceEconomyPlugin plugin) {
@@ -46,8 +47,10 @@ final class ClusterCoordinator {
         long heartbeatTicks = Math.max(100L, coordinator.heartbeatMillis / 50L);
         coordinator.heartbeatTask = Tasks.timer(1L, heartbeatTicks, coordinator::heartbeat);
         coordinator.pollTask = Tasks.timer(20L, 20L, coordinator::poll);
+        coordinator.cleanupTask = Tasks.timer(1_200L, 1_200L, coordinator::cleanup);
         plugin.track(coordinator.heartbeatTask);
         plugin.track(coordinator.pollTask);
+        plugin.track(coordinator.cleanupTask);
         coordinator.heartbeat();
         return coordinator;
     }
@@ -94,6 +97,26 @@ final class ClusterCoordinator {
                         });
                     }
                 });
+            }
+        });
+    }
+
+    private void cleanup() {
+        if (!plugin.isEnabled()) return;
+        long retentionDays = Math.max(1L,
+                Math.min(90L, plugin.getConfig().getLong("database.cluster.outbox-retention-days", 7L)));
+        long retentionMillis = retentionDays * 86_400_000L;
+        plugin.db().txMaintenance(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, plugin, "outbox-retention");
+            if (guard == null) return 0;
+            try (guard) {
+                return OutboxStore.purgeDelivered(tx, Sql.now(tx), retentionMillis, 100);
+            }
+        }).whenComplete((removed, failure) -> {
+            if (failure != null) plugin.getLogger().log(Level.WARNING,
+                    "Cluster outbox retention cleanup failed", Db.unwrap(failure));
+            else if (removed != null && removed > 0) {
+                plugin.getLogger().fine("Purged " + removed + " delivered cluster outbox events.");
             }
         });
     }
@@ -186,6 +209,7 @@ final class ClusterCoordinator {
         if (heartbeatTask != null) heartbeatTask.cancel();
         if (redisBus != null) redisBus.close();
         if (pollTask != null) pollTask.cancel();
+        if (cleanupTask != null) cleanupTask.cancel();
         try {
             plugin.db().txCritical(tx -> {
                 ClusterNodeStore.markOffline(tx, serverId, Sql.now(tx));
