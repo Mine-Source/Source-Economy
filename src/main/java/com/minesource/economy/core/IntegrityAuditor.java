@@ -461,6 +461,43 @@ public final class IntegrityAuditor {
                         + "OR length(operation_id)>128 OR kind IS NULL OR trim(kind)='' "
                         + "OR fingerprint IS NULL OR length(fingerprint)<>64 OR state NOT IN ('PENDING','COMMITTED') "
                         + "ORDER BY created LIMIT 8", now);
+        auditRelation(tx, "transactions_operation_receipt", "Ledger transactions without a committed operation receipt",
+                "SELECT COUNT(*) FROM transactions t LEFT JOIN economic_operations o ON o.operation_id=t.operation_id "
+                        + "WHERE t.operation_id IS NOT NULL AND (o.operation_id IS NULL OR o.state<>'COMMITTED')",
+                "SELECT CAST(t.id AS TEXT) FROM transactions t LEFT JOIN economic_operations o ON o.operation_id=t.operation_id "
+                        + "WHERE t.operation_id IS NOT NULL AND (o.operation_id IS NULL OR o.state<>'COMMITTED') "
+                        + "ORDER BY t.id LIMIT 8", now);
+        auditRelation(tx, "bank_interest_operation_receipt", "Bank interest payouts without a committed operation receipt",
+                "SELECT COUNT(*) FROM bank_interest_runs r LEFT JOIN economic_operations o ON o.operation_id=r.operation_id "
+                        + "WHERE r.operation_id IS NULL OR o.operation_id IS NULL OR o.state<>'COMMITTED'",
+                "SELECT r.account || '/' || r.period_key FROM bank_interest_runs r "
+                        + "LEFT JOIN economic_operations o ON o.operation_id=r.operation_id "
+                        + "WHERE r.operation_id IS NULL OR o.operation_id IS NULL OR o.state<>'COMMITTED' "
+                        + "ORDER BY r.account,r.period_key LIMIT 8", now);
+        auditRelation(tx, "company_service_deliveries_uncommitted_operation", "Company service deliveries linked to incomplete operations",
+                "SELECT COUNT(*) FROM company_service_deliveries d JOIN economic_operations o ON o.operation_id=d.operation_id "
+                        + "WHERE o.state<>'COMMITTED'",
+                "SELECT CAST(d.id AS TEXT) FROM company_service_deliveries d "
+                        + "JOIN economic_operations o ON o.operation_id=d.operation_id "
+                        + "WHERE o.state<>'COMMITTED' ORDER BY d.id LIMIT 8", now);
+        auditRelation(tx, "pending_items_invalid_claim", "Mailbox rows with invalid delivery claim state",
+                "SELECT COUNT(*) FROM pending_items WHERE amount<=0 OR item_data IS NULL OR trim(item_data)='' "
+                        + "OR (claim_token IS NULL AND (claim_amount<>0 OR claim_baseline<>0 OR claimed_at<>0)) "
+                        + "OR (claim_token IS NOT NULL AND (trim(claim_token)='' OR claim_amount<=0 "
+                        + "OR claim_amount>amount OR claim_baseline<0 OR claimed_at<=0))",
+                "SELECT CAST(id AS TEXT) FROM pending_items WHERE amount<=0 OR item_data IS NULL OR trim(item_data)='' "
+                        + "OR (claim_token IS NULL AND (claim_amount<>0 OR claim_baseline<>0 OR claimed_at<>0)) "
+                        + "OR (claim_token IS NOT NULL AND (trim(claim_token)='' OR claim_amount<=0 "
+                        + "OR claim_amount>amount OR claim_baseline<0 OR claimed_at<=0)) ORDER BY id LIMIT 8", now);
+        auditRelation(tx, "item_operations_invalid", "Item operation receipts with invalid inventory markers",
+                "SELECT COUNT(*) FROM item_operations WHERE operation_id IS NULL OR trim(operation_id)='' "
+                        + "OR owner IS NULL OR trim(owner)='' OR payload_hash IS NULL OR length(payload_hash)<>64 "
+                        + "OR amount<=0 OR baseline<amount OR source IS NULL OR trim(source)='' "
+                        + "OR state NOT IN ('COMMITTED','REFUNDED')",
+                "SELECT operation_id FROM item_operations WHERE operation_id IS NULL OR trim(operation_id)='' "
+                        + "OR owner IS NULL OR trim(owner)='' OR payload_hash IS NULL OR length(payload_hash)<>64 "
+                        + "OR amount<=0 OR baseline<amount OR source IS NULL OR trim(source)='' "
+                        + "OR state NOT IN ('COMMITTED','REFUNDED') ORDER BY created LIMIT 8", now);
         auditShareSupply(tx, now);
         resolveFinding(tx, "orphan:stock_sell_reservations_invalid");
         auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with invalid quantities or prices",
