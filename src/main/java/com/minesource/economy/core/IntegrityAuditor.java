@@ -45,7 +45,8 @@ public final class IntegrityAuditor {
                 .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditBalances(tx, now); return null; }))
                 .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditCompanyLedger(tx, now); return null; }))
                 .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditCompanyInventory(tx, now); return null; }))
-                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditOrphans(tx, now); return null; }));
+                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditOrphansCore(tx, now); return null; }))
+                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditMailboxAndOperations(tx, now); return null; }));
         work.whenComplete((ignored, error) -> {
             RUNNING.set(false);
             if (error != null && plugin.isEnabled()) {
@@ -287,7 +288,7 @@ public final class IntegrityAuditor {
         }
     }
 
-    private static void auditOrphans(Tx tx, long now) throws SQLException {
+    private static void auditOrphansCore(Tx tx, long now) throws SQLException {
         auditRelation(tx, "auction_active_bid_state", "Active auctions with an inconsistent bidder/price pair",
                 "SELECT COUNT(*) FROM auctions WHERE state='ACTIVE' AND "
                         + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
@@ -449,6 +450,9 @@ public final class IntegrityAuditor {
                         + "WHERE s.budget_id>0 AND b.id IS NULL",
                 "SELECT CAST(s.id AS TEXT) FROM subsidies s LEFT JOIN treasury_budgets b ON b.id=s.budget_id "
                         + "WHERE s.budget_id>0 AND b.id IS NULL ORDER BY s.id LIMIT 8", now);
+    }
+
+    private static void auditMailboxAndOperations(Tx tx, long now) throws SQLException {
         auditRelation(tx, "mailbox_quarantine_pending_state", "Mailbox quarantine receipts inconsistent with retained payload state",
                 "SELECT COUNT(*) FROM mailbox_quarantine q LEFT JOIN pending_items p ON p.id=q.pending_item_id "
                         + "WHERE (q.status IN ('OPEN','REPLACED') AND (p.id IS NULL OR p.owner<>q.owner OR p.quarantined<>1)) "
