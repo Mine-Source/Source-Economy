@@ -187,7 +187,7 @@ public final class BankService {
             Players.Ref r = Players.require(tx, name);
             if (Sql.count(tx, "SELECT COUNT(*) FROM bank_members WHERE account=?", id) >= maxMembers
                     && Sql.count(tx, "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=?", id, r.uuid()) == 0) throw new EcoException("bank-limit", maxMembers);
-            Sql.exec(tx, "INSERT OR IGNORE INTO bank_members(account,uuid,name,role) VALUES(?,?,?,'MEMBER')", id, r.uuid(), r.name());
+            Sql.execIgnore(tx, "INSERT INTO bank_members(account,uuid,name,role) VALUES(?,?,?,'MEMBER')", "account,uuid", id, r.uuid(), r.name());
             return null;
         });
     }
@@ -312,7 +312,7 @@ public final class BankService {
                 if (!OperationStore.begin(tx, operationId, "BANK_INTEREST", fingerprint)) continue;
 
                 int claimed = Sql.exec(tx,
-                        "INSERT OR IGNORE INTO bank_interest_runs(account,period_key,currency,amount,ts,operation_id) VALUES(?,?,?,?,?,?)",
+                        "INSERT INTO bank_interest_runs(account,period_key,currency,amount,ts,operation_id) VALUES(?,?,?,?,?,?)",
                         account.id(), periodKey, account.currency(), paid, now, operationId);
                 if (claimed != 1) throw new SQLException("Bank interest period could not be claimed: " + account.id());
 
