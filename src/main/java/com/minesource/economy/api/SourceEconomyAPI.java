@@ -24,9 +24,9 @@ public interface SourceEconomyAPI {
     BigDecimal getCachedBalance(UUID player, String currency);
     CompletableFuture<BigDecimal> getBalance(UUID player, String currency);
     CompletableFuture<BigDecimal> getAccountBalance(AccountRef account, String currency);
-    CompletableFuture<BigDecimal> getBankAccountBalance(UUID viewer, String accountId);
+    CompletableFuture<BigDecimal> getBankAccountBalance(org.bukkit.entity.Player viewer, String accountId);
     CompletableFuture<BigDecimal> getEscrowBalance(EscrowRef escrow, String currency);
-    CompletableFuture<List<TransactionRecord>> getTransactions(UUID player, String currency, int limit);
+    CompletableFuture<List<TransactionRecord>> getTransactions(org.bukkit.entity.Player viewer, UUID target, String currency, int limit);
 
     CompletableFuture<Boolean> has(UUID player, String currency, BigDecimal amount);
 
@@ -97,19 +97,19 @@ public interface SourceEconomyAPI {
     CompletableFuture<List<CompanyProductInfo>> listCompanyProducts(String companyId);
     CompletableFuture<CompanyPurchaseReceipt> buyCompanyProduct(org.bukkit.entity.Player buyer, long productId,
                                                                   int quantity, String operationId);
-    CompletableFuture<List<BankAccountInfo>> listBankAccounts(UUID owner);
+    CompletableFuture<List<BankAccountInfo>> listBankAccounts(org.bukkit.entity.Player owner);
     CompletableFuture<String> createBankAccount(org.bukkit.entity.Player owner, String name, String type,
                                                  String currency, String operationId);
-    CompletableFuture<Void> depositBankAccount(UUID actor, String accountId, BigDecimal amount, String operationId);
-    CompletableFuture<Void> withdrawBankAccount(UUID actor, String accountId, BigDecimal amount, String operationId);
-    CompletableFuture<String> transferBankAccount(UUID actor, String accountId, String target,
+    CompletableFuture<Void> depositBankAccount(org.bukkit.entity.Player actor, String accountId, BigDecimal amount, String operationId);
+    CompletableFuture<Void> withdrawBankAccount(org.bukkit.entity.Player actor, String accountId, BigDecimal amount, String operationId);
+    CompletableFuture<String> transferBankAccount(org.bukkit.entity.Player actor, String accountId, String target,
                                                    BigDecimal amount, String operationId);
-    CompletableFuture<java.util.Map<String, BigDecimal>> treasuryBalances();
-    CompletableFuture<List<TreasuryBudgetInfo>> treasuryBudgets();
+    CompletableFuture<java.util.Map<String, BigDecimal>> treasuryBalances(org.bukkit.entity.Player viewer);
+    CompletableFuture<List<TreasuryBudgetInfo>> treasuryBudgets(org.bukkit.entity.Player viewer);
     CompletableFuture<Void> depositTreasury(org.bukkit.entity.Player depositor, String currency,
                                              BigDecimal amount, String operationId);
     CompletableFuture<BigDecimal> quoteTax(String kind, UUID subject, String currency, BigDecimal gross);
-    CompletableFuture<List<PendingDelivery>> pendingDeliveries(UUID player, int limit);
+    CompletableFuture<List<PendingDelivery>> pendingDeliveries(org.bukkit.entity.Player viewer, int limit);
     void claimDeliveries(org.bukkit.entity.Player player);
 
     /** Move funds into a namespaced escrow bucket; no funds are created or destroyed. */
