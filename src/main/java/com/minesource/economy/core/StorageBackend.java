@@ -1,0 +1,24 @@
+package com.minesource.economy.core;
+
+import java.io.File;
+import java.sql.Connection;
+import java.sql.Driver;
+import java.sql.SQLException;
+
+/**
+ * Connection and durability boundary for the persistence layer.
+ *
+ * Implementations must return independent JDBC connections and configure every
+ * connection before it is exposed to application code. SQLite is the only
+ * production backend currently enabled; shared SQL backends must not be enabled
+ * until their dialect-aware migrations and transaction semantics are complete.
+ */
+interface StorageBackend {
+    String id();
+    Driver driver();
+    String jdbcUrl(File dataFile);
+    Connection connect(String jdbcUrl) throws SQLException;
+    void configure(Connection connection, boolean readOnly) throws SQLException;
+    void checkpoint(Connection connection) throws SQLException;
+    boolean supportsFileBackup();
+}
