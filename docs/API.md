@@ -43,14 +43,15 @@ economy.getBalance(player.getUniqueId(), currency).thenAccept(balance -> {
 });
 
 economy.getAccountBalance(
-    com.minesource.economy.api.AccountRef.bank("B1001"), currency);
+    com.minesource.economy.api.AccountRef.company("minesource"), currency);
+economy.getBankAccountBalance(player, "B1001");
 ```
 
 - currencies() returns immutable currency IDs.
 - currencyInfo() returns ID, display name, symbol, precision, starting balance, transferability and default flag.
 - getCachedBalance is a last-committed cache value, not a database freshness guarantee.
-- getAccountBalance supports PLAYER, BANK, COMPANY, TREASURY and ESCROW account references. SYSTEM accounts are deliberately not exposed.
-- getTransactions(uuid, currency, limit) returns the player's journal entries, newest first; limit is 1–500.
+- getAccountBalance supports public PLAYER and COMPANY account references. Bank, treasury and escrow balances use their dedicated methods so membership/permission and namespace checks are applied. SYSTEM accounts are deliberately not exposed.
+- getTransactions(viewer, targetUuid, currency, limit) returns the target player's journal entries, newest first; limit is 1–500. A player may inspect their own history; inspecting another player's history requires sourceeconomy.analytics.admin.
 
 ## Idempotent money operations and typed failures
 
@@ -103,9 +104,9 @@ Every reserve/release/settle call has its own stable operation ID. The escrow na
 
 ## Bank accounts
 
-listBankAccounts(ownerUuid) returns only accounts where that UUID is a member. Create, deposit, withdraw and transfer operations are checked by the bank module's existing membership/role rules and use durable operation IDs:
+listBankAccounts(ownerPlayer) returns only the online caller's accounts. Bank balance reads require the online member. Create, deposit, withdraw and transfer operations use the online Player identity and are checked by the bank module's existing membership/role rules and durable operation IDs:
 
-- createBankAccount(ownerUuid, ownerName, name, PERSONAL or SHARED, currency, operationId)
+- createBankAccount(ownerPlayer, name, PERSONAL or SHARED, currency, operationId)
 - depositBankAccount(actorUuid, accountId, amount, operationId)
 - withdrawBankAccount(actorUuid, accountId, amount, operationId)
 - transferBankAccount(actorUuid, accountId, targetAccountOrPlayerName, amount, operationId)
@@ -123,14 +124,16 @@ Purchases, bids, order placement/cancellation and company purchases delegate to 
 
 ## Treasury, taxes and deliveries
 
-- treasuryBalances() and treasuryBudgets() expose read-only treasury data.
+- treasuryBalances(viewer) and treasuryBudgets(viewer) expose read-only treasury data only to players with sourceeconomy.treasury.admin. getTreasuryBalance(viewer, currency) applies the same permission check.
 - depositTreasury(player, currency, amount, operationId) uses the treasury module's player deposit flow.
 - quoteTax(kind, subjectUuid, currency, gross) calculates a read-only estimate for SALES, INCOME, TRANSFER or WEALTH. Pass a null subject for an exempt/no-subject quote. A quote does not reserve a rate or guarantee the final amount; the actual transaction recalculates tax atomically.
-- pendingDeliveries(playerUuid, limit) exposes mailbox row metadata (ID, amount, source, creation time), not serialized item payloads. Players claim items through the normal mailbox flow.
+- pendingDeliveries(viewer, limit) exposes only the online caller's mailbox row metadata (ID, amount, source, creation time), not serialized item payloads. claimDeliveries(player) invokes the normal durable mailbox delivery flow for that online player. Players can also claim items through the in-game mailbox.
 
 ## Domain events
 
-Listen for com.minesource.economy.events.EconomyTransactionEvent:
+Listen for com.minesource.economy.events.EconomyTransactionEvent and com.minesource.economy.events.EconomicOperationEvent. The first reports committed journal rows; the second reports the durable operation ID and kind when its receipt transitions to COMMITTED. Both are synchronous, observational post-commit events and cannot cancel or roll back money.
+
+Example transaction listener:
 
 ```java
 @EventHandler
@@ -142,7 +145,7 @@ public void onEconomyTransaction(EconomyTransactionEvent event) {
 }
 ```
 
-The event is fired synchronously on the main thread after the ledger transaction commits. It is observational and cannot cancel or roll back money. It includes timestamp, transaction type, source/destination account, currency, amount, fee, tax, note and operation ID. One event is emitted per committed ledger journal row, including separate fee/tax postings where the ledger records them separately. Do not use it as a pre-transaction veto hook.
+The event is fired synchronously on the main thread after the ledger transaction commits. It is observational and cannot cancel or roll back money. It includes timestamp, transaction type, source/destination account, currency, amount, fee, tax, note and operation ID. One event is emitted per committed ledger journal row. Do not use it as a pre-transaction veto hook. EconomicOperationEvent deliberately does not expose the persisted result payload.
 
 ## Vault and PlaceholderAPI
 
