@@ -36,10 +36,36 @@ public final class Ledger {
         return s == null ? BigDecimal.ZERO : new BigDecimal(s);
     }
 
+    /**
+     * Acquires a transaction-scoped mutex for one balance key. Lock rows are permanent
+     * so even a not-yet-created balance has a stable lock identity on every SQL backend.
+     */
+    private static void lockBalance(Tx tx, Acct account, String currency) throws SQLException {
+        String insert = tx.dialect().insertIgnore(
+                "INSERT INTO balance_locks(owner_type,owner_id,currency) VALUES(?,?,?)",
+                "owner_type,owner_id,currency");
+        Sql.exec(tx, insert, account.type(), account.id(), currency);
+        String lock = tx.dialect().selectForUpdate(
+                "SELECT owner_type FROM balance_locks WHERE owner_type=? AND owner_id=? AND currency=?");
+        String found = Sql.one(tx, lock, rs -> rs.getString(1), account.type(), account.id(), currency);
+        if (found == null) throw new SQLException("Could not acquire balance lock for "
+                + account.type() + ":" + account.id() + ":" + currency);
+    }
+
+    /** Locks multiple balances in a stable global order to avoid transfer deadlocks. */
+    private static void lockBalances(Tx tx, String currency, Acct... accounts) throws SQLException {
+        java.util.TreeMap<String, Acct> ordered = new java.util.TreeMap<>();
+        for (Acct account : accounts) {
+            if (account != null) ordered.put(account.type() + ":" + account.id(), account);
+        }
+        for (Acct account : ordered.values()) lockBalance(tx, account, currency);
+    }
+
     /** Adds delta (may be negative). Non-system accounts can never go below zero. */
     public static BigDecimal add(Tx tx, Acct a, String cur, BigDecimal delta) throws SQLException {
         if (cur == null || !SourceEconomyPlugin.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
         if (a == null || delta == null) throw new EcoException("invalid-amount");
+        lockBalance(tx, a, cur);
         BigDecimal now = bal(tx, a, cur).add(Money.scale(cur, delta));
         if (now.signum() < 0 && !a.isSystem()) throw new EcoException("insufficient-funds");
         if (now.precision() - now.scale() > 24) throw new EcoException("invalid-amount"); // overflow guard
@@ -54,6 +80,7 @@ public final class Ledger {
         if (cur == null || !SourceEconomyPlugin.get().currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
         if (a == null || value == null) throw new EcoException("invalid-amount");
         BigDecimal v = Money.scale(cur, value);
+        lockBalance(tx, a, cur);
         if (v.signum() < 0 || v.precision() - v.scale() > 24) throw new EcoException("invalid-amount");
         Sql.exec(tx, "INSERT INTO balances(owner_type,owner_id,currency,amount) VALUES(?,?,?,?) ON CONFLICT(owner_type,owner_id,currency) DO UPDATE SET amount=excluded.amount",
                 a.type(), a.id(), cur, v);
@@ -128,6 +155,7 @@ public final class Ledger {
     public static boolean transferOnce(Tx tx, Acct from, Acct to, String cur, BigDecimal amt,
                                        String type, String note, String operationId) throws SQLException {
         BigDecimal scaled = validateTransfer(from, to, cur, amt);
+        lockBalances(tx, cur, from, to);
         String fingerprint = OperationStore.fingerprint("TRANSFER", from.type(), from.id(), to.type(), to.id(),
                 cur, scaled.toPlainString(), type, note);
         if (!OperationStore.begin(tx, operationId, "LEDGER_TRANSFER", fingerprint)) return false;
@@ -144,6 +172,7 @@ public final class Ledger {
             throw new SQLException("Transfer is not linked to an active economic operation.");
         }
         BigDecimal scaled = validateTransfer(from, to, cur, amount);
+        lockBalances(tx, cur, from, to);
         transferInternal(tx, from, to, cur, scaled, type, note, operationId);
     }
 
@@ -210,6 +239,7 @@ public final class Ledger {
         if (scaled.signum() <= 0) throw new EcoException("invalid-amount");
         BigDecimal rate = commissionPct == null ? BigDecimal.ZERO : commissionPct;
         if (rate.signum() < 0 || rate.compareTo(BigDecimal.valueOf(100)) > 0) throw new EcoException("invalid-number");
+        lockBalances(tx, cur, payer, payee, Acct.TREASURY);
         String fingerprint = OperationStore.fingerprint("SETTLEMENT", payer.type(), payer.id(), payee.type(), payee.id(),
                 cur, scaled.toPlainString(), rate.toPlainString(), taxKind, taxSubject == null ? "" : taxSubject.toString(),
                 type, note);
@@ -242,6 +272,7 @@ public final class Ledger {
         if (gross.signum() <= 0) throw new EcoException("invalid-amount");
         BigDecimal rate = commissionPct == null ? BigDecimal.ZERO : commissionPct;
         if (rate.signum() < 0 || rate.compareTo(BigDecimal.valueOf(100)) > 0) throw new EcoException("invalid-number");
+        lockBalances(tx, cur, payer, payee, Acct.TREASURY);
         BigDecimal commission = rate.signum() == 0 ? BigDecimal.ZERO : Money.scale(cur, Money.pct(gross, rate));
         BigDecimal tax = BigDecimal.ZERO;
         if (taxKind != null && taxSubject != null) tax = Money.scale(cur, Taxes.compute(tx, taxKind, cur, gross, taxSubject));
