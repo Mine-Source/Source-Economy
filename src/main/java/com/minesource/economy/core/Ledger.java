@@ -76,7 +76,10 @@ public final class Ledger {
         String eventId = "balance-cache:" + UUID.randomUUID();
         OutboxStore.enqueue(tx, eventId, "BALANCE_INVALIDATE", account.key(currency), now, now);
         OutboxStore.fanOutToOnlineNodes(tx, eventId, now, 45_000L);
-        tx.afterCommit(() -> plugin.signalClusterEvent(eventId));
+        tx.afterCommit(() -> {
+            Ledger.CACHE.remove(account.key(currency));
+            plugin.signalClusterEvent(eventId);
+        });
     }
 
     public static void record(Tx tx, String type, Acct from, Acct to, String cur, BigDecimal amt, BigDecimal fee, BigDecimal tax, String note) throws SQLException {
