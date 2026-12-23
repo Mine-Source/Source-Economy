@@ -265,3 +265,5 @@ Estas comprobaciones detectan degradaciones después de crear el esquema; no gen
 La comprobación MySQL/MariaDB de índices únicos también rechaza cualquier índice único con `SUB_PART` (índice por prefijo), no sólo columnas TEXT. Un índice de prefijo sobre `VARCHAR` no puede sustituir la unicidad de la clave completa y podría permitir colisiones lógicas o rechazar valores válidos de forma distinta.
 
 Las verificaciones posteriores también exigen que JDBC tenga una base de datos seleccionada en MySQL/MariaDB (`DATABASE()`) o un schema activo en PostgreSQL (`current_schema()`). Un catálogo nulo no puede producir una verificación vacía que se interprete como válida.
+
+Nota de implementación del preflight: `check_constraint_checks` es una variable de sesión de MariaDB, por lo que se consulta sólo en ese motor y se exige `ON`. MySQL se protege mediante el mínimo de versión 8.0.16, donde el servidor aplica `CHECK`; no se consulta esa variable inexistente en MySQL.
