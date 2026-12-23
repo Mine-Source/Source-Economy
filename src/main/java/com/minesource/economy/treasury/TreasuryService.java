@@ -162,10 +162,11 @@ public final class TreasuryService {
         }
         String actor = p.getName();
         String safeName = name.trim();
+        BigDecimal scaledAllocation = Money.scale(cur, allocated);
+        if (scaledAllocation.signum() <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         return pl.db().tx(tx -> {
             if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_budgets WHERE name=? COLLATE NOCASE", safeName) > 0) throw new EcoException("budget-exists");
-            if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_budgets WHERE name=? COLLATE NOCASE", name) > 0) throw new EcoException("budget-exists");
-            Sql.exec(tx, "INSERT INTO treasury_budgets(name,currency,allocated,spent,created) VALUES(?,?,?,'0',?)", safeName, cur, Money.scale(cur, allocated), System.currentTimeMillis());
+            Sql.exec(tx, "INSERT INTO treasury_budgets(name,currency,allocated,spent,created) VALUES(?,?,?,'0',?)", safeName, cur, scaledAllocation, System.currentTimeMillis());
             Audit.log(tx, actor, "budget.create", safeName, Money.plain(cur, allocated));
             return null;
         });
@@ -211,6 +212,8 @@ public final class TreasuryService {
         String safeType = targetType.trim().toUpperCase(java.util.Locale.ROOT);
         String safeTarget = target.trim();
         String actor = p.getName();
+        BigDecimal scaledAmount = Money.scale(cur, amount);
+        if (scaledAmount.signum() <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         return pl.db().tx(tx -> {
             if (budgetId > 0) {
                 Budget budget = Sql.one(tx, "SELECT * FROM treasury_budgets WHERE id=?", TreasuryService::budget, budgetId);
@@ -231,13 +234,14 @@ public final class TreasuryService {
                 default -> throw new EcoException("invalid-number");
             }
             Sql.exec(tx, "INSERT INTO subsidies(name,target_type,target_id,currency,amount,interval_min,last_paid,active,budget_id) VALUES(?,?,?,?,?,?,?,1,?)",
-                    safeType + ":" + label, safeType, tid, cur, Money.scale(cur, amount), intervalMin, System.currentTimeMillis(), budgetId);
+                    safeType + ":" + label, safeType, tid, cur, scaledAmount, intervalMin, System.currentTimeMillis(), budgetId);
             Audit.log(tx, actor, "subsidy.create", label, Money.plain(cur, amount) + "/" + intervalMin + "min");
             return null;
         });
     }
 
     public CompletableFuture<Void> toggleSubsidy(long id) {
+        if (id <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         return pl.db().tx(tx -> { Sql.exec(tx, "UPDATE subsidies SET active=1-active WHERE id=?", id); return null; });
     }
 
