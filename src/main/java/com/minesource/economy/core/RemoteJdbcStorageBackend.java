@@ -243,6 +243,20 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private void verifyPostgreSqlConstraints(Connection connection) throws SQLException {
+        String nondeterministicCollation = "SELECT c.relname,a.attname,co.collname FROM pg_attribute a "
+                + "JOIN pg_class c ON c.oid=a.attrelid "
+                + "JOIN pg_namespace n ON n.oid=c.relnamespace "
+                + "JOIN pg_collation co ON co.oid=a.attcollation "
+                + "WHERE n.nspname=current_schema() AND a.attnum>0 AND NOT a.attisdropped "
+                + "AND NOT co.collisdeterministic LIMIT 1";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(nondeterministicCollation)) {
+            if (rs.next()) {
+                throw new SQLException("PostgreSQL column " + rs.getString(1) + "." + rs.getString(2)
+                        + " uses nondeterministic collation " + rs.getString(3)
+                        + "; case-sensitive deterministic equality is required.");
+            }
+        }
         String sql = "SELECT conname FROM pg_constraint "
                 + "WHERE connamespace = current_schema()::regnamespace "
                 + "AND NOT convalidated LIMIT 1";
