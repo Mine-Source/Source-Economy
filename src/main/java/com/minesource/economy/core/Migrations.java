@@ -544,6 +544,7 @@ final class Migrations {
         }
         for (int v = cur; v < STEPS.length; v++) {
             c.setAutoCommit(false);
+            boolean restoreAutoCommit = true;
             try (Statement s = c.createStatement()) {
                 for (String sql : STEPS[v]) {
                     List<String> statements = dialect == SqlDialect.POSTGRESQL
@@ -564,11 +565,18 @@ final class Migrations {
                     }
                 }
                 c.commit();
-            } catch (SQLException e) {
-                c.rollback();
-                throw e;
+            } catch (SQLException | RuntimeException | Error failure) {
+                try {
+                    c.rollback();
+                } catch (SQLException rollbackFailure) {
+                    restoreAutoCommit = false;
+                    failure.addSuppressed(rollbackFailure);
+                }
+                throw failure;
             } finally {
-                c.setAutoCommit(true);
+                // Never switch auto-commit back on after a failed rollback: JDBC may commit
+                // the still-open transaction when auto-commit is enabled.
+                if (restoreAutoCommit) c.setAutoCommit(true);
             }
         }
         if (dialect == SqlDialect.POSTGRESQL) setMetaValue(c, "schema_install_state", "COMPLETE");
