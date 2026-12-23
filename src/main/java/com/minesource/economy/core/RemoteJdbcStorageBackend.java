@@ -90,8 +90,9 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             throw new SQLException(id() + " JDBC metadata does not confirm support for SQL integrity constraints.");
         }
         if (!metadata.supportsTransactions() || !metadata.supportsSavepoints()
-                || !metadata.supportsTransactionIsolationLevel(Connection.TRANSACTION_READ_COMMITTED)) {
-            throw new SQLException(id() + " does not expose the required transaction, savepoint and READ_COMMITTED capabilities.");
+                || !metadata.supportsTransactionIsolationLevel(Connection.TRANSACTION_READ_COMMITTED)
+                || !metadata.supportsSelectForUpdate() || !metadata.supportsGetGeneratedKeys()) {
+            throw new SQLException(id() + " does not expose the required transaction, savepoint, READ_COMMITTED, row-lock and generated-key capabilities.");
         }
         if (!metadata.supportsAlterTableWithAddColumn()) {
             throw new SQLException(id() + " does not support ALTER TABLE ADD COLUMN required by schema migrations.");
