@@ -31,6 +31,9 @@ final class RedisSignalBus implements Closeable {
     private final Runnable onSignal;
     private final AtomicBoolean running = new AtomicBoolean();
     private volatile Socket subscriberSocket;
+    private Socket publisherSocket;
+    private InputStream publisherInput;
+    private OutputStream publisherOutput;
     private Thread subscriberThread;
 
     RedisSignalBus(SourceEconomyPlugin plugin, Runnable onSignal) {
@@ -63,15 +66,45 @@ final class RedisSignalBus implements Closeable {
         subscriberThread.start();
     }
 
-    void publish(String eventId) throws IOException {
-        if (eventId == null || eventId.isBlank() || eventId.length() > 128) return;
-        try (Socket socket = openSocket(3_000)) {
+    synchronized void publish(String eventId) throws IOException {
+        if (!running.get() || eventId == null || eventId.isBlank() || eventId.length() > 128) return;
+        try {
+            ensurePublisher();
+            writeCommand(publisherOutput, "PUBLISH", channel, eventId);
+            Object response = readResponse(publisherInput);
+            if (!(response instanceof Long)) throw new IOException("Unexpected Redis PUBLISH response");
+        } catch (IOException failure) {
+            closePublisher();
+            throw failure;
+        }
+    }
+
+    private void ensurePublisher() throws IOException {
+        if (publisherSocket != null && !publisherSocket.isClosed() && publisherSocket.isConnected()) return;
+        closePublisher();
+        Socket socket = openSocket(3_000);
+        try {
             socket.setSoTimeout(3_000);
             InputStream in = socket.getInputStream();
             OutputStream out = socket.getOutputStream();
             authenticate(in, out);
-            writeCommand(out, "PUBLISH", channel, eventId);
-            readResponse(in);
+            publisherSocket = socket;
+            publisherInput = in;
+            publisherOutput = out;
+        } catch (IOException | RuntimeException failure) {
+            try { socket.close(); } catch (IOException closeFailure) { failure.addSuppressed(closeFailure); }
+            if (failure instanceof IOException ioFailure) throw ioFailure;
+            throw failure;
+        }
+    }
+
+    private void closePublisher() {
+        Socket socket = publisherSocket;
+        publisherSocket = null;
+        publisherInput = null;
+        publisherOutput = null;
+        if (socket != null) {
+            try { socket.close(); } catch (IOException ignored) {}
         }
     }
 
@@ -225,5 +258,6 @@ final class RedisSignalBus implements Closeable {
             try { socket.close(); } catch (IOException ignored) {}
         }
         if (subscriberThread != null) subscriberThread.interrupt();
+        synchronized (this) { closePublisher(); }
     }
 }
