@@ -85,7 +85,17 @@ final class ClusterCoordinator {
         }).whenComplete((ignored, failure) -> {
             if (failure != null) {
                 heartbeatHealthy.set(false);
-                plugin.getLogger().log(Level.WARNING, "Cluster heartbeat failed", Db.unwrap(failure));
+                Throwable cause = Db.unwrap(failure);
+                plugin.getLogger().log(Level.WARNING, "Cluster heartbeat failed", cause);
+                if (cause instanceof java.sql.SQLException sqlFailure
+                        && sqlFailure.getMessage() != null
+                        && sqlFailure.getMessage().contains("Duplicate active database.cluster.server-id")) {
+                    // A duplicate server-id would merge outbox consumers and presence.
+                    // Stop this process rather than continue with an ambiguous cluster identity.
+                    Tasks.sync(() -> {
+                        if (plugin.isEnabled()) plugin.getServer().getPluginManager().disablePlugin(plugin);
+                    });
+                }
                 return;
             }
             // A node may have missed invalidations while its shared database was unreachable.
