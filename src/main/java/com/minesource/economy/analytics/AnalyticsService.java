@@ -1,6 +1,7 @@
 package com.minesource.economy.analytics;
 
 import com.minesource.economy.core.Alerts;
+import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.SourceEconomyPlugin;
 import com.minesource.economy.core.Money;
 import com.minesource.economy.core.Sql;
@@ -80,6 +81,9 @@ public final class AnalyticsService {
             }
             long now = batch.timestamp();
             pl.db().txMaintenance(tx -> {
+                ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "analytics:snapshot");
+                if (guard == null) return null;
+                try (guard) {
                 for (SnapshotRow row : batch.rows()) {
                     Sql.execUpsert(tx,
                             "INSERT INTO analytics(ts,currency,supply,players,banks,companies,treasury,escrow,tx_count,tx_volume,accounts) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
@@ -90,6 +94,7 @@ public final class AnalyticsService {
                 }
                 Sql.exec(tx, "DELETE FROM analytics WHERE ts<?", now - 90L * 86_400_000L);
                 return null;
+                }
             }).whenComplete((ignored, writeFailure) -> {
                 if (writeFailure != null) pl.getLogger().log(Level.WARNING, "Analytics snapshot persistence failed.", com.minesource.economy.core.Db.unwrap(writeFailure));
             });
