@@ -145,7 +145,7 @@ public final class BazaarMenus {
             });
             nav(navSlot());
             set(50, Items.of(Material.WRITABLE_BOOK, "&6Gestionar órdenes", "&7Revisa y cancela tus órdenes", "&7abiertas.", "", "&e▸ Clic para ver"), c -> myOrders(viewer, () -> Browser.this.load()));
-            if (admin) set(51, Items.of(Material.EMERALD, "&aAñadir producto", "&7Hace comerciable un material.", "", "&e▸ Clic para añadir"), c ->
+            if (admin) set(51, Items.of(Material.EMERALD, "&aAñadir producto", "&7Material o variante completa del objeto en mano.", "", "&e▸ Clic para añadir"), c ->
                     Prompt.ask(viewer, "Material (ej: DIAMOND) o 'mano' para registrar el objeto completo", s -> {
                         if (s.trim().equalsIgnoreCase("mano")) {
                             ItemStack hand = Inv.hand(viewer);
