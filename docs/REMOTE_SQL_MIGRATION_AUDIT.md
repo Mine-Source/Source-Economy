@@ -236,3 +236,14 @@ El soporte remoto no debe aceptar cualquier servidor que responda al handshake J
 - La comprobación de capacidades debe fallar cerrada antes de aplicar la primera migración si alguna regla de integridad pudiera ser ignorada o degradada.
 
 No basta con `DatabaseMetaData.supportsTransactions()`: esa señal no confirma motor InnoDB por tabla, enforcement de CHECK, compatibilidad de collations ni equivalencia de triggers.
+
+## Guardas de capacidades en el proveedor JDBC remoto
+
+Se reforzó `RemoteJdbcStorageBackend.initialize` para que la conexión remota falle cerrada antes de cualquier migración si el servidor no coincide con el dialecto declarado o no ofrece las capacidades JDBC mínimas:
+- El nombre del producto debe corresponder al provider seleccionado.
+- Se exigen MySQL 8.0+, MariaDB 10.2+ y PostgreSQL 12+.
+- Para MySQL 8.0.x se exige patch 16 o posterior; para MariaDB 10.2.x se exige patch 1 o posterior, porque las versiones anteriores no aplican de forma fiable los `CHECK` que protegen el esquema.
+- Si el driver no permite confirmar el patch en esas ramas de versión, la conexión se rechaza.
+- Se exige que JDBC confirme soporte de integridad SQL, transacciones, savepoints, `READ_COMMITTED` y `ALTER TABLE ADD COLUMN`; el aislamiento se aplica y vuelve a comprobarse.
+
+Estas guardas no equivalen a comprobar el motor de almacenamiento de cada tabla InnoDB ni sustituyen la verificación de triggers, collations e índices del esquema final. Tampoco habilitan providers: `StorageBackends` y `Migrations.run` siguen rechazando los motores remotos hasta que el port completo esté implementado.
