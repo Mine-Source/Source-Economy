@@ -26,6 +26,7 @@ database:
     # Debe ser único y estable por servidor cuando se habilite con un backend SQL compartido.
     server-id: ""
     heartbeat-seconds: 15 # intervalo limitado a 5-30 segundos
+    outbox-retention-days: 7 # conserva eventos entregados; nunca purga entregas pendientes o DEAD
   redis:
     enabled: false # solo se inicia con cluster.enabled; señales Pub/Sub, nunca almacena saldos ni sustituye el outbox SQL
     host: "127.0.0.1"
