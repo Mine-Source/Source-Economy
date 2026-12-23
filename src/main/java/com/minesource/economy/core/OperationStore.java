@@ -58,7 +58,7 @@ public final class OperationStore {
         int inserted = Sql.execIgnore(tx,
                 "INSERT INTO economic_operations(operation_id,kind,fingerprint,state,result,created,completed_at) "
                         + "VALUES(?,?,?,'PENDING','',?,0)", "operation_id",
-                operationId, kind, fingerprint, System.currentTimeMillis());
+                operationId, kind, fingerprint, Sql.now(tx));
         if (inserted == 1) return true;
 
         // A different server may have committed the same id after a concurrent
@@ -102,7 +102,7 @@ public final class OperationStore {
     public static void complete(Tx tx, String operationId, String result) throws SQLException {
         String safeResult = result == null ? "" : result;
         if (safeResult.length() > 4096) throw new EcoException("invalid-amount");
-        long completedAt = System.currentTimeMillis();
+        long completedAt = Sql.now(tx);
         int changed = Sql.exec(tx,
                 "UPDATE economic_operations SET state='COMMITTED',result=?,completed_at=? "
                         + "WHERE operation_id=? AND state='PENDING'",
