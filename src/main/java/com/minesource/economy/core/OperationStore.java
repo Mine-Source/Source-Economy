@@ -108,7 +108,20 @@ public final class OperationStore {
         if (changed != 1) throw new SQLException("Operation receipt could not be completed: " + operationId);
         String kind = Sql.one(tx, "SELECT kind FROM economic_operations WHERE operation_id=?",
                 rs -> rs.getString(1), operationId);
-        if (kind == null) throw new SQLException("Committed operation kind is missing: " + operationId);
+        String operationFingerprint = Sql.one(tx,
+                "SELECT fingerprint FROM economic_operations WHERE operation_id=?",
+                rs -> rs.getString(1), operationId);
+        if (kind == null || operationFingerprint == null) {
+            throw new SQLException("Committed operation metadata is missing: " + operationId);
+        }
+        // Cache invalidation and cross-node observers receive a durable event in the
+        // same transaction as the receipt. The ledger remains the only money source
+        // of truth; this event is a notification, not a remote balance mutation.
+        String eventId = "economic-op:" + fingerprint(operationId);
+        String payload = "{\\"operationId\\":\\"" + jsonEscape(operationId)
+                + "\\",\\"kind\\":\\"" + jsonEscape(kind)
+                + "\\",\\"fingerprint\\":\\"" + operationFingerprint + "\\"}";
+        OutboxStore.enqueue(tx, eventId, "ECONOMIC_OPERATION", payload, completedAt, completedAt);
         tx.afterCommit(() -> {
             SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
             if (plugin != null && plugin.isEnabled()) {
@@ -117,4 +130,23 @@ public final class OperationStore {
             }
         });
     }
+    private static String jsonEscape(String value) {
+        StringBuilder escaped = new StringBuilder(value.length() + 16);
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            switch (ch) {
+                case '\\' -> escaped.append("\\\\");
+                case '"' -> escaped.append("\\\"");
+                case '\n' -> escaped.append("\\n");
+                case '\r' -> escaped.append("\\r");
+                case '\t' -> escaped.append("\\t");
+                default -> {
+                    if (ch < 0x20) escaped.append(String.format(java.util.Locale.ROOT, "\\u%04x", (int) ch));
+                    else escaped.append(ch);
+                }
+            }
+        }
+        return escaped.toString();
+    }
+
 }
