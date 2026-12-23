@@ -52,7 +52,7 @@ public final class Currencies {
             } else if (!map.containsKey(def)) {
                 throw new IllegalArgumentException("economy.default-currency '" + def + "' does not match any configured currency id");
             }
-            for (Currency cur : configured) insert(c, cur);
+            for (Currency cur : configured) insert(c, plugin.db().dialect(), cur);
         }
         map.clear();
         int defaultCount = 0;
@@ -90,16 +90,13 @@ public final class Currencies {
                 rs.getInt("transferable") == 1, rs.getInt("is_default") == 1, rs.getString("color"));
     }
 
-    private static void insert(Connection c, Currency cur) throws java.sql.SQLException {
-        try (java.sql.PreparedStatement ps = c.prepareStatement("INSERT OR REPLACE INTO currencies(id,name,symbol,decimals,start_balance,transferable,is_default,color) VALUES(?,?,?,?,?,?,?,?)")) {
-            ps.setString(1, cur.id());
-            ps.setString(2, cur.name());
-            ps.setString(3, cur.symbol());
-            ps.setInt(4, cur.decimals());
-            ps.setString(5, cur.startBalance().toPlainString());
-            ps.setInt(6, cur.transferable() ? 1 : 0);
-            ps.setInt(7, cur.isDefault() ? 1 : 0);
-            ps.setString(8, cur.color());
+    private static void insert(Connection c, SqlDialect dialect, Currency cur) throws java.sql.SQLException {
+        String insert = "INSERT INTO currencies(id,name,symbol,decimals,start_balance,transferable,is_default,color) VALUES(?,?,?,?,?,?,?,?)";
+        String sql = dialect.upsert(insert, "id",
+                "name", "symbol", "decimals", "start_balance", "transferable", "is_default", "color");
+        try (java.sql.PreparedStatement ps = c.prepareStatement(sql)) {
+            Sql.bind(ps, new Object[]{cur.id(), cur.name(), cur.symbol(), cur.decimals(),
+                    cur.startBalance(), cur.transferable(), cur.isDefault(), cur.color()});
             ps.executeUpdate();
         }
     }
@@ -178,11 +175,48 @@ public final class Currencies {
     /** Every (table, column) that stores a currency id, discovered from the real schema so new tables are covered automatically. */
     private static List<String[]> currencyColumns(Tx tx) throws java.sql.SQLException {
         List<String[]> out = new ArrayList<>();
-        List<String> tables = Sql.list(tx, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", rs -> rs.getString(1));
-        for (String t : tables) {
-            if (HISTORY.contains(t) || t.equals("currencies") || !t.matches("[A-Za-z0-9_]+")) continue;
-            List<String> cols = Sql.list(tx, "SELECT name FROM pragma_table_info('" + t + "')", rs -> rs.getString(1));
-            for (String c : cols) if (c.equals("currency") || c.equals("cost_currency") || c.equals("res_currency")) out.add(new String[]{t, c});
+        java.sql.DatabaseMetaData metadata = tx.c().getMetaData();
+        if (tx.dialect() == SqlDialect.SQLITE) {
+            List<String> tables = Sql.list(tx,
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+                    rs -> rs.getString(1));
+            for (String table : tables) {
+                if (HISTORY.contains(table) || table.equals("currencies") || !table.matches("[A-Za-z0-9_]+")) continue;
+                List<String> columns = Sql.list(tx, "SELECT name FROM pragma_table_info('" + table + "')", rs -> rs.getString(1));
+                for (String column : columns) {
+                    if (column.equals("currency") || column.equals("cost_currency") || column.equals("res_currency")) {
+                        out.add(new String[]{table, column});
+                    }
+                }
+            }
+            return out;
+        }
+
+        String catalog = tx.c().getCatalog();
+        String schema;
+        try {
+            schema = tx.c().getSchema();
+        } catch (java.sql.SQLFeatureNotSupportedException unsupported) {
+            schema = null;
+        }
+        try (ResultSet tables = metadata.getTables(catalog, schema, null, new String[]{"TABLE"})) {
+            while (tables.next()) {
+                String table = tables.getString("TABLE_NAME");
+                String tableSchema = tables.getString("TABLE_SCHEM");
+                if (table == null || HISTORY.contains(table) || table.equalsIgnoreCase("currencies")
+                        || tableSchema != null && (tableSchema.equalsIgnoreCase("information_schema")
+                        || tableSchema.equalsIgnoreCase("pg_catalog"))
+                        || !table.matches("[A-Za-z0-9_]+")) continue;
+                try (ResultSet columns = metadata.getColumns(catalog, tableSchema == null ? schema : tableSchema, table, null)) {
+                    while (columns.next()) {
+                        String column = columns.getString("COLUMN_NAME");
+                        if ("currency".equalsIgnoreCase(column) || "cost_currency".equalsIgnoreCase(column)
+                                || "res_currency".equalsIgnoreCase(column)) {
+                            out.add(new String[]{table, column});
+                        }
+                    }
+                }
+            }
         }
         return out;
     }
