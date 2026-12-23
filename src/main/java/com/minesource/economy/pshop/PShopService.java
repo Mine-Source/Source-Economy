@@ -279,7 +279,7 @@ public final class PShopService {
             Shop s = load(tx, shopId);
             if (!s.owner().equals(id.toString())) throw new EcoException("no-permission");
             Players.Ref r = Players.require(tx, name);
-            Sql.exec(tx, "INSERT OR REPLACE INTO pshop_managers(shop_id,uuid,name) VALUES(?,?,?)", shopId, r.uuid(), r.name());
+            Sql.execUpsert(tx, "INSERT INTO pshop_managers(shop_id,uuid,name) VALUES(?,?,?)", "shop_id,uuid", new String[]{"name"}, shopId, r.uuid(), r.name());
             return null;
         });
     }
