@@ -378,6 +378,9 @@ public final class TreasuryService {
                 rewardCooldown.remove(ck, last);
             }
             pl.db().tx(tx -> {
+                ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "treasury:reward:" + r.id() + ":" + u);
+                if (guard == null) return false;
+                try (guard) {
                 long databaseNow = Sql.now(tx);
                 Long dbLast = Sql.one(tx, "SELECT last FROM reward_cooldowns WHERE reward_id=? AND player=?", rs2 -> rs2.getLong(1), r.id(), u.toString());
                 if (dbLast != null && databaseNow - dbLast < Math.max(r.cooldown(), 1) * 1000L) return false;
@@ -393,6 +396,7 @@ public final class TreasuryService {
                 Sql.execUpsert(tx, "INSERT INTO reward_cooldowns(reward_id,player,last) VALUES(?,?,?)", "reward_id,player", new String[]{"last"}, r.id(), u.toString(), databaseNow);
                 tx.afterCommit(() -> { Player pp = Bukkit.getPlayer(u); if (pp != null) Msg.send(pp, "reward-received", r.name(), Money.fmt(r.currency(), r.amount())); });
                 return true;
+                }
             }).whenComplete((applied, error) -> {
                 if (error != null) {
                     pl.getLogger().log(java.util.logging.Level.SEVERE,
