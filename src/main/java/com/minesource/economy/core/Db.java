@@ -269,9 +269,9 @@ public final class Db {
         Connection opened = driver.connect(url, new java.util.Properties());
         if (opened == null) throw new SQLException("SQLite rejected a read connection");
         try (Statement statement = opened.createStatement()) {
-            statement.execute("PRAGMA query_only=ON");
             statement.execute("PRAGMA foreign_keys=ON");
             statement.execute("PRAGMA busy_timeout=500");
+            statement.execute("PRAGMA query_only=ON");
         } catch (SQLException failure) {
             try { opened.close(); } catch (SQLException ignored) {}
             throw failure;
