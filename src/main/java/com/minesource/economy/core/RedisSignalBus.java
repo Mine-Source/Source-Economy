@@ -78,13 +78,14 @@ final class RedisSignalBus implements Closeable {
     private void subscribeLoop() {
         long delay = 1_000L;
         while (running.get()) {
-            try (Socket socket = openSocket(0)) {
+            try (Socket socket = openSocket(5_000)) {
                 subscriberSocket = socket;
                 InputStream in = socket.getInputStream();
                 OutputStream out = socket.getOutputStream();
                 authenticate(in, out);
                 writeCommand(out, "SUBSCRIBE", channel);
                 readResponse(in);
+                socket.setSoTimeout(0);
                 delay = 1_000L;
                 while (running.get()) {
                     Object response = readResponse(in);
