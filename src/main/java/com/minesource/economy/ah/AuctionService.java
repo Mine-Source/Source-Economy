@@ -111,7 +111,7 @@ public final class AuctionService {
         return pl.db().read(tx -> {
             StringBuilder sql = new StringBuilder("SELECT * FROM auctions WHERE state='ACTIVE' AND ends>?");
             List<Object> p = new ArrayList<>();
-            p.add(System.currentTimeMillis());
+            p.add(Sql.now(tx));
             if (f.category() != null) { sql.append(" AND category=?"); p.add(f.category()); }
             if (f.type() != null) { sql.append(" AND type=?"); p.add(f.type()); }
             if (f.sellerOnly() != null) { sql.append(" AND seller=?"); p.add(f.sellerOnly().toString()); }
@@ -209,7 +209,7 @@ public final class AuctionService {
             BigDecimal fee = Money.scale(cur, Money.pct(listingPrice, feePct));
             if (fee.signum() > 0) Ledger.transferOnce(tx, Acct.player(id), Acct.TREASURY, cur, fee,
                     "AH_LISTING_FEE", "listing", operationId + ":fee");
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             long auctionId = Sql.insert(tx, "INSERT INTO auctions(seller,seller_name,item_data,material,item_name,amount,category,currency,type,start_price,buy_now,created,ends,state,operation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'ACTIVE',?)",
                     id, name, serializedItemData, itemType, itemName, amount, cat, cur, type, listingPrice, buyNowPrice,
                     now, now + hours * 3_600_000L, operationId);
