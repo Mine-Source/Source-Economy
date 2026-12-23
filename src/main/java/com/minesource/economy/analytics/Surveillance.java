@@ -1,6 +1,7 @@
 package com.minesource.economy.analytics;
 
 import com.minesource.economy.core.Alerts;
+import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.SourceEconomyPlugin;
 import com.minesource.economy.core.Sql;
 import com.minesource.economy.core.Money;
@@ -35,9 +36,8 @@ public final class Surveillance {
         BigDecimal dominance = Money.dec(pl.getConfig().getString("analytics.manipulation.dominance-percent", "60"),
                 BigDecimal.valueOf(60)).max(BigDecimal.ONE).min(BigDecimal.valueOf(100));
         int minTrades = Math.max(3, pl.getConfig().getInt("analytics.manipulation.min-trades", 5));
-        long now = System.currentTimeMillis();
-
         pl.db().read(tx -> {
+            long now = Sql.now(tx);
             List<Trade> trades = Sql.list(tx,
                     "SELECT company,buyer,seller,price,qty,ts FROM stock_trades WHERE ts>? AND seller<>'IPO' ORDER BY ts DESC LIMIT 20000",
                     rs -> new Trade(rs.getString(1), rs.getString(2), rs.getString(3),
@@ -70,7 +70,10 @@ public final class Surveillance {
             }
             if (scan.alerts().isEmpty()) return;
             pl.db().tx(tx -> {
-                long alertNow = System.currentTimeMillis();
+                ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "analytics:surveillance");
+                if (guard == null) return null;
+                try (guard) {
+                long alertNow = Sql.now(tx);
                 for (Alert alert : scan.alerts()) {
                     if (Sql.count(tx, "SELECT COUNT(*) FROM alerts WHERE kind=? AND ts>?",
                             alert.kind(), alertNow - 6 * 3_600_000L) == 0) {
@@ -78,6 +81,7 @@ public final class Surveillance {
                     }
                 }
                 return null;
+                }
             }).whenComplete((ignored, writeFailure) -> {
                 if (writeFailure != null) pl.getLogger().log(Level.WARNING, "Stock surveillance alert persistence failed.",
                         com.minesource.economy.core.Db.unwrap(writeFailure));
