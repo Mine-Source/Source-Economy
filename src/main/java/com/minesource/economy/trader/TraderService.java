@@ -29,7 +29,7 @@ import org.bukkit.inventory.ItemStack;
 public final class TraderService {
     private final SourceEconomyPlugin pl;
     /** npc key -> trader id (in-memory copy of trader_bindings for fast event lookups). */
-    public final Map<String, String> bindings = new ConcurrentHashMap<>();
+    public volatile Map<String, String> bindings = new ConcurrentHashMap<>();
     private final Set<Long> commandDispatching = ConcurrentHashMap.newKeySet();
     private final String commandWorkerId = UUID.randomUUID().toString();
 
@@ -71,8 +71,7 @@ public final class TraderService {
                 .thenAccept(rows -> {
                     Map<String, String> refreshed = new ConcurrentHashMap<>();
                     for (String[] binding : rows) refreshed.put(binding[0], binding[1]);
-                    bindings.clear();
-                    bindings.putAll(refreshed);
+                    bindings = refreshed;
                 });
     }
 
