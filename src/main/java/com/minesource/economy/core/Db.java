@@ -308,12 +308,11 @@ public final class Db {
         } catch (Throwable failure) {
             if (connection != null) {
                 try { connection.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
-                try { connection.setAutoCommit(true); } catch (SQLException reset) { failure.addSuppressed(reset); }
-                if (failure instanceof SQLException) {
-                    try { connection.close(); } catch (SQLException ignored) {}
-                    readConnections.remove(connection);
-                    threadReadConnection.remove();
-                }
+                // Evict a connection after any failed read transaction. Its transaction/session
+                // state is no longer trusted, and close must not be preceded by auto-commit=true.
+                try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
+                readConnections.remove(connection);
+                threadReadConnection.remove();
             }
             future.completeExceptionally(failure);
             if (!(failure instanceof EcoException)) plugin.getLogger().log(Level.WARNING, "Read-only database query failed", failure);
@@ -403,17 +402,30 @@ public final class Db {
             c.commit();
             if (control != null) control.set(CancellableTransaction.DONE);
         } catch (Throwable t) {
+            boolean rollbackSucceeded = false;
             try {
                 c.rollback();
+                rollbackSucceeded = true;
             } catch (Throwable rollbackFailure) {
-                plugin.getLogger().log(Level.SEVERE, "Rollback failed", rollbackFailure);
-                rethrowError(rollbackFailure);
+                t.addSuppressed(rollbackFailure);
+                plugin.getLogger().log(Level.SEVERE, "Rollback failed; database connection is being discarded", rollbackFailure);
             }
             if (!(t instanceof EcoException) && !(t instanceof CancellationException)) {
                 plugin.getLogger().log(Level.SEVERE, "Database error", t);
             }
-            try { c.setAutoCommit(true); } catch (SQLException e) {
-                plugin.getLogger().log(Level.WARNING, "setAutoCommit failed", e);
+            if (rollbackSucceeded) {
+                try {
+                    c.setAutoCommit(true);
+                } catch (SQLException resetFailure) {
+                    t.addSuppressed(resetFailure);
+                    rollbackSucceeded = false;
+                }
+            }
+            if (!rollbackSucceeded) {
+                // Never re-enable auto-commit after an uncertain rollback: JDBC may commit
+                // the still-open transaction. Discard the writer connection and fail closed.
+                if (conn == c) conn = null;
+                try { c.close(); } catch (SQLException closeFailure) { t.addSuppressed(closeFailure); }
             }
             if (control != null) control.set(CancellableTransaction.DONE);
             f.completeExceptionally(t);
