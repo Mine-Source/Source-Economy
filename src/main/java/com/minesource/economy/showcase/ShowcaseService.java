@@ -3,6 +3,8 @@ package com.minesource.economy.showcase;
 import com.minesource.economy.ah.AuctionModule;
 import com.minesource.economy.ah.AuctionService;
 import com.minesource.economy.core.Audit;
+import com.minesource.economy.core.ClusterEvents;
+import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.EcoException;
 import com.minesource.economy.core.SourceEconomyPlugin;
 import com.minesource.economy.core.Sql;
@@ -69,29 +71,42 @@ public final class ShowcaseService {
 
     CompletableFuture<Long> create(String actor, String world, int x, int y, int z, String source, String market, int rotateSec) {
         return pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "showcase:mutate");
+            if (guard == null) throw new IllegalStateException("Showcase configuration is being changed on another server");
+            try (guard) {
             int max = Math.max(1, pl.getConfig().getInt("showcases.max", 50));
             if (Sql.count(tx, "SELECT COUNT(*) FROM showcases") >= max) throw new EcoException("showcase-max", max);
             if (Sql.count(tx, "SELECT COUNT(*) FROM showcases WHERE world=? AND x=? AND y=? AND z=?", world, x, y, z) > 0) throw new EcoException("showcase-pos-used");
             if (source.equals(SHOP) && Sql.count(tx, "SELECT COUNT(*) FROM markets WHERE id=?", market) == 0) throw new EcoException("market-not-found");
             long id = Sql.insert(tx, "INSERT INTO showcases(world,x,y,z,source,market,rotate_sec,created,creator) VALUES(?,?,?,?,?,?,?,?,?)",
-                    world, x, y, z, source, source.equals(SHOP) ? market : null, Math.max(10, Math.min(86_400, rotateSec)), System.currentTimeMillis(), actor);
+                    world, x, y, z, source, source.equals(SHOP) ? market : null, Math.max(10, Math.min(86_400, rotateSec)), Sql.now(tx), actor);
             Sql.exec(tx, "UPDATE showcases SET name=? WHERE id=?", "vitrina-" + id, id);
             Audit.log(tx, actor, "showcase.create", String.valueOf(id), source + " " + world + " " + x + "," + y + "," + z);
+            ClusterEvents.publish(tx, pl, "SHOWCASE_RELOAD", "");
             return id;
+            }
         });
     }
 
     CompletableFuture<Void> delete(String actor, long id) {
         return pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "showcase:mutate");
+            if (guard == null) throw new IllegalStateException("Showcase configuration is being changed on another server");
+            try (guard) {
             Sql.exec(tx, "DELETE FROM showcases WHERE id=?", id);
             Audit.log(tx, actor, "showcase.delete", String.valueOf(id), "");
+            ClusterEvents.publish(tx, pl, "SHOWCASE_RELOAD", "");
             return null;
+            }
         });
     }
 
     /** Validated single-column update. Every value is checked here so no caller can store something that breaks a showcase. */
     CompletableFuture<Void> set(String actor, long id, String column, Object value) {
         return pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "showcase:mutate");
+            if (guard == null) throw new IllegalStateException("Showcase configuration is being changed on another server");
+            try (guard) {
             if (!COLUMNS.contains(column)) throw new EcoException("internal-error");
             Object v = value;
             switch (column) {
@@ -138,13 +153,18 @@ public final class ShowcaseService {
             }
             Sql.exec(tx, "UPDATE showcases SET " + column + "=? WHERE id=?", v, id);
             Audit.log(tx, actor, "showcase.set", String.valueOf(id), column + "=" + v);
+            ClusterEvents.publish(tx, pl, "SHOWCASE_RELOAD", "");
             return null;
+            }
         });
     }
 
     /** Adds or removes one product from the "specific items" list of a showcase (read-modify-write in one transaction). */
     CompletableFuture<Void> toggleProduct(String actor, long showcaseId, long productId) {
         return pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "showcase:mutate");
+            if (guard == null) throw new IllegalStateException("Showcase configuration is being changed on another server");
+            try (guard) {
             String cur = Sql.one(tx, "SELECT product_ids FROM showcases WHERE id=?", rs -> rs.getString(1), showcaseId);
             Set<Long> set = new java.util.LinkedHashSet<>();
             if (cur != null) for (String part : cur.split(",")) {
@@ -155,7 +175,9 @@ public final class ShowcaseService {
             for (Long l : set) sb.append(sb.length() > 0 ? "," : "").append(l);
             Sql.exec(tx, "UPDATE showcases SET product_ids=? WHERE id=?", sb.length() == 0 ? null : sb.toString(), showcaseId);
             Audit.log(tx, actor, "showcase.items", String.valueOf(showcaseId), sb.toString());
+            ClusterEvents.publish(tx, pl, "SHOWCASE_RELOAD", "");
             return null;
+            }
         });
     }
 
