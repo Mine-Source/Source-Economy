@@ -29,6 +29,15 @@ enum SqlDialect {
     }
 
     String id() { return id; }
+
+    /** Database-authoritative epoch milliseconds for cross-node leases and heartbeats. */
+    String currentTimeMillisExpression() {
+        return switch (this) {
+            case SQLITE -> "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
+            case MYSQL, MARIADB -> "CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000 AS SIGNED)";
+            case POSTGRESQL -> "CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT)";
+        };
+    }
     boolean isFileDatabase() { return fileDatabase; }
     boolean supportsSelectForUpdate() { return supportsSelectForUpdate; }
     boolean supportsTransactionalDdl() { return supportsTransactionalDdl; }
