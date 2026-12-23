@@ -379,11 +379,12 @@ public final class TreasuryService {
                 rewardCooldown.remove(ck, last);
             }
             pl.db().tx(tx -> {
-                ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "treasury:reward:" + r.id() + ":" + u);
-                if (guard == null) return false;
-                try (guard) {
                 long databaseNow = Sql.now(tx);
-                Long dbLast = Sql.one(tx, "SELECT last FROM reward_cooldowns WHERE reward_id=? AND player=?", rs2 -> rs2.getLong(1), r.id(), u.toString());
+                Sql.execIgnore(tx, "INSERT INTO reward_cooldowns(reward_id,player,last) VALUES(?,?,0)",
+                        "reward_id,player", r.id(), u.toString());
+                Long dbLast = Sql.one(tx,
+                        tx.dialect().selectForUpdate("SELECT last FROM reward_cooldowns WHERE reward_id=? AND player=?"),
+                        rs2 -> rs2.getLong(1), r.id(), u.toString());
                 if (dbLast != null && databaseNow - dbLast < Math.max(r.cooldown(), 1) * 1000L) return false;
                 Acct from = r.source().equals("SYSTEM") ? Acct.SYSTEM : Acct.TREASURY;
                 Tx.Mark mk = tx.savepoint("reward");
@@ -394,10 +395,10 @@ public final class TreasuryService {
                     tx.rollbackTo(mk);
                     return false;
                 }
-                Sql.execUpsert(tx, "INSERT INTO reward_cooldowns(reward_id,player,last) VALUES(?,?,?)", "reward_id,player", new String[]{"last"}, r.id(), u.toString(), databaseNow);
+                Sql.exec(tx, "UPDATE reward_cooldowns SET last=? WHERE reward_id=? AND player=?",
+                        databaseNow, r.id(), u.toString());
                 tx.afterCommit(() -> { Player pp = Bukkit.getPlayer(u); if (pp != null) Msg.send(pp, "reward-received", r.name(), Money.fmt(r.currency(), r.amount())); });
                 return true;
-                }
             }).whenComplete((applied, error) -> {
                 if (error != null) {
                     pl.getLogger().log(java.util.logging.Level.SEVERE,
