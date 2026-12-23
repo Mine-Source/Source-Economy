@@ -377,7 +377,7 @@ public final class StockService {
     }
 
     private static void setMeta(Tx tx, String k, String v) throws SQLException {
-        Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)", k, v);
+        Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", new String[]{"value"}, k, v);
     }
 
     /** Stores a history point per company and recomputes the market index (cap-weighted, continuous when the listing set changes). */
@@ -394,7 +394,7 @@ public final class StockService {
                 if (c.price().signum() <= 0 || c.totalShares() <= 0) continue;
                 Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE company=? AND seller<>'IPO' AND ts>?", rs -> rs.getLong(1), c.id(), now - window);
                 long cv = v == null ? 0 : v;
-                Sql.exec(tx, "INSERT OR REPLACE INTO stock_history(company,ts,price,volume) VALUES(?,?,?,?)", c.id(), now, c.price(), cv);
+                Sql.execUpsert(tx, "INSERT INTO stock_history(company,ts,price,volume) VALUES(?,?,?,?)", "company,ts", new String[]{"price","volume"}, c.id(), now, c.price(), cv);
                 cap = cap.add(c.price().multiply(BigDecimal.valueOf(c.totalShares())));
                 vol += cv;
                 ids.add(c.id());
@@ -410,7 +410,7 @@ public final class StockService {
             setMeta(tx, "stock_index_div", div.toPlainString());
             setMeta(tx, "stock_index_sig", sig);
             setMeta(tx, "stock_index_last", idx.toPlainString());
-            Sql.exec(tx, "INSERT OR REPLACE INTO stock_index(ts,value,volume) VALUES(?,?,?)", now, idx, vol);
+            Sql.execUpsert(tx, "INSERT INTO stock_index(ts,value,volume) VALUES(?,?,?)", "ts", new String[]{"value","volume"}, now, idx, vol);
             Sql.exec(tx, "DELETE FROM stock_index WHERE ts<?", now - 30L * 86_400_000L);
             return null;
         });
