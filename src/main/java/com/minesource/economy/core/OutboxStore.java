@@ -239,6 +239,37 @@ public final class OutboxStore {
         return changed == 1;
     }
 
+    /**
+     * Removes only fully delivered notifications after the retention window.
+     * Dead-lettered and pending deliveries are never purged. Child rows are
+     * deleted first to preserve the declared foreign keys on every SQL engine.
+     */
+    public static int purgeDelivered(Tx tx, long now, long retentionMillis, int limit) throws SQLException {
+        if (tx == null || now < 0 || retentionMillis < 86_400_000L
+                || retentionMillis > 7_776_000_000L || limit < 1 || limit > 500) {
+            throw new IllegalArgumentException("Invalid outbox retention request");
+        }
+        long cutoff = Math.max(0L, now - retentionMillis);
+        java.util.List<String> expired = Sql.list(tx,
+                "SELECT o.event_id FROM cluster_outbox o WHERE o.state='DELIVERED' "
+                        + "AND o.delivered_at>0 AND o.delivered_at<? "
+                        + "AND NOT EXISTS(SELECT 1 FROM cluster_outbox_deliveries d "
+                        + "WHERE d.event_id=o.event_id AND d.state<>'DELIVERED') "
+                        + "ORDER BY o.delivered_at,o.event_id LIMIT ?",
+                rs -> rs.getString(1), cutoff, limit);
+        int removed = 0;
+        for (String eventId : expired) {
+            Sql.exec(tx, "DELETE FROM cluster_consumer_receipts WHERE event_id=?", eventId);
+            Sql.exec(tx, "DELETE FROM cluster_outbox_deliveries WHERE event_id=? AND state='DELIVERED'", eventId);
+            removed += Sql.exec(tx,
+                    "DELETE FROM cluster_outbox WHERE event_id=? AND state='DELIVERED' AND delivered_at<? "
+                            + "AND NOT EXISTS(SELECT 1 FROM cluster_outbox_deliveries d "
+                            + "WHERE d.event_id=cluster_outbox.event_id AND d.state<>'DELIVERED')",
+                    eventId, cutoff);
+        }
+        return removed;
+    }
+
     public record DeadDelivery(String eventId, String eventType, String consumerId,
                                int attempts, String lastError, long createdAt) {}
 
