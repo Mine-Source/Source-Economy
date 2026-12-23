@@ -415,7 +415,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
             String operationId) {
         if (actor == null || !actor.isOnline() || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Actor and auction id are required"));
         final com.minesource.economy.ah.AuctionService service; final String key;
-        try { service = auctionService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        try { service = auctionService(); key = operationId(operationId, 80); } catch (RuntimeException e) { return failed(e); }
         return typed(service.cancel(actor, auctionId, actor.hasPermission("sourceeconomy.ah.admin"), key));
     }
 
