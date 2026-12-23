@@ -156,7 +156,7 @@ final class ClusterCoordinator {
                         recoveries.add(CompletableFuture.failedFuture(failure));
                     }
                 }
-                CompletableFuture.allOf(recoveries.toArray(CompletableFuture[]::new))
+                CompletableFuture.allOf(recoveries.toArray(new CompletableFuture<?>[0]))
                         .whenComplete((ignored, failure) -> {
                             if (stopped.get() || heartbeatGeneration.get() != generation) return;
                             if (failure != null) {
