@@ -189,7 +189,6 @@ public final class EconomyService {
                 rs -> new AuditRow(rs.getLong("id"), rs.getLong("ts"), rs.getString("actor"), rs.getString("action"), rs.getString("target"), rs.getString("detail")), bounded));
     }
 
-    /** Exact ordering for canonical positive decimal balances; never round through SQLite REAL. */
     /** Exact ordering for canonical positive decimal balances without floating-point conversion. */
     private static String exactBalanceOrder(SqlDialect dialect) {
         String value = "b.amount";
