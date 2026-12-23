@@ -187,6 +187,7 @@ public final class Ledger {
     private static void transferInternal(Tx tx, Acct from, Acct to, String cur, BigDecimal amount,
                                          String type, String note, String operationId) throws SQLException {
         BigDecimal scaled = validateTransfer(from, to, cur, amount);
+        lockBalances(tx, cur, from, to);
         add(tx, from, cur, scaled.negate());
         add(tx, to, cur, scaled);
         record(tx, type, from, to, cur, scaled, BigDecimal.ZERO, BigDecimal.ZERO, note, operationId);
