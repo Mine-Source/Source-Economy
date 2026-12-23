@@ -36,7 +36,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         try {
             configure(connection, false);
             return connection;
-        } catch (SQLException failure) {
+        } catch (SQLException | RuntimeException | Error failure) {
             try { connection.close(); } catch (SQLException closeFailure) {
                 failure.addSuppressed(closeFailure);
             }
