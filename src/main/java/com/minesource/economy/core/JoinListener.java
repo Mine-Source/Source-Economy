@@ -24,11 +24,18 @@ public final class JoinListener implements Listener {
         List<String> online = Bukkit.getOnlinePlayers().stream()
                 .map(player -> player.getUniqueId().toString()).toList();
         if (online.isEmpty()) return;
+        boolean clustered = pl.getConfig().getBoolean("database.cluster.enabled", false);
+        String serverId = pl.getConfig().getString("database.cluster.server-id", "local").trim();
         pl.db().tx(tx -> {
             long now = Sql.now(tx);
             for (String uuid : online) {
                 Sql.exec(tx, "UPDATE players SET last_seen=? WHERE uuid=? AND last_seen<?",
                         now, uuid, now - 30_000L);
+                if (clustered) {
+                    Sql.execUpsert(tx,
+                            "INSERT INTO cluster_player_presence(player_uuid,server_id,heartbeat_at) VALUES(?,?,?)",
+                            "player_uuid", new String[]{"server_id", "heartbeat_at"}, uuid, serverId, now);
+                }
             }
             return null;
         });
@@ -43,6 +50,12 @@ public final class JoinListener implements Listener {
         Acct a = Acct.player(id);
         pl.db().tx(tx -> {
             Players.touch(tx, id, playerName);
+            if (pl.getConfig().getBoolean("database.cluster.enabled", false)) {
+                Sql.execUpsert(tx,
+                        "INSERT INTO cluster_player_presence(player_uuid,server_id,heartbeat_at) VALUES(?,?,?)",
+                        "player_uuid", new String[]{"server_id", "heartbeat_at"}, id.toString(),
+                        pl.getConfig().getString("database.cluster.server-id", "local").trim(), Sql.now(tx));
+            }
             for (Currency c : pl.currencies().all()) {
                 long has = Sql.count(tx, "SELECT COUNT(*) FROM balances WHERE owner_type='PLAYER' AND owner_id=? AND currency=?", id.toString(), c.id());
                 if (has == 0) {
@@ -61,7 +74,13 @@ public final class JoinListener implements Listener {
         String prefix = "PLAYER:" + e.getPlayer().getUniqueId() + ":";
         Ledger.CACHE.keySet().removeIf(k -> k.startsWith(prefix));
         String uid = e.getPlayer().getUniqueId().toString();
-        pl.db().tx(tx -> { Sql.exec(tx, "UPDATE players SET last_seen=? WHERE uuid=?", Sql.now(tx), uid); return null; });
+        String serverId = pl.getConfig().getString("database.cluster.server-id", "local").trim();
+        boolean clustered = pl.getConfig().getBoolean("database.cluster.enabled", false);
+        pl.db().tx(tx -> {
+            Sql.exec(tx, "UPDATE players SET last_seen=? WHERE uuid=?", Sql.now(tx), uid);
+            if (clustered) Sql.exec(tx, "DELETE FROM cluster_player_presence WHERE player_uuid=? AND server_id=?", uid, serverId);
+            return null;
+        });
     }
 
     public void prepareAll() { for (Player p : Bukkit.getOnlinePlayers()) prepare(p); }
