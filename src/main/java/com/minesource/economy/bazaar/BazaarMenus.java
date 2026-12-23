@@ -69,7 +69,7 @@ public final class BazaarMenus {
     private ItemStack productIcon(Info i) {
         String cur = i.product().currency();
         int ci = Math.max(0, java.util.Arrays.asList(CATS).indexOf(catOf(i)));
-        return Items.of(mat(i.product().id()), "&e" + i.product().name(), "&8" + CAT_NAME[ci], "",
+        return Items.of(svc.template(i.product().id()), "&e" + i.product().name(), "&8" + CAT_NAME[ci], "",
                 "&7Comprar al instante: " + (i.bestAsk() == null ? "&8sin ofertas" : Money.fmt(cur, i.bestAsk())),
                 "&7Vender al instante: " + (i.bestBid() == null ? "&8sin ofertas" : Money.fmt(cur, i.bestBid())),
                 "&7Último precio: " + (i.last() == null ? "&8-" : Money.fmt(cur, i.last())), "", "&e▸ Clic para ver opciones");
@@ -146,10 +146,18 @@ public final class BazaarMenus {
             nav(navSlot());
             set(50, Items.of(Material.WRITABLE_BOOK, "&6Gestionar órdenes", "&7Revisa y cancela tus órdenes", "&7abiertas.", "", "&e▸ Clic para ver"), c -> myOrders(viewer, () -> Browser.this.load()));
             if (admin) set(51, Items.of(Material.EMERALD, "&aAñadir producto", "&7Hace comerciable un material.", "", "&e▸ Clic para añadir"), c ->
-                    Prompt.ask(viewer, "Material (ej: DIAMOND) o escribe 'mano' para usar el objeto en tu mano", s -> {
-                        Material m = s.equalsIgnoreCase("mano") && Inv.hand(viewer) != null ? Inv.hand(viewer).getType() : Material.matchMaterial(s.trim());
+                    Prompt.ask(viewer, "Material (ej: DIAMOND) o 'mano' para registrar el objeto completo", s -> {
+                        if (s.trim().equalsIgnoreCase("mano")) {
+                            ItemStack hand = Inv.hand(viewer);
+                            if (hand == null) { Msg.send(viewer, "hold-item"); open(); return; }
+                            svc.addProduct(viewer.getName(), hand.clone(), pl.currencies().defId())
+                                    .whenComplete((r, t) -> Tasks.sync(() -> { if (t != null) Msg.error(viewer, t); load(); }));
+                            return;
+                        }
+                        Material m = Material.matchMaterial(s.trim());
                         if (m == null || !m.isItem()) { Msg.send(viewer, "invalid-material"); open(); return; }
-                        svc.addProduct(viewer.getName(), m, pl.currencies().defId()).whenComplete((r, t) -> Tasks.sync(() -> { if (t != null) Msg.error(viewer, t); load(); }));
+                        svc.addProduct(viewer.getName(), m, pl.currencies().defId())
+                                .whenComplete((r, t) -> Tasks.sync(() -> { if (t != null) Msg.error(viewer, t); load(); }));
                     }, this::open));
             fillEmpty(Items.pane(sel >= 0 ? CAT_PANE[sel] : "GRAY"));
         }
@@ -188,13 +196,15 @@ public final class BazaarMenus {
         svc.bookOf(id).thenAccept((Book b) -> Tasks.sync(() -> {
             Runnable self = () -> product(p, id, back);
             boolean admin = p.hasPermission("sourceeconomy.bazaar.admin");
-            ItemStack tmpl = new ItemStack(mat(id));
+            ItemStack tmpl = svc.template(id);
+            Material m = tmpl.getType();
+            String itemName = Inv.name(tmpl);
             int have = Inv.count(p, tmpl);
             BigDecimal ask = b.asks().isEmpty() ? null : b.asks().get(0).price();
             BigDecimal bid = b.bids().isEmpty() ? null : b.bids().get(0).price();
-            new ButtonMenu(pl, p, "&6Bazaar &8➜ &6" + Inv.pretty(mat(id)), 5, true, () -> {
+            new ButtonMenu(pl, p, "&6Bazaar &8➜ &6" + itemName, 5, true, () -> {
                 List<Btn> l = new ArrayList<>();
-                l.add(Btn.of(4, Items.of(mat(id), "&e" + Inv.pretty(mat(id)), "&7Último precio: " + (b.last() == null ? "&8-" : Money.fmt(cur, b.last())), "&7Tienes: &f" + have), () -> {}));
+                l.add(Btn.of(4, Items.of(tmpl, "&e" + itemName, "&7Último precio: " + (b.last() == null ? "&8-" : Money.fmt(cur, b.last())), "&7Tienes: &f" + have), () -> {}));
                 l.add(Btn.of(10, Items.of(Material.GOLD_INGOT, "&6Comprar al instante", "&8Compra a las mejores ofertas de venta", "",
                         "&7Precio por unidad: " + (ask == null ? "&8sin ofertas" : Money.fmt(cur, ask)),
                         "&7Stock a la venta: &f" + b.asks().stream().mapToInt(Level::qty).sum(), "", ask == null ? "&cNo hay ofertas de venta" : "&e▸ Clic para comprar"),
@@ -219,27 +229,26 @@ public final class BazaarMenus {
                 }
                 l.add(Btn.of(42, Items.of(Material.BOOK, "&bMis órdenes", "&7Revisa y cancela tus órdenes.", "", "&e▸ Clic para ver"), () -> myOrders(p, self)));
                 if (admin) l.add(Btn.of(44, Items.of(Material.TNT, "&cQuitar producto", "&7Lo elimina del bazaar.", "", "&c▸ Clic para quitar"), () ->
-                        ConfirmMenu.ask(pl, p, "&cQuitar del bazaar", List.of("&7" + Inv.pretty(mat(id))), () ->
+                        ConfirmMenu.ask(pl, p, "&cQuitar del bazaar", List.of("&7" + itemName), () ->
                                 svc.removeProduct(p.getName(), id).whenComplete((r, t) -> Tasks.sync(() -> { if (t != null) Msg.error(p, t); back.run(); })), self)));
                 return l;
             }).centerNav().back(back).open();
         }));
     }
 
-    private int freeSpace(Player p, Material m) {
-        int free = 0;
-        for (ItemStack it : p.getInventory().getStorageContents()) if (it == null || it.getType().isAir()) free++;
-        return free * m.getMaxStackSize();
+    private int freeSpace(Player p, ItemStack template) {
+        return Inv.space(p, template);
     }
 
     private void buyAmount(Player p, String id, String cur, Book b, Runnable back) {
-        Material m = mat(id);
-        int fill = Math.max(1, freeSpace(p, m));
-        int stack = m.getMaxStackSize();
+        ItemStack template = svc.template(id);
+        Material m = template.getType();
+        int fill = Math.max(1, freeSpace(p, template));
+        int stack = template.getMaxStackSize();
         int[][] opts = {{10, 1}, {12, stack}, {14, fill}};
         String[] names = {"&aComprar uno", "&aComprar un stack", "&aLlenar el inventario"};
         Material[] icons = {Material.GOLD_NUGGET, Material.GOLD_INGOT, Material.GOLD_BLOCK};
-        new ButtonMenu(pl, p, "&6Comprar &8➜ &6" + Inv.pretty(m), 4, true, () -> {
+        new ButtonMenu(pl, p, "&6Comprar &8➜ &6" + Inv.name(template), 4, true, () -> {
             List<Btn> l = new ArrayList<>();
             for (int i = 0; i < 3; i++) {
                 int qty = opts[i][1];
@@ -260,12 +269,13 @@ public final class BazaarMenus {
     }
 
     private void sellAmount(Player p, String id, String cur, Book b, int have, Runnable back) {
-        Material m = mat(id);
-        int stack = m.getMaxStackSize();
+        ItemStack template = svc.template(id);
+        Material m = template.getType();
+        int stack = template.getMaxStackSize();
         int[][] opts = {{10, 1}, {12, Math.min(stack, have)}, {14, have}};
         String[] names = {"&6Vender uno", "&6Vender un stack", "&6Vender todo"};
         Material[] icons = {Material.GOLD_NUGGET, Material.GOLD_INGOT, Material.GOLD_BLOCK};
-        new ButtonMenu(pl, p, "&6Vender &8➜ &6" + Inv.pretty(m), 4, true, () -> {
+        new ButtonMenu(pl, p, "&6Vender &8➜ &6" + Inv.name(template), 4, true, () -> {
             List<Btn> l = new ArrayList<>();
             for (int i = 0; i < 3; i++) {
                 int qty = opts[i][1];
@@ -293,7 +303,7 @@ public final class BazaarMenus {
         int[] qs = {1, stack, buy ? stack * 9 : Math.max(1, have)};
         String[] names = buy ? new String[]{"Comprar uno", "Comprar un stack", "Comprar 9 stacks"} : new String[]{"Vender uno", "Vender un stack", "Vender todo lo que tienes"};
         int[] slots = {10, 12, 14};
-        new ButtonMenu(pl, p, (buy ? "&aOrden de compra" : "&6Oferta de venta") + " &8➜ &6" + Inv.pretty(m), 4, true, () -> {
+        new ButtonMenu(pl, p, (buy ? "&aOrden de compra" : "&6Oferta de venta") + " &8➜ &6" + Inv.name(template), 4, true, () -> {
             List<Btn> l = new ArrayList<>();
             for (int i = 0; i < 3; i++) {
                 int qty = qs[i];
@@ -317,7 +327,7 @@ public final class BazaarMenus {
         BigDecimal ref = buy ? (b.bids().isEmpty() ? null : b.bids().get(0).price()) : (b.asks().isEmpty() ? null : b.asks().get(0).price());
         if (ref == null) ref = b.last();
         final BigDecimal base = ref;
-        new ButtonMenu(pl, p, "&6Precio por unidad &8➜ &6" + Inv.pretty(mat(id)), 4, true, () -> {
+        new ButtonMenu(pl, p, "&6Precio por unidad &8➜ &6" + Inv.name(svc.template(id)), 4, true, () -> {
             List<Btn> l = new ArrayList<>();
             if (base != null) {
                 BigDecimal better = buy ? base.add(base.multiply(new BigDecimal("0.01")).max(unit)) : base.subtract(base.multiply(new BigDecimal("0.01")).max(unit)).max(unit);
@@ -341,7 +351,7 @@ public final class BazaarMenus {
     private void confirmOrder(Player p, String id, String cur, String side, BigDecimal price, int qty, Runnable back) {
         boolean buy = side.equals("BUY");
         ConfirmMenu.ask(pl, p, buy ? "&aConfirmar orden de compra" : "&6Confirmar oferta de venta",
-                List.of("&7Producto: &f" + Inv.pretty(mat(id)), "&7Cantidad: &f" + qty, "&7Precio por unidad: " + Money.fmt(cur, price),
+                List.of("&7Producto: &f" + Inv.name(svc.template(id)), "&7Cantidad: &f" + qty, "&7Precio por unidad: " + Money.fmt(cur, price),
                         "&7Total: " + Money.fmt(cur, price.multiply(BigDecimal.valueOf(qty))), buy ? "&8El dinero queda reservado." : "&8Los objetos quedan reservados."),
                 () -> exec(p, svc.place(p, id, side, price, qty), side, back), back);
     }
@@ -360,7 +370,7 @@ public final class BazaarMenus {
     public void myOrders(Player p, Runnable back) {
         new PagedMenu<Order>(pl, p, "&6Bazaar &8➜ &6Mis órdenes", () -> svc.myOrders(p.getUniqueId()), o -> {
             String cur = svc.currencyOf(o.product());
-            return Items.of(mat(o.product()), (o.side().equals("BUY") ? "&aCompra " : "&6Venta ") + Inv.pretty(mat(o.product())),
+            return Items.of(svc.template(o.product()), (o.side().equals("BUY") ? "&aCompra " : "&6Venta ") + Inv.name(svc.template(o.product())),
                     "&7Precio por unidad: " + Money.fmt(cur, o.price()), "&7Ejecutadas: &f" + o.filled() + "&8/&7" + o.amount(),
                     "&7Pendientes: &f" + (o.amount() - o.filled()), "&8Creada: " + Fmt.date(o.created()), "", "&c▸ Clic para cancelar");
         }, (o, ci) -> ConfirmMenu.ask(pl, p, "&cCancelar orden", List.of("&7Se devuelve lo reservado"), () ->
