@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.util.Map;
 import java.util.UUID;
+import com.minesource.economy.events.EconomyTransactionEvent;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** Atomic money movements. Every method must run inside a Tx (DB thread). */
@@ -64,8 +65,17 @@ public final class Ledger {
 
     private static void record(Tx tx, String type, Acct from, Acct to, String cur, BigDecimal amt,
                                BigDecimal fee, BigDecimal tax, String note, String operationId) throws SQLException {
+        long timestamp = System.currentTimeMillis();
         Sql.exec(tx, "INSERT INTO transactions(ts,type,from_type,from_id,to_type,to_id,currency,amount,fee,tax,note,operation_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
-                System.currentTimeMillis(), type, from.type(), from.id(), to.type(), to.id(), cur, amt, fee, tax, note, operationId);
+                timestamp, type, from.type(), from.id(), to.type(), to.id(), cur, amt, fee, tax, note, operationId);
+        // Publish only after commit: consumers observe durable journal entries and cannot cancel committed money.
+        tx.afterCommit(() -> {
+            SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
+            if (plugin != null && plugin.isEnabled()) {
+                plugin.getServer().getPluginManager().callEvent(new EconomyTransactionEvent(timestamp, type,
+                        from.type(), from.id(), to.type(), to.id(), cur, amt, fee, tax, note, operationId));
+            }
+        });
         BigDecimal th = Money.dec(SourceEconomyPlugin.get().getConfig().getString("analytics.alerts.large-transfer", "1000000"), null);
         if (th != null && amt.compareTo(th) >= 0 && !from.isSystem() && !to.isSystem()) {
             Alerts.raise(tx, "WARN", "large-transfer", type + ": " + Money.plain(cur, amt) + " " + from.type() + ":" + shortId(from) + " -> " + to.type() + ":" + shortId(to));
