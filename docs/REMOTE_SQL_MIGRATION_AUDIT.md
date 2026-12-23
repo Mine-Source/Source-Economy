@@ -278,6 +278,8 @@ Se añadió `PostgreSqlMigrationDialect` y se conectó a `Migrations.run` para e
 - Convierte `DROP TRIGGER` a la forma PostgreSQL que requiere nombre de tabla. Las tablas de triggers se obtienen del catálogo de migraciones, y nombres ambiguos hacen abortar el port.
 - Rechaza construcciones SQLite-only conocidas si sobreviven a la traducción.
 
+Cada bloque de migración también revierte ante fallos SQL o unchecked (`RuntimeException`/`Error`). Si el rollback JDBC falla, no se vuelve a activar `autoCommit`, porque hacerlo podría confirmar accidentalmente una transacción cuyo estado no se pudo recuperar; el fallo original conserva el error de rollback como excepción suppressed y el arranque cierra la conexión.
+
 La ruta de migración PostgreSQL sólo admite un schema destino vacío para la instalación inicial. DDL y avance de versión se ejecutan por bloque versionado dentro de transacciones PostgreSQL; una caída revierte el bloque completo. `meta.schema_install_state=IN_PROGRESS` permite reanudar una instalación inicial si el proceso cae entre bloques; sólo se marca `COMPLETE` después de aplicar todas las versiones. Las actualizaciones de un schema PostgreSQL ya completado quedan bloqueadas hasta que el operador realice y verifique una copia nativa: no se simula un backup local ni se continúa a ciegas. No se importa automáticamente una base SQLite existente a PostgreSQL.
 
 **Estado:** el DDL PostgreSQL ya tiene una primera ruta de traducción integrada, pero esto no habilita el provider. Sigue pendiente la auditoría/port de cada consulta runtime sobre PostgreSQL, la revisión de semántica de tipos y constraints y la validación completa. MySQL/MariaDB todavía requieren su DDL y su journal/recovery para DDL no transaccional.
