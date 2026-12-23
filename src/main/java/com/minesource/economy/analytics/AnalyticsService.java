@@ -77,8 +77,8 @@ public final class AnalyticsService {
                 pl.getLogger().log(Level.WARNING, "Analytics snapshot read failed; previous snapshot retained.", com.minesource.economy.core.Db.unwrap(readFailure));
                 return;
             }
-            pl.db().tx(tx -> {
-                for (SnapshotRow row : rows) {
+            pl.db().txMaintenance(tx -> {
+                for (SnapshotRow row : rows {
                     Sql.exec(tx, "INSERT OR REPLACE INTO analytics(ts,currency,supply,players,banks,companies,treasury,escrow,tx_count,tx_volume,accounts) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                             now, row.currency(), row.supply(), row.players(), row.banks(), row.companies(),
                             row.treasury(), row.escrow(), row.txCount(), row.txVolume(), row.accounts());
