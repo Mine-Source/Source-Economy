@@ -207,6 +207,11 @@ final class ClusterCoordinator {
                         immediateDrainCount.set(0);
                         return;
                     }
+                    if (!readyForDispatch.get() || stopped.get()) {
+                        // Leave the lease to expire; recovery must complete before dispatch.
+                        polling.set(false);
+                        return;
+                    }
                     Tasks.sync(() -> dispatch(delivery));
                 });
     }
