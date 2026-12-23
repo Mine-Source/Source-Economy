@@ -77,6 +77,7 @@ playershops:
 
 bank:
   max-accounts: 5
+  max-members: 20
   creation-fee: "0"
   interest:
     enabled: false                 # Debe activarse explícitamente; nunca crea dinero desde SYSTEM.
