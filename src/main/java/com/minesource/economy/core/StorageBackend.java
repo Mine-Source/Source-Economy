@@ -21,4 +21,5 @@ interface StorageBackend {
     void configure(Connection connection, boolean readOnly) throws SQLException;
     void checkpoint(Connection connection) throws SQLException;
     boolean supportsFileBackup();
+    boolean supportsSharedTransactions();
 }
