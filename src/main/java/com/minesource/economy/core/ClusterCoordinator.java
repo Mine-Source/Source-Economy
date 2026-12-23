@@ -230,14 +230,19 @@ final class ClusterCoordinator {
         if (redisBus != null) redisBus.close();
         if (pollTask != null) pollTask.cancel();
         if (cleanupTask != null) cleanupTask.cancel();
-        try {
-            plugin.db().txCritical(tx -> {
-                ClusterNodeStore.markOffline(tx, serverId, Sql.now(tx));
-                Sql.exec(tx, "DELETE FROM cluster_player_presence WHERE server_id=?", serverId);
-                return null;
-            }).get(5, TimeUnit.SECONDS);
-        } catch (Exception failure) {
-            plugin.getLogger().log(Level.WARNING, "Could not mark cluster node offline cleanly", failure);
+        // Never mark a node offline unless this process completed at least one
+        // successful heartbeat; a failed partial startup must not evict another
+        // live process that happens to have the same misconfigured server-id.
+        if (heartbeatHealthy.get()) {
+            try {
+                plugin.db().txCritical(tx -> {
+                    ClusterNodeStore.markOffline(tx, serverId, Sql.now(tx));
+                    Sql.exec(tx, "DELETE FROM cluster_player_presence WHERE server_id=?", serverId);
+                    return null;
+                }).get(5, TimeUnit.SECONDS);
+            } catch (Exception failure) {
+                plugin.getLogger().log(Level.WARNING, "Could not mark cluster node offline cleanly", failure);
+            }
         }
     }
 }
