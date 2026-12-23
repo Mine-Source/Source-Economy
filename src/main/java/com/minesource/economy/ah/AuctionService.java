@@ -270,7 +270,7 @@ public final class AuctionService {
                 return decodeBidResult(tx, operationId);
             }
 
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             if (!a.state().equals("ACTIVE") || a.ends() <= now) throw new EcoException("ah-gone");
             if (a.isBin()) throw new EcoException("ah-not-auction");
             if (a.seller().equals(id.toString())) throw new EcoException("ah-own");
@@ -359,7 +359,7 @@ public final class AuctionService {
             if (!OperationStore.begin(tx, operationId, "AUCTION_BUY_NOW", fingerprint)) {
                 return decodeBidResult(tx, operationId);
             }
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             if (!a.state().equals("ACTIVE") || a.ends() <= now) throw new EcoException("ah-gone");
             if (a.seller().equals(id.toString())) throw new EcoException("ah-own");
             BigDecimal price = a.isBin() ? a.startPrice() : a.buyNow();
@@ -407,7 +407,7 @@ public final class AuctionService {
     /** Settles finished listings. Runs every few seconds; every listing has a deterministic settlement key. */
     public void settleExpired() {
         pl.db().tx(tx -> {
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             List<Auction> list = Sql.list(tx,
                     "SELECT * FROM auctions WHERE state='ACTIVE' AND ends<=? ORDER BY ends,id LIMIT 100",
                     AuctionService::map, now);
