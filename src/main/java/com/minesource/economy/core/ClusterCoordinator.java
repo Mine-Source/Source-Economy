@@ -265,32 +265,36 @@ final class ClusterCoordinator {
                 retry(delivery, Db.unwrap(preparationFailure));
                 return;
             }
-            Tasks.sync(() -> {
-                try {
-                    plugin.getServer().getPluginManager().callEvent(
-                            new ClusterOutboxEvent(delivery.event(), delivery.consumerId()));
-                    plugin.db().txCritical(tx -> OutboxStore.acknowledgeForConsumer(tx,
-                            delivery.event().eventId(), delivery.consumerId(), serverId, Sql.now(tx)))
-                            .whenComplete((acknowledged, failure) -> {
-                                polling.set(false);
-                                if (failure != null) {
-                                    immediateDrainCount.set(0);
-                                    plugin.getLogger().log(Level.WARNING, "Cluster outbox acknowledgement failed",
-                                            Db.unwrap(failure));
-                                } else {
-                                    if (!Boolean.TRUE.equals(acknowledged)) {
-                                        plugin.getLogger().warning("Cluster outbox lease was lost before acknowledgement: "
-                                                + delivery.event().eventId());
+            try {
+                Tasks.sync(() -> {
+                    try {
+                        plugin.getServer().getPluginManager().callEvent(
+                                new ClusterOutboxEvent(delivery.event(), delivery.consumerId()));
+                        plugin.db().txCritical(tx -> OutboxStore.acknowledgeForConsumer(tx,
+                                delivery.event().eventId(), delivery.consumerId(), serverId, Sql.now(tx)))
+                                .whenComplete((acknowledged, failure) -> {
+                                    polling.set(false);
+                                    if (failure != null) {
+                                        immediateDrainCount.set(0);
+                                        plugin.getLogger().log(Level.WARNING, "Cluster outbox acknowledgement failed",
+                                                Db.unwrap(failure));
+                                    } else {
+                                        if (!Boolean.TRUE.equals(acknowledged)) {
+                                            plugin.getLogger().warning("Cluster outbox lease was lost before acknowledgement: "
+                                                    + delivery.event().eventId());
+                                        }
+                                        // Drain a bounded burst; then yield to economic writes and
+                                        // let the one-second timer resume any remaining backlog.
+                                        continueDrain();
                                     }
-                                    // Drain a bounded burst; then yield to economic writes and
-                                    // let the one-second timer resume any remaining backlog.
-                                    continueDrain();
-                                }
-                            });
-                } catch (RuntimeException failure) {
-                    retry(delivery, failure);
-                }
-            });
+                                });
+                    } catch (RuntimeException failure) {
+                        retry(delivery, failure);
+                    }
+                });
+            } catch (RuntimeException schedulingFailure) {
+                retry(delivery, schedulingFailure);
+            }
         });
     }
 
