@@ -248,6 +248,10 @@ Se reforzó `RemoteJdbcStorageBackend.initialize` para que la conexión remota f
 
 Estas guardas no equivalen a comprobar el motor de almacenamiento de cada tabla InnoDB ni sustituyen la verificación de triggers, collations e índices del esquema final. Tampoco habilitan providers: `StorageBackends` y `Db.open()` siguen bloqueando todos los motores remotos. `Migrations.run` sólo tiene una ruta inicial PostgreSQL; MySQL/MariaDB siguen rechazados y el port PostgreSQL aún no está habilitado por faltar la auditoría completa de consultas runtime y el proceso de backup/actualización.
 
+## Fallos de rollback en transacciones runtime
+
+Se endurecieron las rutas de transacción de escritura y lectura en `Db`: si una transacción falla, primero se intenta `rollback`; si ese rollback falla, o si no se puede restaurar el estado de sesión después de un rollback correcto, la conexión escritora se descarta y `Db` deja de exponerla. Nunca se cambia a `autoCommit=true` después de un rollback incierto, porque algunos drivers JDBC podrían confirmar implícitamente los cambios pendientes. Las conexiones lectoras también se expulsan después de cualquier transacción fallida, en lugar de reutilizar una sesión cuyo estado no es confiable.
+
 ## Ciclo de vida de conexión durante fallos de arranque
 
 Se corrigió `Db.open()`: si falla la inicialización del backend, la configuración JDBC o una migración, la conexión recién abierta se cierra y el campo compartido vuelve a `null`. Si el cierre también falla, esa excepción queda adjunta como suppressed al fallo original. Esto evita dejar una conexión viva cuando el proveedor remoto rechaza capacidades o cuando una migración debe abortar de forma segura.
