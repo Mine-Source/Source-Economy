@@ -4,6 +4,7 @@ import com.minesource.economy.core.Acct;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
 import com.minesource.economy.core.SourceEconomyPlugin;
+import com.minesource.economy.core.Tasks;
 import com.minesource.economy.core.Inv;
 import com.minesource.economy.core.ItemOperation;
 import com.minesource.economy.core.Ledger;
@@ -17,6 +18,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -27,10 +29,12 @@ public final class TraderService {
     private final SourceEconomyPlugin pl;
     /** npc key -> trader id (in-memory copy of trader_bindings for fast event lookups). */
     public final Map<String, String> bindings = new ConcurrentHashMap<>();
+    private final Set<Long> commandDispatching = ConcurrentHashMap.newKeySet();
 
     public TraderService(SourceEconomyPlugin pl) { this.pl = pl; }
 
     public record Trader(String id, String name, String permission, boolean enabled, String icon, String ui) {}
+    private record CommandDelivery(long id, String operationId, String player, String playerName, String command, int attempts) {}
     public record Offer(long id, String trader, String costItem, int costItemAmt, String costItem2, int costItem2Amt, BigDecimal costMoney, String costCur,
                         String resItem, int resItemAmt, BigDecimal resMoney, String resCur, int maxUses, int globalStock, boolean enabled, int sort,
                         int cooldownSec, String permission, String command) {
@@ -251,19 +255,89 @@ public final class TraderService {
             if (o.globalStock() > 0) Sql.exec(tx, "UPDATE trader_offers SET global_stock=global_stock-1 WHERE id=?", o.id());
 
             if (o.command() != null && !o.command().isBlank()) {
-                final String[] cmds = o.command().split("\\s*\\|\\|\\s*");
-                tx.afterCommit(() -> {
-                    for (String c : cmds) {
-                        String line = c.trim().replace("%player%", playerName).replace("{player}", playerName);
-                        if (line.startsWith("/")) line = line.substring(1);
-                        if (!line.isEmpty()) org.bukkit.Bukkit.dispatchCommand(org.bukkit.Bukkit.getConsoleSender(), line);
-                    }
-                });
+                String[] cmds = o.command().split("\\s*\\|\\|\\s*");
+                int ordinal = 0;
+                for (String command : cmds) {
+                    String line = command.trim();
+                    if (line.isEmpty()) continue;
+                    Sql.exec(tx, "INSERT INTO trader_command_deliveries(operation_id,ordinal,player,player_name,command,state,attempts,next_attempt,last_error,delivered_at) "
+                                    + "VALUES(?,?,?,?,?,'PENDING',0,0,'',0) ON CONFLICT(operation_id,ordinal) DO NOTHING",
+                            operationId, ordinal++, id.toString(), playerName, line);
+                }
             }
             for (ItemOperation operation : operations) Mailbox.commitItemOperation(tx, operation);
             Audit.log(tx, playerName, "trader.trade", o.trader(), "offer " + o.id());
             OperationStore.complete(tx, operationId, "completed");
             return true;
+        });
+    }
+
+    /**
+     * Resumes durable command rewards. Delivery is at-least-once: include %operation%
+     * (or {operation}) in commands whose target plugin supports deduplication.
+     */
+    public void dispatchCommandDeliveries() {
+        if (!pl.isEnabled()) return;
+        pl.db().read(tx -> Sql.list(tx,
+                "SELECT id,operation_id,player,player_name,command,attempts FROM trader_command_deliveries "
+                        + "WHERE state='PENDING' AND next_attempt<=? ORDER BY id LIMIT 20",
+                rs -> new CommandDelivery(rs.getLong(1), rs.getString(2), rs.getString(3),
+                        rs.getString(4), rs.getString(5), rs.getInt(6)), System.currentTimeMillis()))
+                .whenComplete((pending, error) -> {
+                    if (error != null) {
+                        pl.getLogger().log(java.util.logging.Level.WARNING,
+                                "No se pudo consultar la cola de comandos de comerciantes.",
+                                com.minesource.economy.core.Db.unwrap(error));
+                        return;
+                    }
+                    Tasks.sync(() -> {
+                        if (!pl.isEnabled()) return;
+                        for (CommandDelivery delivery : pending) dispatchCommandDelivery(delivery);
+                    });
+                });
+    }
+
+    private void dispatchCommandDelivery(CommandDelivery delivery) {
+        if (!commandDispatching.add(delivery.id())) return;
+        String failure = null;
+        try {
+            String line = delivery.command().trim()
+                    .replace("%player%", delivery.playerName()).replace("{player}", delivery.playerName())
+                    .replace("%operation%", delivery.operationId()).replace("{operation}", delivery.operationId())
+                    .replace("%operation_id%", delivery.operationId());
+            if (line.startsWith("/")) line = line.substring(1);
+            if (line.isEmpty() || !org.bukkit.Bukkit.dispatchCommand(org.bukkit.Bukkit.getConsoleSender(), line)) {
+                failure = "command-not-handled";
+            }
+        } catch (RuntimeException | LinkageError dispatchError) {
+            failure = dispatchError.getClass().getSimpleName() + ": " + String.valueOf(dispatchError.getMessage());
+        }
+
+        long now = System.currentTimeMillis();
+        if (failure == null) {
+            pl.db().tx(tx -> Sql.exec(tx,
+                    "UPDATE trader_command_deliveries SET state='DELIVERED',delivered_at=?,last_error='' WHERE id=? AND state='PENDING'",
+                    now, delivery.id())).whenComplete((changed, error) -> {
+                commandDispatching.remove(delivery.id());
+                if (error != null) pl.getLogger().log(java.util.logging.Level.SEVERE,
+                        "El comando de comerciante se ejecutó, pero no se pudo guardar el recibo; puede repetirse. delivery="
+                                + delivery.id(), com.minesource.economy.core.Db.unwrap(error));
+            });
+            return;
+        }
+
+        int attempts = delivery.attempts() + 1;
+        long delay = Math.min(3_600_000L, 5_000L << Math.min(9, attempts - 1));
+        String detail = failure.length() > 512 ? failure.substring(0, 512) : failure;
+        pl.db().tx(tx -> Sql.exec(tx,
+                "UPDATE trader_command_deliveries SET attempts=?,next_attempt=?,last_error=? WHERE id=? AND state='PENDING'",
+                attempts, now + delay, detail, delivery.id())).whenComplete((changed, error) -> {
+            commandDispatching.remove(delivery.id());
+            if (error != null) pl.getLogger().log(java.util.logging.Level.SEVERE,
+                    "No se pudo registrar el fallo de comando de comerciante. delivery=" + delivery.id(),
+                    com.minesource.economy.core.Db.unwrap(error));
+            else if (attempts == 1 || attempts % 10 == 0) pl.getLogger().warning(
+                    "Comando de comerciante pendiente (intento " + attempts + ", delivery=" + delivery.id() + "): " + detail);
         });
     }
 
