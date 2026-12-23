@@ -143,7 +143,7 @@ final class PostgreSqlMigrationDialect {
         translated = translated.replaceAll("(?i)printf\\s*\\(\\s*'%064d'\\s*,\\s*0\\s*\\)",
                 "'" + ZERO_64 + "'");
         translated = translated.replaceAll("(?i)([A-Za-z_][A-Za-z0-9_]*)\\s+COLLATE\\s+NOCASE",
-                "LOWER($1)");
+                "LOWER($1 COLLATE \"C\")");
         translated = translated.replaceAll("(?i)\\bIS\\s+NOT\\s+(?!NULL\\b)", "IS DISTINCT FROM");
         return translated;
     }
