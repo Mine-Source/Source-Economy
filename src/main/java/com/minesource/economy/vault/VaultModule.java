@@ -25,7 +25,7 @@ public final class VaultModule extends Module {
             Player p = (Player) s;
             if (a.length == 0 || a[0].equalsIgnoreCase(p.getName())) { open(p, p::closeInventory); return; }
             if (!p.hasPermission("sourceeconomy.vault.admin")) { Msg.send(p, "no-permission"); return; }
-            pl.db().tx(tx -> Players.require(tx, a[0])).whenComplete((ref, t) -> Tasks.sync(() -> {
+            pl.db().read(tx -> Players.require(tx, a[0])).whenComplete((ref, t) -> Tasks.sync(() -> {
                 if (t != null) { Msg.error(p, t); return; }
                 svc.auditView(p.getName(), ref.uuid());
                 new VaultMenu(pl, svc, p, ref.uuid(), ref.name(), p::closeInventory).open();
