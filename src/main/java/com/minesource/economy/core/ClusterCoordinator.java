@@ -18,6 +18,7 @@ final class ClusterCoordinator {
     private final AtomicBoolean polling = new AtomicBoolean();
     private BukkitTask heartbeatTask;
     private BukkitTask pollTask;
+    private RedisSignalBus redisBus;
 
     private ClusterCoordinator(SourceEconomyPlugin plugin) {
         this.plugin = plugin;
@@ -31,6 +32,15 @@ final class ClusterCoordinator {
     static ClusterCoordinator startIfEnabled(SourceEconomyPlugin plugin) {
         if (!plugin.getConfig().getBoolean("database.cluster.enabled", false)) return null;
         ClusterCoordinator coordinator = new ClusterCoordinator(plugin);
+        if (plugin.getConfig().getBoolean("database.redis.enabled", false)) {
+            try {
+                coordinator.redisBus = new RedisSignalBus(plugin, coordinator::poll);
+                coordinator.redisBus.start();
+                plugin.getLogger().info("Redis Pub/Sub wake-up enabled; SQL remains the source of truth.");
+            } catch (RuntimeException invalidRedisConfig) {
+                plugin.getLogger().log(Level.WARNING, "Redis configuration is invalid; continuing with SQL outbox polling.", invalidRedisConfig);
+            }
+        }
         long heartbeatTicks = Math.max(100L, coordinator.heartbeatMillis / 50L);
         coordinator.heartbeatTask = Tasks.timer(1L, heartbeatTicks, coordinator::heartbeat);
         coordinator.pollTask = Tasks.timer(20L, 20L, coordinator::poll);
@@ -38,6 +48,17 @@ final class ClusterCoordinator {
         plugin.track(coordinator.pollTask);
         coordinator.heartbeat();
         return coordinator;
+    }
+
+    void publishWakeup(String eventId) {
+        RedisSignalBus bus = redisBus;
+        if (bus == null) return;
+        Tasks.async(() -> {
+            try { bus.publish(eventId); }
+            catch (Exception failure) {
+                plugin.getLogger().log(Level.FINE, "Redis wake-up publish failed; SQL polling will recover the event.", failure);
+            }
+        });
     }
 
     private void heartbeat() {
@@ -105,6 +126,7 @@ final class ClusterCoordinator {
 
     void stop() {
         if (heartbeatTask != null) heartbeatTask.cancel();
+        if (redisBus != null) redisBus.close();
         if (pollTask != null) pollTask.cancel();
         try {
             plugin.db().txCritical(tx -> ClusterNodeStore.markOffline(
