@@ -34,7 +34,7 @@ public enum SqlDialect {
     String currentTimeMillisExpression() {
         return switch (this) {
             case SQLITE -> "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
-            case MYSQL, MARIADB -> "CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000 AS SIGNED)";
+            case MYSQL, MARIADB -> "CAST(TIMESTAMPDIFF(MICROSECOND,'1970-01-01 00:00:00.000000',UTC_TIMESTAMP(3)) / 1000 AS SIGNED)";
             case POSTGRESQL -> "CAST(EXTRACT(EPOCH FROM clock_timestamp()) * 1000 AS BIGINT)";
         };
     }
