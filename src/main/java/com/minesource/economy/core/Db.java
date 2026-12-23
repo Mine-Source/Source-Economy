@@ -43,6 +43,7 @@ public final class Db {
     private final AtomicLong lastReportedRejectedReads = new AtomicLong();
     private final Set<Connection> readConnections = ConcurrentHashMap.newKeySet();
     private final ThreadLocal<Connection> threadReadConnection = new ThreadLocal<>();
+    private volatile StorageBackend backend;
     private volatile java.sql.Driver jdbcDriver;
     private volatile String jdbcUrl;
     private volatile Connection conn;
@@ -153,35 +154,32 @@ public final class Db {
     }
 
     public void open() throws Exception {
-        File dir = new File(plugin.getDataFolder(), "data");
-        dir.mkdirs();
-        file = new File(dir, "economy.db");
-        // The driver is loaded from the plugin's own ClassLoader (shaded sqlite-jdbc) and used directly,
-        // so it does not depend on what DriverManager happens to see from the server's ClassLoader.
-        java.sql.Driver driver;
-        try {
-            Class<?> dc = Class.forName("org.sqlite.JDBC", true, getClass().getClassLoader());
-            driver = (java.sql.Driver) dc.getDeclaredConstructor().newInstance();
-        } catch (ReflectiveOperationException | LinkageError e) {
-            throw new IllegalStateException("Controlador SQLite (org.sqlite.JDBC) no disponible en el JAR del plugin: " + e, e);
+        String provider = plugin.getConfig().getString("database.provider", "sqlite");
+        if (provider == null || !provider.trim().equalsIgnoreCase("sqlite")) {
+            throw new IllegalStateException("database.provider currently supports only 'sqlite'. "
+                    + "Shared SQL providers remain disabled until dialect migrations are complete.");
         }
-        plugin.getLogger().info("SQLite JDBC " + driver.getMajorVersion() + "." + driver.getMinorVersion()
-                + " cargado desde " + driver.getClass().getProtectionDomain().getCodeSource());
-        jdbcDriver = driver;
-        jdbcUrl = "jdbc:sqlite:" + file.getAbsolutePath();
-        conn = driver.connect(jdbcUrl, new java.util.Properties());
-        if (conn == null) throw new SQLException("El controlador SQLite rechazó la URL de conexión");
+        File dir = new File(plugin.getDataFolder(), "data");
+        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
+            throw new SQLException("Could not create database directory: " + dir);
+        }
+        file = new File(dir, "economy.db");
+        backend = StorageBackends.create(plugin);
+        jdbcDriver = backend.driver();
+        plugin.getLogger().info("Storage backend: " + backend.id() + " ("
+                + jdbcDriver.getMajorVersion() + "." + jdbcDriver.getMinorVersion() + ")");
+        jdbcUrl = backend.jdbcUrl(file);
+        conn = backend.connect(jdbcUrl);
         String synchronous = plugin.getConfig().getString("database.synchronous", "FULL");
         if (synchronous == null || !java.util.Set.of("FULL", "NORMAL").contains(synchronous.toUpperCase(java.util.Locale.ROOT))) {
             plugin.getLogger().warning("database.synchronous inválido; se usará FULL para priorizar la durabilidad.");
             synchronous = "FULL";
         }
-        try (Statement s = conn.createStatement()) {
-            s.execute("PRAGMA journal_mode=WAL");
-            s.execute("PRAGMA synchronous=" + synchronous.toUpperCase(java.util.Locale.ROOT));
-            s.execute("PRAGMA foreign_keys=ON");
-            s.execute("PRAGMA busy_timeout=500");
+        try (Statement statement = conn.createStatement()) {
+            statement.execute("PRAGMA journal_mode=WAL");
+            statement.execute("PRAGMA synchronous=" + synchronous.toUpperCase(java.util.Locale.ROOT));
         }
+        backend.configure(conn, false);
         Migrations.run(this, conn);
     }
 
@@ -266,12 +264,11 @@ public final class Db {
         java.sql.Driver driver = jdbcDriver;
         String url = jdbcUrl;
         if (driver == null || url == null) throw new SQLException("Database read pool is not initialized");
-        Connection opened = driver.connect(url, new java.util.Properties());
-        if (opened == null) throw new SQLException("SQLite rejected a read connection");
-        try (Statement statement = opened.createStatement()) {
-            statement.execute("PRAGMA foreign_keys=ON");
-            statement.execute("PRAGMA busy_timeout=500");
-            statement.execute("PRAGMA query_only=ON");
+        StorageBackend currentBackend = backend;
+        if (currentBackend == null) throw new SQLException("Storage backend is not initialized");
+        Connection opened = currentBackend.connect(url);
+        try {
+            currentBackend.configure(opened, true);
         } catch (SQLException failure) {
             try { opened.close(); } catch (SQLException ignored) {}
             throw failure;
@@ -465,8 +462,7 @@ public final class Db {
                     java.sql.Driver driver = jdbcDriver;
                     String url = jdbcUrl;
                     if (driver == null || url == null) throw new SQLException("Database is not initialized; backup skipped.");
-                    try (Connection current = driver.connect(url, new java.util.Properties())) {
-                        if (current == null) throw new SQLException("SQLite rejected the backup connection.");
+                    try (Connection current = backend.connect(url)) {
                         try (Statement setup = current.createStatement()) {
                             setup.execute("PRAGMA busy_timeout=5000");
                         }
@@ -657,10 +653,10 @@ public final class Db {
             return;
         }
         if (conn == null) return;
-        try (Statement s = conn.createStatement()) {
-            s.execute("PRAGMA wal_checkpoint(TRUNCATE)");
+        try {
+            if (backend != null) backend.checkpoint(conn);
         } catch (SQLException e) {
-            plugin.getLogger().log(Level.WARNING, "WAL checkpoint failed", e);
+            plugin.getLogger().log(Level.WARNING, "Storage checkpoint failed", e);
         }
         try { conn.close(); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "Closing database failed", e); }
         conn = null;
