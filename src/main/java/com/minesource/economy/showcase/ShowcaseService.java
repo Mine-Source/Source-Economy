@@ -53,11 +53,11 @@ public final class ShowcaseService {
     }
 
     CompletableFuture<List<Showcase>> all() {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM showcases ORDER BY id", ShowcaseService::map));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM showcases ORDER BY id", ShowcaseService::map));
     }
 
     CompletableFuture<Showcase> get(long id) {
-        return pl.db().tx(tx -> Sql.one(tx, "SELECT * FROM showcases WHERE id=?", ShowcaseService::map, id));
+        return pl.db().read(tx -> Sql.one(tx, "SELECT * FROM showcases WHERE id=?", ShowcaseService::map, id));
     }
 
     CompletableFuture<Showcase> find(String idOrName) {
