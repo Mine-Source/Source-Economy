@@ -46,7 +46,7 @@ final class RedisSignalBus implements Closeable {
         this.tls = plugin.getConfig().getBoolean("database.redis.tls", false);
         this.channel = plugin.getConfig().getString("database.redis.channel", "sourceeconomy:cluster");
         if (host == null || host.isBlank() || host.length() > 255
-                || host.chars().anyMatch(Character::isWhitespace)
+                || host.chars().anyMatch(ch -> Character.isWhitespace(ch))
                 || configuredPort < 1 || configuredPort > 65535
                 || configuredDatabase < 0 || configuredDatabase > 15
                 || username != null && username.length() > 256
