@@ -403,6 +403,17 @@ final class Migrations {
                     + "completed_at=MAX(created,1) WHERE kind='LEGACY_BANK_INTEREST' AND state='PENDING'",
             "UPDATE bank_interest_runs SET operation_id='legacy-bank-interest:' || account || ':' || period_key "
                     + "WHERE operation_id IS NULL"
+        },
+        {
+            // Recreate the validator after operation_id exists, then freeze paid periods.
+            "DROP TRIGGER IF EXISTS trg_bank_interest_runs_valid_insert",
+            "CREATE TRIGGER trg_bank_interest_runs_valid_insert BEFORE INSERT ON bank_interest_runs "
+                    + "WHEN NEW.period_key<0 OR CAST(NEW.amount AS REAL)<=0 OR NEW.operation_id IS NULL OR trim(NEW.operation_id)='' "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_bank_interest_receipt'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_bank_interest_runs_no_update BEFORE UPDATE ON bank_interest_runs "
+                    + "BEGIN SELECT RAISE(ABORT,'bank_interest_receipts_are_immutable'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_bank_interest_runs_no_delete BEFORE DELETE ON bank_interest_runs "
+                    + "BEGIN SELECT RAISE(ABORT,'bank_interest_receipts_are_permanent'); END"
         }
     };
 
