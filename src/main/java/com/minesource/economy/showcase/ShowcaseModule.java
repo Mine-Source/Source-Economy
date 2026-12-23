@@ -4,6 +4,7 @@ import com.minesource.economy.ah.AuctionModule;
 import com.minesource.economy.core.Cmds;
 import com.minesource.economy.core.EcoException;
 import com.minesource.economy.core.Module;
+import com.minesource.economy.core.OutboxStore;
 import com.minesource.economy.core.Msg;
 import com.minesource.economy.core.Tasks;
 import com.minesource.economy.market.MarketHub;
@@ -13,6 +14,7 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -63,6 +65,17 @@ public final class ShowcaseModule extends Module implements Listener {
 
     @Override
     public void open(Player p, Runnable back) { menus.list(p, back); }
+
+    @Override
+    public CompletableFuture<Void> onClusterEvent(OutboxStore.Event event) {
+        return mgr != null && "SHOWCASE_RELOAD".equals(event.eventType())
+                ? mgr.reloadAsync() : CompletableFuture.completedFuture(null);
+    }
+
+    @Override
+    public CompletableFuture<Void> onClusterReconnect() {
+        return mgr == null ? CompletableFuture.completedFuture(null) : mgr.reloadAsync();
+    }
 
     // ------------------------------------------------------------------ commands
 
