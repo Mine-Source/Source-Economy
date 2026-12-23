@@ -113,7 +113,7 @@ public final class OperationStore {
             SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
             if (plugin != null && plugin.isEnabled()) {
                 plugin.getServer().getPluginManager().callEvent(
-                        new EconomicOperationEvent(operationId, kind, safeResult, completedAt));
+                        new EconomicOperationEvent(operationId, kind, completedAt));
             }
         });
     }
