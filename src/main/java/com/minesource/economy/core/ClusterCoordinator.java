@@ -217,6 +217,10 @@ final class ClusterCoordinator {
     }
 
     private void dispatch(OutboxStore.Delivery delivery) {
+        if (!readyForDispatch.get() || stopped.get()) {
+            polling.set(false);
+            return;
+        }
         if ("BALANCE_INVALIDATE".equals(delivery.event().eventType())) {
             Ledger.CACHE.remove(delivery.event().payload());
         } else if ("BALANCE_CURRENCY_INVALIDATE".equals(delivery.event().eventType())) {
