@@ -58,12 +58,14 @@ public final class DistributedLockStore {
                         + "AND fencing_token=? AND expires_at>?",
                 rs -> rs.getLong(1), lease.name(), lease.ownerId(), lease.fencingToken(), now);
         if (valid == null) return false;
-        return Sql.exec(tx,
-                "INSERT INTO cluster_fences(resource_key,last_token,owner_id,updated_at) VALUES(?,?,?,?) "
-                        + "ON CONFLICT(resource_key) DO UPDATE SET last_token=excluded.last_token,"
-                        + "owner_id=excluded.owner_id,updated_at=excluded.updated_at "
-                        + "WHERE excluded.last_token>=cluster_fences.last_token",
-                resourceKey, lease.fencingToken(), lease.ownerId(), now) == 1;
+        int updated = Sql.exec(tx,
+                "UPDATE cluster_fences SET last_token=?,owner_id=?,updated_at=? "
+                        + "WHERE resource_key=? AND last_token<=?",
+                lease.fencingToken(), lease.ownerId(), now, resourceKey, lease.fencingToken());
+        if (updated == 1) return true;
+        return Sql.execIgnore(tx,
+                "INSERT INTO cluster_fences(resource_key,last_token,owner_id,updated_at) VALUES(?,?,?,?)",
+                "resource_key", resourceKey, lease.fencingToken(), lease.ownerId(), now) == 1;
     }
 
     public static boolean release(Tx tx, Lease lease, long now) throws SQLException {
