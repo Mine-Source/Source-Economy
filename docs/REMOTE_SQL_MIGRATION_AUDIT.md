@@ -67,3 +67,32 @@ La expresión `MAX(CAST(SUBSTR(id,2) AS INTEGER))` encontrada en `BankService` e
 ## Estado operativo
 
 La selección de proveedor sigue bloqueada a SQLite y el modo cluster sigue deshabilitado. Los drivers JDBC y las clases de conexión remota son infraestructura preliminar; no representan soporte remoto funcional. No se han ejecutado builds, tests, simulaciones ni CI.
+
+### Resolución específica de índices parciales para MySQL/MariaDB
+
+Los 11 índices parciales del esquema sólo indexan claves donde `operation_id`, `delivery_key` o `claim_token` no es NULL. En estas definiciones, la condición puede conservarse en MySQL/MariaDB mediante un índice UNIQUE ordinario sobre las mismas columnas: ambos motores permiten múltiples entradas NULL en un índice UNIQUE y siguen rechazando duplicados no-NULL. Esto evita introducir columnas generadas o triggers adicionales para esos 11 casos. Esta equivalencia sólo es válida para estos predicados y columnas nullable concretos; no debe generalizarse a otros índices parciales.
+
+Índices inventariados:
+- `idx_pending_delivery_key` — `pending_items(delivery_key)`
+- `idx_pending_claim_token` — `pending_items(claim_token)`
+- `idx_tx_operation_id` — `transactions(operation_id)`
+- `idx_trade_log_operation` — `trade_log(operation_id)`
+- `idx_auction_operation` — `auctions(operation_id)`
+- `idx_auction_bid_operation` — `auction_bids(operation_id)`
+- `idx_dividend_operation` — `dividends(operation_id)`
+- `idx_stock_trade_operation` — `stock_trades(operation_id)`
+- `idx_payroll_log_operation` — `payroll_log(operation_id)`
+- `idx_company_inventory_operation` — `company_inventory_ledger(product_id,kind,operation_id)`
+- `idx_bank_interest_operation` — `bank_interest_runs(operation_id)`
+
+Para PostgreSQL se conserva el predicado parcial original. Para MySQL/MariaDB se debe emitir el índice UNIQUE completo y confirmar que las columnas marcadas admiten NULL en el DDL final. La migración debe fallar de forma explícita si una futura modificación cambia esa nulabilidad.
+
+### Reescrituras de expresiones identificadas
+
+- `GLOB '*[^A-Z0-9_]*'` y `GLOB '*[^0-9a-f]*'`: predicados regex equivalentes, con comprobación explícita de NULL y sensibilidad de caracteres.
+- `printf('%064d',0)`: literal determinista de 64 ceros; no requiere función de formato.
+- `MAX(ts,1)` y `MAX(created,1)`: `GREATEST(...)` en PostgreSQL/MySQL/MariaDB. No confundir estas llamadas escalares de dos argumentos con la agregación SQL `MAX(expression)`.
+- `||` para construir los tombstones legacy: PostgreSQL lo conserva; MySQL/MariaDB deben usar `CONCAT` para evitar depender de `PIPES_AS_CONCAT`.
+- `COLLATE NOCASE` en el índice de jugadores: debe reemplazarse por una collation case-insensitive compatible con el charset/collation configurado en cada motor o por una clave normalizada determinista. No se debe cambiar la unicidad de nombres sin auditar datos existentes.
+
+Estas traducciones son decisiones de implementación documentadas; aún no están implementadas ni ejecutadas contra servidores reales.
