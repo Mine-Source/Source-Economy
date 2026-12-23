@@ -52,9 +52,11 @@ public final class DistributedLockStore {
      */
     public static boolean fence(Tx tx, String resourceKey, Lease lease, long now) throws SQLException {
         if (tx == null || resourceKey == null || !resourceKey.matches("[A-Za-z0-9_.:-]{1,160}")
-                || lease == null || now < 0 || lease.expiresAt() <= now) {
+                || lease == null || now < 0) {
             throw new IllegalArgumentException("Invalid fencing request");
         }
+        // The Lease is immutable and may have been renewed after it was created.
+        // Only the database row is authoritative for current expiry and ownership.
         Long valid = Sql.one(tx,
                 "SELECT fencing_token FROM cluster_locks WHERE lock_name=? AND owner_id=? "
                         + "AND fencing_token=? AND expires_at>?",
