@@ -18,7 +18,6 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -70,6 +69,20 @@ public final class AuctionService {
                 rs.getInt("extensions"), rs.getString("state"));
     }
 
+    /** Exact decimal sort for positive canonical money strings; avoids SQLite REAL rounding. */
+    private static String exactPriceOrder(boolean ascending) {
+        String value = "COALESCE(current_bid,start_price)";
+        String integer = "CASE WHEN instr(" + value + ",'.')>0 THEN substr(" + value
+                + ",1,instr(" + value + ",'.')-1) ELSE " + value + " END";
+        String fraction = "CASE WHEN instr(" + value + ",'.')>0 THEN rtrim(substr(" + value
+                + ",instr(" + value + ",'.')+1),'0') ELSE '' END";
+        String paddedFraction = "substr((" + fraction
+                + ") || '000000000000000000000000000000',1,30)";
+        String direction = ascending ? "ASC" : "DESC";
+        return "length(" + integer + ") " + direction + ", " + integer + " " + direction
+                + ", " + paddedFraction + " " + direction;
+    }
+
     public CompletableFuture<List<Auction>> list(Filter f) {
         return pl.db().read(tx -> {
             StringBuilder sql = new StringBuilder("SELECT * FROM auctions WHERE state='ACTIVE' AND ends>?");
@@ -82,17 +95,12 @@ public final class AuctionService {
             if (f.bidderOnly() != null) { sql.append(" AND id IN (SELECT auction_id FROM auction_bids WHERE bidder=?)"); p.add(f.bidderOnly().toString()); }
             switch (f.sort()) {
                 case "newest" -> sql.append(" ORDER BY id DESC");
-                case "price_asc", "price_desc" -> sql.append(" ORDER BY id DESC");
+                case "price_asc" -> sql.append(" ORDER BY ").append(exactPriceOrder(true)).append(", id ASC");
+                case "price_desc" -> sql.append(" ORDER BY ").append(exactPriceOrder(false)).append(", id DESC");
                 default -> sql.append(" ORDER BY ends ASC");
             }
             sql.append(" LIMIT 1500");
-            List<Auction> result = Sql.list(tx, sql.toString(), AuctionService::map, p.toArray());
-            if ("price_asc".equals(f.sort())) {
-                result.sort(Comparator.comparing(Auction::shownPrice).thenComparingLong(Auction::id));
-            } else if ("price_desc".equals(f.sort())) {
-                result.sort(Comparator.comparing(Auction::shownPrice).reversed().thenComparingLong(Auction::id));
-            }
-            return result;
+            return Sql.list(tx, sql.toString(), AuctionService::map, p.toArray());
         });
     }
 
