@@ -264,7 +264,7 @@ Se añadió `StorageBackend.verifySchema(Connection)`, invocado por `Db.open()` 
 - MySQL/MariaDB: todas las tablas base del catálogo deben usar InnoDB.
 - MySQL/MariaDB: ninguna columna `TEXT`/variación `TEXT` puede formar parte de una clave única, ya que los índices de prefijo no preservan la misma unicidad.
 - MySQL/MariaDB: las columnas de cada FK deben coincidir en tipo completo y collation con sus columnas referenciadas.
-- PostgreSQL: no se acepta ninguna constraint no validada en los schemas visibles de la conexión.
+- PostgreSQL: no se acepta ninguna constraint no validada ni trigger de usuario deshabilitado o limitado al modo replica en el schema activo.
 
 Estas comprobaciones detectan degradaciones después de crear el esquema; no generan las migraciones ni sustituyen la verificación de las 93 reglas de triggers. Siguen siendo una defensa adicional y no una habilitación de los proveedores remotos.
 
