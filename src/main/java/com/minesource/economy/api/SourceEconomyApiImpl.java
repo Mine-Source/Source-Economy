@@ -558,15 +558,20 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
         return typed(service.deposit(depositor, resolved, value, key));
     }
 
-    @Override public CompletableFuture<BigDecimal> quoteTax(String kind, UUID subject, String currency, BigDecimal gross) {
+    @Override public CompletableFuture<BigDecimal> quoteTax(String kind, org.bukkit.entity.Player subject,
+            String currency, BigDecimal gross) {
         if (kind == null || !java.util.Arrays.asList(com.minesource.economy.core.Taxes.KINDS).contains(kind.toUpperCase(java.util.Locale.ROOT))
-                || gross == null || gross.signum() < 0) {
-            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Tax kind and non-negative gross amount are required"));
+                || gross == null || gross.signum() < 0 || (subject != null && !subject.isOnline())) {
+            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Tax kind, non-negative gross amount and online subject (or null) are required"));
         }
         final String resolved;
-        try { resolved = cur(currency); } catch (RuntimeException e) { return failed(e); }
+        final UUID taxSubject;
+        try {
+            resolved = cur(currency);
+            taxSubject = subject == null ? null : com.minesource.economy.core.Taxes.subject(subject);
+        } catch (RuntimeException e) { return failed(e); }
         String safeKind = kind.toUpperCase(java.util.Locale.ROOT);
-        return typed(pl.db().read(tx -> com.minesource.economy.core.Taxes.compute(tx, safeKind, resolved, gross, subject)));
+        return typed(pl.db().read(tx -> com.minesource.economy.core.Taxes.compute(tx, safeKind, resolved, gross, taxSubject)));
     }
 
     @Override public CompletableFuture<List<PendingDelivery>> pendingDeliveries(org.bukkit.entity.Player viewer, int limit) {
