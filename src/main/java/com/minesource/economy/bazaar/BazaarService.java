@@ -60,7 +60,7 @@ public final class BazaarService {
             }
 
             @Override public void onFill(Tx tx, String product, UUID buyer, UUID seller, BigDecimal price, int qty) throws SQLException {
-                Sql.exec(tx, "INSERT INTO bazaar_trades(ts,product,buyer,seller,price,qty) VALUES(?,?,?,?,?,?)", System.currentTimeMillis(), product, buyer, seller, price, qty);
+                Sql.exec(tx, "INSERT INTO bazaar_trades(ts,product,buyer,seller,price,qty) VALUES(?,?,?,?,?,?)", Sql.now(tx), product, buyer, seller, price, qty);
                 String cur = cur(product);
                 Notify.to(tx, buyer, "bazaar-fill-buy", qty, Inv.name(template(product)), Money.fmt(cur, price));
                 Notify.to(tx, seller, "bazaar-fill-sell", qty, Inv.name(template(product)), Money.fmt(cur, price));
