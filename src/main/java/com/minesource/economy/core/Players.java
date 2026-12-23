@@ -30,7 +30,7 @@ public final class Players {
     public record Ref(UUID uuid, String name) {}
 
     public static Ref find(Tx tx, String name) throws SQLException {
-        return Sql.one(tx, "SELECT uuid,name FROM players WHERE name=? COLLATE NOCASE", rs -> new Ref(UUID.fromString(rs.getString(1)), rs.getString(2)), name);
+        return Sql.one(tx, "SELECT uuid,name FROM players WHERE LOWER(name)=LOWER(?)", rs -> new Ref(UUID.fromString(rs.getString(1)), rs.getString(2)), name);
     }
 
     public static String name(Tx tx, String uuid) throws SQLException {
