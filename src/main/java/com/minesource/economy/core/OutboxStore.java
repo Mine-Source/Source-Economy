@@ -26,15 +26,30 @@ public final class OutboxStore {
                 rs -> new Event(rs.getString(1), rs.getString(2), rs.getString(3),
                         rs.getLong(4), rs.getInt(5), rs.getString(6), rs.getLong(7)), eventId);
         if (prior != null) {
-            if (!prior.eventType().equals(eventType) || !prior.payload().equals(payload)) {
-                throw new SQLException("Outbox event id reused with a different payload: " + eventId);
-            }
+            verifySameEvent(prior, eventType, payload, eventId);
             return false;
         }
-        Sql.exec(tx, "INSERT INTO cluster_outbox(event_id,event_type,payload,state,created_at,available_at) "
-                        + "VALUES(?,?,?,'PENDING',?,?)",
+        int inserted = Sql.execIgnore(tx,
+                "INSERT INTO cluster_outbox(event_id,event_type,payload,state,created_at,available_at) "
+                        + "VALUES(?,?,?,'PENDING',?,?)", "event_id",
                 eventId, eventType, payload, createdAt, availableAt);
-        return true;
+        if (inserted == 1) return true;
+        // Another process may have committed this stable event id after our first read.
+        Event concurrent = Sql.one(tx,
+                "SELECT event_id,event_type,payload,created_at,attempts,lease_owner,lease_until "
+                        + "FROM cluster_outbox WHERE event_id=?",
+                rs -> new Event(rs.getString(1), rs.getString(2), rs.getString(3),
+                        rs.getLong(4), rs.getInt(5), rs.getString(6), rs.getLong(7)), eventId);
+        if (concurrent == null) throw new SQLException("Outbox insert conflicted without a matching event: " + eventId);
+        verifySameEvent(concurrent, eventType, payload, eventId);
+        return false;
+    }
+
+    private static void verifySameEvent(Event prior, String eventType, String payload,
+                                         String eventId) throws SQLException {
+        if (!prior.eventType().equals(eventType) || !prior.payload().equals(payload)) {
+            throw new SQLException("Outbox event id reused with a different payload: " + eventId);
+        }
     }
 
     /** Claims one due event with a bounded lease; expired leases are eligible for redelivery. */
