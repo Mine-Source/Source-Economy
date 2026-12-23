@@ -85,9 +85,14 @@ enum SqlDialect {
             throw new IllegalArgumentException("A valid conflict target is required");
         }
         if (this == MYSQL || this == MARIADB) {
-            // These call sites use tables whose only application-visible unique key is
-            // the declared conflict target; IGNORE preserves a reliable 1/0 insert result.
-            return insertSql.replaceFirst("(?i)^\\s*INSERT\\s+", "INSERT IGNORE ");
+            // MySQL's INSERT IGNORE suppresses more than duplicate-key errors: depending
+            // on sql_mode it can also coerce invalid values and truncate data. Use a
+            // duplicate-key no-op instead so validation/data errors still abort the
+            // transaction. Call sites are restricted to tables whose application-level
+            // unique key is the declared conflict target.
+            String firstConflictColumn = conflictTarget.split(",")[0].trim();
+            return insertSql + " ON DUPLICATE KEY UPDATE "
+                    + firstConflictColumn + "=" + firstConflictColumn;
         }
         return insertSql + " ON CONFLICT (" + conflictTarget + ") DO NOTHING";
     }
