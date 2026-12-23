@@ -256,13 +256,13 @@ public final class BazaarMenus {
                 l.add(Btn.of(opts[i][0], Items.of(icons[i], names[i] + " &8(x" + qty + ")", "&7Cantidad: &f" + qty,
                         "&7Coste estimado: " + (e.filled() == 0 ? "&8-" : Money.fmt(cur, e.total())),
                         e.filled() < qty ? "&eSolo hay " + e.filled() + " visibles a la venta" : null, "", "&e▸ Clic para comprar"), () ->
-                        exec(p, svc.place(p, id, "BUY", null, qty), "BUY", back)));
+                        exec(p, svc.place(p, id, "BUY", null, qty), "BUY", cur, back)));
             }
             l.add(Btn.of(16, Items.of(Material.OAK_SIGN, "&bCantidad personalizada", "&7Escribe cuántas unidades.", "", "&e▸ Clic para escribir"), () ->
                     Prompt.ask(p, "Cantidad a comprar al instante", s -> {
                         Integer n = parseInt(s);
                         if (n == null) { Msg.send(p, "invalid-number"); back.run(); return; }
-                        exec(p, svc.place(p, id, "BUY", null, n), "BUY", back);
+                        exec(p, svc.place(p, id, "BUY", null, n), "BUY", cur, back);
                     }, back)));
             return l;
         }).centerNav().back(back).open();
@@ -283,13 +283,13 @@ public final class BazaarMenus {
                 l.add(Btn.of(opts[i][0], Items.of(icons[i], names[i] + " &8(x" + qty + ")", "&7Cantidad: &f" + qty,
                         "&7Ingreso estimado: " + (e.filled() == 0 ? "&8-" : Money.fmt(cur, e.total())),
                         e.filled() < qty ? "&eSolo hay " + e.filled() + " visibles en compra" : null, "", "&e▸ Clic para vender"), () ->
-                        exec(p, svc.place(p, id, "SELL", null, qty), "SELL", back)));
+                        exec(p, svc.place(p, id, "SELL", null, qty), "SELL", cur, back)));
             }
             l.add(Btn.of(16, Items.of(Material.OAK_SIGN, "&bCantidad personalizada", "&7Tienes: &f" + have, "", "&e▸ Clic para escribir"), () ->
                     Prompt.ask(p, "Cantidad a vender al instante (tienes " + have + ")", s -> {
                         Integer n = parseInt(s);
                         if (n == null) { Msg.send(p, "invalid-number"); back.run(); return; }
-                        exec(p, svc.place(p, id, "SELL", null, n), "SELL", back);
+                        exec(p, svc.place(p, id, "SELL", null, n), "SELL", cur, back);
                     }, back)));
             return l;
         }).centerNav().back(back).open();
@@ -353,14 +353,13 @@ public final class BazaarMenus {
         ConfirmMenu.ask(pl, p, buy ? "&aConfirmar orden de compra" : "&6Confirmar oferta de venta",
                 List.of("&7Producto: &f" + Inv.name(svc.template(id)), "&7Cantidad: &f" + qty, "&7Precio por unidad: " + Money.fmt(cur, price),
                         "&7Total: " + Money.fmt(cur, price.multiply(BigDecimal.valueOf(qty))), buy ? "&8El dinero queda reservado." : "&8Los objetos quedan reservados."),
-                () -> exec(p, svc.place(p, id, side, price, qty), side, back), back);
+                () -> exec(p, svc.place(p, id, side, price, qty), side, cur, back), back);
     }
 
-    private void exec(Player p, java.util.concurrent.CompletableFuture<com.minesource.economy.core.OrderBook.PlaceResult> f, String side, Runnable again) {
+    private void exec(Player p, java.util.concurrent.CompletableFuture<com.minesource.economy.core.OrderBook.PlaceResult> f, String side, String cur, Runnable again) {
         f.whenComplete((r, t) -> Tasks.sync(() -> {
             if (t != null) Msg.error(p, t);
             else {
-                String cur = pl.currencies().defId();
                 Msg.send(p, "bazaar-placed", side.equals("BUY") ? "compra" : "venta", r.filled(), r.remaining(), Money.fmt(cur, r.money()));
             }
             again.run();
