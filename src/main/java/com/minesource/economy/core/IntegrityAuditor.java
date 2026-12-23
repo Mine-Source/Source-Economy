@@ -449,13 +449,13 @@ public final class IntegrityAuditor {
                         + "WHERE s.budget_id>0 AND b.id IS NULL ORDER BY s.id LIMIT 8", now);
         auditRelation(tx, "mailbox_quarantine_pending_state", "Mailbox quarantine receipts inconsistent with retained payload state",
                 "SELECT COUNT(*) FROM mailbox_quarantine q LEFT JOIN pending_items p ON p.id=q.pending_item_id "
-                        + "WHERE p.id IS NULL OR p.owner<>q.owner OR "
-                        + "(q.status IN ('OPEN','REPLACED') AND p.quarantined<>1) OR "
-                        + "(q.status='RELEASED' AND p.quarantined<>0) OR q.status NOT IN ('OPEN','RELEASED','REPLACED')",
+                        + "WHERE (q.status IN ('OPEN','REPLACED') AND (p.id IS NULL OR p.owner<>q.owner OR p.quarantined<>1)) "
+                        + "OR (q.status='RELEASED' AND p.id IS NOT NULL AND (p.owner<>q.owner OR p.quarantined<>0)) "
+                        + "OR q.status NOT IN ('OPEN','RELEASED','REPLACED')",
                 "SELECT CAST(q.id AS TEXT) FROM mailbox_quarantine q LEFT JOIN pending_items p ON p.id=q.pending_item_id "
-                        + "WHERE p.id IS NULL OR p.owner<>q.owner OR "
-                        + "(q.status IN ('OPEN','REPLACED') AND p.quarantined<>1) OR "
-                        + "(q.status='RELEASED' AND p.quarantined<>0) OR q.status NOT IN ('OPEN','RELEASED','REPLACED') "
+                        + "WHERE (q.status IN ('OPEN','REPLACED') AND (p.id IS NULL OR p.owner<>q.owner OR p.quarantined<>1)) "
+                        + "OR (q.status='RELEASED' AND p.id IS NOT NULL AND (p.owner<>q.owner OR p.quarantined<>0)) "
+                        + "OR q.status NOT IN ('OPEN','RELEASED','REPLACED') "
                         + "ORDER BY q.id LIMIT 8", now);
         auditRelation(tx, "pending_items_quarantine_receipt", "Quarantined mailbox rows without an open or replacement receipt",
                 "SELECT COUNT(*) FROM pending_items p LEFT JOIN mailbox_quarantine q ON q.pending_item_id=p.id "
