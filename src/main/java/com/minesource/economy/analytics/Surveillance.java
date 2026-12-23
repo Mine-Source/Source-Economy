@@ -70,7 +70,13 @@ public final class Surveillance {
             }
             if (scan.alerts().isEmpty()) return;
             pl.db().tx(tx -> {
-                for (Alert alert : scan.alerts()) Alerts.raise(tx, alert.level(), alert.kind(), alert.message());
+                long alertNow = System.currentTimeMillis();
+                for (Alert alert : scan.alerts()) {
+                    if (Sql.count(tx, "SELECT COUNT(*) FROM alerts WHERE kind=? AND ts>?",
+                            alert.kind(), alertNow - 6 * 3_600_000L) == 0) {
+                        Alerts.raise(tx, alert.level(), alert.kind(), alert.message());
+                    }
+                }
                 return null;
             }).whenComplete((ignored, writeFailure) -> {
                 if (writeFailure != null) pl.getLogger().log(Level.WARNING, "Stock surveillance alert persistence failed.",
