@@ -4,6 +4,7 @@ import com.minesource.economy.core.Acct;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
 import com.minesource.economy.core.SourceEconomyPlugin;
+import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.Inv;
 import com.minesource.economy.core.ItemOperation;
 import com.minesource.economy.core.Ledger;
@@ -415,6 +416,9 @@ public final class MarketService {
     /** Applies rotations whose interval elapsed. Runs periodically. */
     public void rotate() {
         pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "market:rotation");
+            if (guard == null) return null;
+            try (guard) {
             List<Market> ms = Sql.list(tx, "SELECT * FROM markets WHERE rot_enabled=1", MarketModels::market);
             long now = Sql.now(tx);
             for (Market m : ms) {
@@ -426,12 +430,16 @@ public final class MarketService {
                 Sql.exec(tx, "UPDATE markets SET last_rot=? WHERE id=?", now, m.id());
             }
             return null;
+            }
         });
     }
 
     /** Seeds the default shop on first run. */
     public void seedShop() throws Exception {
         pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "market:seed");
+            if (guard == null) return null;
+            try (guard) {
             if (Sql.count(tx, "SELECT COUNT(*) FROM markets WHERE is_shop=1") > 0) return null;
             String cur = pl.currencies().defId();
             Sql.exec(tx, "INSERT INTO markets(id,name,icon,currency,is_shop) VALUES('shop','Tienda','EMERALD',?,1)", cur);
@@ -455,6 +463,7 @@ public final class MarketService {
                         it[0], it[1], new BigDecimal(String.valueOf(it[2])), new BigDecimal(String.valueOf(it[3])), now);
             }
             return null;
+            }
         }).get();
     }
 }
