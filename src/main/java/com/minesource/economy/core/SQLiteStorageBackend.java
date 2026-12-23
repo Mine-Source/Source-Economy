@@ -28,6 +28,26 @@ final class SQLiteStorageBackend implements StorageBackend {
     }
 
     @Override
+    public void initialize(Connection connection, String synchronousMode) throws SQLException {
+        String mode = synchronousMode == null ? "FULL" : synchronousMode.toUpperCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("FULL", "NORMAL").contains(mode)) mode = "FULL";
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("PRAGMA journal_mode=WAL");
+            statement.execute("PRAGMA synchronous=" + mode);
+        }
+    }
+
+    @Override
+    public void backup(Connection connection, File destination) throws SQLException {
+        try (Statement setup = connection.createStatement()) {
+            setup.execute("PRAGMA busy_timeout=5000");
+        }
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("VACUUM INTO '" + destination.getAbsolutePath().replace("'", "''") + "'");
+        }
+    }
+
+    @Override
     public void configure(Connection connection, boolean readOnly) throws SQLException {
         try (Statement statement = connection.createStatement()) {
             statement.execute("PRAGMA foreign_keys=ON");
