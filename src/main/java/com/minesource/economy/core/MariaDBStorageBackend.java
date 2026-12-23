@@ -19,7 +19,7 @@ final class MariaDBStorageBackend extends RemoteJdbcStorageBackend {
     }
 
     private static void validateEndpoint(String host, int port, String database) {
-        if (host == null || !host.matches("[A-Za-z0-9._:-]{1,253}"))
+        if (host == null || !host.matches("(?:[A-Za-z0-9._-]{1,253}|\\\\[[0-9A-Fa-f:.]{2,45}\\\\])"))
             throw new IllegalArgumentException("Invalid MariaDB host");
         if (port < 1 || port > 65535) throw new IllegalArgumentException("Invalid MariaDB port");
         if (database == null || !database.matches("[A-Za-z0-9_$-]{1,64}"))
