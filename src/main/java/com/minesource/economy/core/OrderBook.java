@@ -84,7 +84,7 @@ public final class OrderBook {
         int remaining = amount;
         BigDecimal money = BigDecimal.ZERO;
         BigDecimal comm = commission.get();
-        long now = System.currentTimeMillis();
+        long now = Sql.now(tx);
         List<Order> book = Sql.list(tx, "SELECT * FROM " + table + " WHERE product=? AND state='OPEN' AND side=? AND owner<>? ORDER BY "
                         + exactPriceOrder("price", buy) + ", id ASC LIMIT 501",
                 OrderBook::map, product, buy ? "SELL" : "BUY", owner.toString());
@@ -181,12 +181,12 @@ public final class OrderBook {
             if (operationId == null) assets.refund(tx, owner, o.product(), rem);
             else assets.refund(tx, owner, o.product(), rem, operationId + ":items");
         }
-        Sql.exec(tx, "UPDATE " + table + " SET state='CANCELLED', updated=? WHERE id=?", System.currentTimeMillis(), id);
+        Sql.exec(tx, "UPDATE " + table + " SET state='CANCELLED', updated=? WHERE id=?", Sql.now(tx), id);
     }
 
     public List<Level> levels(Tx tx, String product, String side, int n) throws SQLException {
         return Sql.list(tx, "SELECT price, SUM(amount-filled) AS q FROM " + table + " WHERE product=? AND state='OPEN' AND side=? GROUP BY price ORDER BY "
-                        + exactPriceOrder("price", side.equals("SELL")) + " LIMIT ?",
+                        + exactPriceOrder(tx.dialect(), "price", side.equals("SELL")) + " LIMIT ?",
                 rs -> new Level(Sql.decOr0(rs, "price"), rs.getInt("q")), product, side, n);
     }
 
@@ -195,16 +195,32 @@ public final class OrderBook {
      * with the same fixed currency scale, so comparing integer-part length, integer digits, then fraction
      * digits is exact even beyond IEEE-754 precision.
      */
-    static String exactPriceOrder(String column, boolean ascending) {
+    static String exactPriceOrder(SqlDialect dialect, String column, boolean ascending) {
         if (column == null || !column.matches("[a-zA-Z_][a-zA-Z0-9_]*")) {
             throw new IllegalArgumentException("Unsafe price column");
         }
+        String position;
+        String substring;
+        if (dialect == SqlDialect.POSTGRESQL) {
+            position = "POSITION('.' IN " + column + ")";
+            substring = "SUBSTRING";
+        } else if (dialect == SqlDialect.MYSQL || dialect == SqlDialect.MARIADB) {
+            position = "LOCATE('.', " + column + ")";
+            substring = "SUBSTRING";
+        } else {
+            position = "INSTR(" + column + ",'.')";
+            substring = "SUBSTR";
+        }
+        String integerPart = dialect == SqlDialect.POSTGRESQL
+                ? substring + "(" + column + " FROM 1 FOR " + position + "-1)"
+                : substring + "(" + column + ",1," + position + "-1)";
+        String fractionPart = dialect == SqlDialect.POSTGRESQL
+                ? substring + "(" + column + " FROM " + position + "+1)"
+                : substring + "(" + column + "," + position + "+1)";
+        String integer = "CASE WHEN " + position + ">0 THEN " + integerPart + " ELSE " + column + " END";
+        String fraction = "CASE WHEN " + position + ">0 THEN " + fractionPart + " ELSE '' END";
         String direction = ascending ? "ASC" : "DESC";
-        String integer = "CASE WHEN instr(" + column + ",'.')>0 THEN substr(" + column
-                + ",1,instr(" + column + ",'.')-1) ELSE " + column + " END";
-        String fraction = "CASE WHEN instr(" + column + ",'.')>0 THEN substr(" + column
-                + ",instr(" + column + ",'.')+1) ELSE '' END";
-        return "length(" + integer + ") " + direction + ", " + integer + " " + direction
+        return "LENGTH(" + integer + ") " + direction + ", " + integer + " " + direction
                 + ", " + fraction + " " + direction;
     }
 
