@@ -226,7 +226,7 @@ public final class BazaarService {
     }
 
     public CompletableFuture<List<Order>> myOrders(UUID id) {
-        return pl.db().tx(tx -> book.orders(tx, id));
+        return pl.db().read(tx -> book.orders(tx, id));
     }
 
     public String currencyOf(String product) { return cur(product); }
