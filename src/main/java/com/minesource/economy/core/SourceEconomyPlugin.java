@@ -29,6 +29,7 @@ import org.bukkit.scheduler.BukkitTask;
 public class SourceEconomyPlugin extends JavaPlugin {
     private static SourceEconomyPlugin instance;
     private Db db;
+    private ClusterCoordinator cluster;
     private Currencies currencies;
     private JoinListener joinListener;
     private AdminHub hub;
@@ -68,6 +69,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
         try {
             db.open();
             currencies.load(db.raw());
+            cluster = ClusterCoordinator.startIfEnabled(this);
         } catch (Exception e) {
             getLogger().log(java.util.logging.Level.SEVERE, "No se pudo abrir la base de datos; Source Economy se desactiva.", e);
             getServer().getPluginManager().disablePlugin(this);
@@ -172,6 +174,10 @@ public class SourceEconomyPlugin extends JavaPlugin {
         }
         getServer().getServicesManager().unregisterAll(this);
         com.minesource.economy.market.MarketHub.reset();
+        if (cluster != null) {
+            cluster.stop();
+            cluster = null;
+        }
         if (db != null) {
             if (getConfig().getBoolean("database.backup.on-shutdown", false)) {
                 try { db.backup("economy-shutdown").get(30, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { getLogger().warning("Backup de apagado falló: " + e); }
