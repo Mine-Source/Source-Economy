@@ -564,7 +564,8 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
 
     @Override public CompletableFuture<List<PendingDelivery>> pendingDeliveries(org.bukkit.entity.Player viewer, int limit) {
         if (viewer == null || !viewer.isOnline() || limit < 1 || limit > 200) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Online player and a limit between 1 and 200 are required"));
-        return typed(pl.db().read(tx -> com.minesource.economy.core.Mailbox.list(tx, viewer.getUniqueId(), limit).stream()
+        UUID playerId = viewer.getUniqueId();
+        return typed(pl.db().read(tx -> com.minesource.economy.core.Mailbox.list(tx, playerId, limit).stream()
                 .map(row -> new PendingDelivery(row.id(), row.amount(), row.source(), row.ts())).toList()));
     }
 
