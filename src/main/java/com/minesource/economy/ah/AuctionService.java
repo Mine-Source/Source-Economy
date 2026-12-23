@@ -91,7 +91,7 @@ public final class AuctionService {
     }
 
     public CompletableFuture<Auction> get(long id) {
-        return pl.db().tx(tx -> Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, id));
+        return pl.db().read(tx -> Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, id));
     }
 
     public CompletableFuture<Set<Long>> favorites(UUID p) {
