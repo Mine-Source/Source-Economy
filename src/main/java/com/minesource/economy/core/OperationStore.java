@@ -122,6 +122,7 @@ public final class OperationStore {
                 + "\",\"kind\":\"" + jsonEscape(kind)
                 + "\",\"fingerprint\":\"" + operationFingerprint + "\"}";
         OutboxStore.enqueue(tx, eventId, "ECONOMIC_OPERATION", payload, completedAt, completedAt);
+        OutboxStore.fanOutToOnlineNodes(tx, eventId, completedAt, 45_000L);
         tx.afterCommit(() -> {
             SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
             if (plugin != null && plugin.isEnabled()) {
