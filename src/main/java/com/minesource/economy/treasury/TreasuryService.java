@@ -367,7 +367,7 @@ public final class TreasuryService {
         UUID u = p.getUniqueId();
         boolean clustered = pl.getConfig().getBoolean("database.cluster.enabled", false);
         // A node-local cache cannot decide a shared cooldown; SQL is authoritative in cluster mode.
-        if (!clustered && rewardCooldown.size() > 20_000) rewardCooldown.clear();
+        if (rewardCooldown.size() > 20_000) rewardCooldown.clear();
         for (Reward r : rs) {
             if (!r.trigger().equals(trigger)) continue;
             if (!r.key().equals("*") && !r.key().equalsIgnoreCase(key)) continue;
@@ -403,7 +403,7 @@ public final class TreasuryService {
                     pl.getLogger().log(java.util.logging.Level.SEVERE,
                             "Failed to process reward " + r.id() + " for player " + u,
                             Db.unwrap(error));
-                } else if (Boolean.TRUE.equals(applied)) {
+                } else if (Boolean.TRUE.equals(applied) && !clustered) {
                     rewardCooldown.put(ck, now);
                 }
             });
