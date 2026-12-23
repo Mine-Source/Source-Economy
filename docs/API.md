@@ -127,7 +127,7 @@ Purchases, bids, order placement/cancellation and company purchases delegate to 
 
 - treasuryBalances(viewer), treasuryBudgets(viewer) and getTreasuryBalance(viewer, currency) expose read-only treasury data only to online players with sourceeconomy.treasury.admin.
 - depositTreasury(player, currency, amount, operationId) uses the treasury module's player deposit flow.
-- quoteTax(kind, subjectUuid, currency, gross) calculates a read-only estimate for SALES, INCOME, TRANSFER or WEALTH. Pass a null subject for an exempt/no-subject quote. A quote does not reserve a rate or guarantee the final amount; the actual transaction recalculates tax atomically.
+- quoteTax(kind, subjectPlayer, currency, gross) calculates a read-only estimate for SALES, INCOME, TRANSFER or WEALTH. Pass the online Player to apply sourceeconomy.tax.exempt automatically, or null for a no-subject/exempt quote. A quote does not reserve a rate or guarantee the final amount; the actual transaction recalculates tax atomically.
 - pendingDeliveries(viewer, limit) exposes only the online caller's mailbox row metadata (ID, amount, source, creation time), not serialized item payloads. claimDeliveries(player) invokes the normal durable mailbox delivery flow for that online player. Players can also claim items through the in-game mailbox.
 
 ## Domain events
