@@ -95,7 +95,7 @@ public final class AuctionService {
     }
 
     public CompletableFuture<Set<Long>> favorites(UUID p) {
-        return pl.db().tx(tx -> new HashSet<>(Sql.list(tx, "SELECT auction_id FROM auction_favorites WHERE player=?", rs -> rs.getLong(1), p.toString())));
+        return pl.db().read(tx -> new HashSet<>(Sql.list(tx, "SELECT auction_id FROM auction_favorites WHERE player=?", rs -> rs.getLong(1), p.toString())));
     }
 
     public CompletableFuture<Boolean> toggleFavorite(UUID p, long id) {
