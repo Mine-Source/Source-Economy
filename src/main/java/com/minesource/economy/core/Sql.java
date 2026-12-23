@@ -100,6 +100,13 @@ public final class Sql {
         throw new SQLException("The JDBC provider did not return a generated key for INSERT");
     }
 
+    /** Reads epoch milliseconds from the active database so cluster leases share one clock. */
+    public static long now(Tx tx) throws SQLException {
+        Long value = one(tx, "SELECT " + tx.dialect().currentTimeMillisExpression(), rs -> rs.getLong(1));
+        if (value == null || value < 0) throw new SQLException("Database returned an invalid current timestamp");
+        return value;
+    }
+
     public static long count(Tx tx, String sql, Object... p) throws SQLException {
         Long v = one(tx, sql, rs -> rs.getLong(1), p);
         return v == null ? 0L : v;
