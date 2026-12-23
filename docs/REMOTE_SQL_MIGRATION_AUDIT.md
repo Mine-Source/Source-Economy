@@ -141,7 +141,7 @@ Conteo textual de las sentencias de `Migrations.java` observadas en esta rama (s
 
 - 68 declaraciones `CREATE TABLE IF NOT EXISTS` y 2 `CREATE TABLE` sin esa cláusula.
 - 70 declaraciones `CREATE [UNIQUE] INDEX`.
-- 32 patrones `ALTER TABLE ... ADD COLUMN`.
+- 33 patrones `ALTER TABLE ... ADD COLUMN`.
 - 14 referencias `REFERENCES` declaradas.
 - 10 restricciones `CHECK(...)`.
 - 7 sentencias de backfill/actualización.
