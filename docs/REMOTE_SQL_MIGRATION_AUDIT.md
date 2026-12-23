@@ -247,3 +247,7 @@ Se reforzó `RemoteJdbcStorageBackend.initialize` para que la conexión remota f
 - Se exige que JDBC confirme soporte de integridad SQL, transacciones, savepoints, `READ_COMMITTED` y `ALTER TABLE ADD COLUMN`; el aislamiento se aplica y vuelve a comprobarse.
 
 Estas guardas no equivalen a comprobar el motor de almacenamiento de cada tabla InnoDB ni sustituyen la verificación de triggers, collations e índices del esquema final. Tampoco habilitan providers: `StorageBackends` y `Migrations.run` siguen rechazando los motores remotos hasta que el port completo esté implementado.
+
+## Ciclo de vida de conexión durante fallos de arranque
+
+Se corrigió `Db.open()`: si falla la inicialización del backend, la configuración JDBC o una migración, la conexión recién abierta se cierra y el campo compartido vuelve a `null`. Si el cierre también falla, esa excepción queda adjunta como suppressed al fallo original. Esto evita dejar una conexión viva cuando el proveedor remoto rechaza capacidades o cuando una migración debe abortar de forma segura.
