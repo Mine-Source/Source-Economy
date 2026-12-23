@@ -7,7 +7,7 @@ package com.minesource.economy.core;
  * must select a dialect statement consciously so a provider cannot silently
  * accept SQLite-only SQL with different semantics.
  */
-enum SqlDialect {
+public enum SqlDialect {
     SQLITE("sqlite", true, false, true, "INTEGER PRIMARY KEY AUTOINCREMENT"),
     MYSQL("mysql", false, true, false, "BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY"),
     MARIADB("mariadb", false, true, false, "BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY"),
