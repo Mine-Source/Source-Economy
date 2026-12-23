@@ -106,6 +106,7 @@ final class PostgreSqlMigrationDialect {
 
     private static void assertPortable(String translated, String source) throws SQLException {
         if (translated.matches("(?is).*\\b(?:AUTOINCREMENT|GLOB|PRAGMA|IFNULL|RAISE\\s*\\(|sqlite_master|REPLACE\\s+INTO|INSERT\\s+OR\\s+(?:IGNORE|REPLACE))\\b.*")
+                || translated.matches("(?is).*\\b(?:CREATE|DROP)\\s+(?:TEMP(?:ORARY)?\\s+)?TRIGGER\\b.*")
                 || translated.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*")
                 || translated.matches("(?is).*\\bIS\\s+NOT\\s+(?!NULL\\b).*")
                 || translated.matches("(?is).*\\bMAX\\s*\\([^(),]+,.*")
