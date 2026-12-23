@@ -149,3 +149,16 @@ Conteo textual de las sentencias de `Migrations.java` observadas en esta rama (s
 - 1 eliminación/recreación de trigger.
 
 El plan de migración no debe limitarse a traducir DDL. Las versiones históricas se ejecutan secuencialmente desde la versión guardada, por lo que un nuevo backend debe poder crear una base vacía y también actualizar bases existentes desde cada versión soportada. Para MySQL/MariaDB, donde los ALTER/CREATE pueden confirmar implícitamente, cada paso necesita estado durable por sentencia y reconciliación por introspección antes de reintentar. Un simple registro de versión por bloque no es suficiente si el proceso cae a mitad de un bloque no transaccional.
+
+## Segunda pasada de auditoría Java (lectura estática)
+
+Se amplió la búsqueda desde el primer conjunto de servicios a 80 archivos Java de producción seleccionados del núcleo, servicios y módulos (incluidos servicios de bancos, subastas, bazaar, compañías, mercados, tiendas, showcase, bolsa, comerciantes y tesorería). Se buscaron expresamente patrones SQLite-only y funciones de fecha/ID.
+
+Hallazgos concretos:
+- `Currencies.currencyColumns` mantiene `sqlite_master` y `pragma_table_info` exclusivamente en la rama `SQLITE`; para los motores JDBC remotos usa `DatabaseMetaData.getTables/getColumns`. El identificador dinámico de tabla/columna se valida con whitelist alfanumérica antes de interpolarlo.
+- `IntegrityAuditor` mantiene tres usos de `GLOB` dentro de ramas específicas SQLite; las comprobaciones equivalentes para motores remotos deben conservarse como validaciones de aplicación o expresiones regex nativas, no retirarse.
+- `SQLiteStorageBackend` concentra los `PRAGMA`, esperado para WAL, foreign keys, integrity checks y checkpoint.
+- `Sql.insert` menciona `last_insert_rowid()` únicamente en su comentario explicativo; la implementación utiliza JDBC `Statement.RETURN_GENERATED_KEYS`.
+- No se encontraron en los archivos de producción seleccionados usos de `INSERT OR REPLACE`, `INSERT OR IGNORE`, `ON CONFLICT` directo fuera de los helpers, `REPLACE INTO`, `IFNULL`, `datetime()` ni `julianday()` fuera de las expresiones explícitas del dialecto.
+
+Alcance y limitación: esta pasada fue una búsqueda estática por patrones y lectura focalizada, no un análisis completo de cada consulta parametrizada ni una validación de ejecución. Los archivos GUI/API no incluidos en la selección y los SQL construidos dinámicamente todavía requieren revisión. No se considera cerrada la auditoría global.
