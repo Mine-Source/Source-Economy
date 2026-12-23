@@ -22,7 +22,7 @@ public final class Sql {
             int idx = i + 1;
             if (o == null) ps.setObject(idx, null);
             else if (o instanceof BigDecimal b) ps.setString(idx, b.toPlainString());
-            else if (o instanceof Boolean b) ps.setInt(idx, b ? 1 : 0);
+            else if (o instanceof Boolean b) ps.setBoolean(idx, b);
             else if (o instanceof Integer n) ps.setLong(idx, n.longValue());
             else if (o instanceof Long n) ps.setLong(idx, n);
             else if (o instanceof UUID u) ps.setString(idx, u.toString());
