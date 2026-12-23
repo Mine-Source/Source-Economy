@@ -151,7 +151,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 + "JOIN information_schema.statistics s ON s.table_schema=c.table_schema "
                 + "AND s.table_name=c.table_name AND s.column_name=c.column_name "
                 + "WHERE c.table_schema=DATABASE() AND s.non_unique=0 "
-                + "AND c.data_type IN ('text','tinytext','mediumtext','longtext') LIMIT 1";
+                + "AND (c.data_type IN ('text','tinytext','mediumtext','longtext') OR s.sub_part IS NOT NULL) LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(sql)) {
             if (rs.next()) {
