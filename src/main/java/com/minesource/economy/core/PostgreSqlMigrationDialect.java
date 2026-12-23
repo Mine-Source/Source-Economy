@@ -59,9 +59,7 @@ final class PostgreSqlMigrationDialect {
         }
 
         String translated = translateExpressions(sql);
-        if (translated.matches("(?is).*\\b(?:AUTOINCREMENT|GLOB|COLLATE\\s+NOCASE|RAISE\\s*\\(|INSERT\\s+OR\\s+(?:IGNORE|REPLACE))\\b.*")) {
-            throw new SQLException("Untranslated SQLite-only migration syntax remains: " + sql);
-        }
+        assertPortable(translated, sql);
         return List.of(translated);
     }
 
@@ -88,7 +86,9 @@ final class PostgreSqlMigrationDialect {
         StringBuilder body = new StringBuilder("CREATE OR REPLACE FUNCTION ").append(function)
                 .append("() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ");
         if (condition != null && !condition.isBlank()) {
-            body.append("IF (").append(translateExpressions(condition)).append(") THEN ");
+            String translatedCondition = translateExpressions(condition);
+            assertPortable(translatedCondition, sqlForTrigger(name));
+            body.append("IF (").append(translatedCondition).append(") THEN ");
         }
         body.append("RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = '")
                 .append(message.replace("'", "''")).append("';");
@@ -98,6 +98,20 @@ final class PostgreSqlMigrationDialect {
         String createTrigger = "CREATE TRIGGER " + name + " " + timing + " " + event
                 + " ON " + table + " FOR EACH ROW EXECUTE FUNCTION " + function + "()";
         return List.of("DROP TRIGGER IF EXISTS " + name + " ON " + table, body.toString(), createTrigger);
+    }
+
+    private static String sqlForTrigger(String name) {
+        return "trigger " + name;
+    }
+
+    private static void assertPortable(String translated, String source) throws SQLException {
+        if (translated.matches("(?is).*\\\\b(?:AUTOINCREMENT|GLOB|PRAGMA|IFNULL|RAISE\\\\s*\\\\(|sqlite_master|REPLACE\\\\s+INTO|INSERT\\\\s+OR\\\\s+(?:IGNORE|REPLACE))\\\\b.*")
+                || translated.matches("(?is).*\\\\bCOLLATE\\\\s+NOCASE\\\\b.*")
+                || translated.matches("(?is).*\\\\bIS\\\\s+NOT\\\\s+(?!NULL\\\\b).*")
+                || translated.matches("(?is).*\\\\bMAX\\\\s*\\\\([^(),]+,.*")
+                || translated.matches("(?is).*\\\\bprintf\\\\s*\\\\(.*")) {
+            throw new SQLException("Untranslated SQLite-only migration syntax remains: " + source);
+        }
     }
 
     private static String translateExpressions(String sql) throws SQLException {
