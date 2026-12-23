@@ -138,7 +138,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
         if (viewer == null || !viewer.isOnline() || !viewer.hasPermission("sourceeconomy.treasury.admin"))
             return failed(new ApiException(ApiErrorCode.PERMISSION_DENIED, "Treasury balance access requires sourceeconomy.treasury.admin"));
         final String resolved;
-        try { resolved = cur(currency); } catch (RuntimeException e) { return failed(e); }
+        try { treasuryService(); resolved = cur(currency); } catch (RuntimeException e) { return failed(e); }
         return typed(pl.db().read(tx -> Ledger.bal(tx, Acct.TREASURY, resolved)));
     }
 
