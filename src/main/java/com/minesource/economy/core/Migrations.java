@@ -480,6 +480,20 @@ final class Migrations {
         return PostgreSqlMigrationDialect.collectTriggerTables(STEPS);
     }
 
+    static List<String> expectedTableNames() {
+        java.util.Set<String> names = new java.util.LinkedHashSet<>();
+        names.add("meta");
+        java.util.regex.Pattern table = java.util.regex.Pattern.compile(
+                "(?i)^\\s*CREATE\\s+TABLE\\s+IF\\s+NOT\\s+EXISTS\\s+([A-Za-z_][A-Za-z0-9_]*)");
+        for (String[] step : STEPS) {
+            for (String sql : step) {
+                java.util.regex.Matcher match = table.matcher(sql);
+                if (match.find()) names.add(match.group(1));
+            }
+        }
+        return List.copyOf(names);
+    }
+
     static int currentVersion() { return STEPS.length; }
 
     /** Legacy SQLite entry point retained for existing migration callers. */
