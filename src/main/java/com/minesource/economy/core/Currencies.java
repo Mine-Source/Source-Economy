@@ -150,7 +150,7 @@ public final class Currencies {
                 throw new EcoException("currency-name-used", cur.name());
             }
             if (cur.isDefault()) Sql.exec(tx, "UPDATE currencies SET is_default=0");
-            insert(tx.c(), cur);
+            insert(tx.c(), tx.dialect(), cur);
             Audit.log(tx, actor, "currency.save", cur.id(), cur.name() + " " + cur.symbol() + " dec=" + cur.decimals());
             return null;
         }).thenAccept(v -> {
