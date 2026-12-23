@@ -332,7 +332,7 @@ public final class StockService {
                     new BigDecimal("0.05")).max(BigDecimal.ZERO).min(BigDecimal.ONE);
             BigDecimal maxMult = Money.dec(pl.getConfig().getString("stocks.max-price-multiplier", "100"),
                     BigDecimal.valueOf(100)).max(BigDecimal.ONE);
-            long cutoff = System.currentTimeMillis() - windowMinutes * 60_000L;
+            long cutoff = Sql.now(tx) - windowMinutes * 60_000L;
 
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE listed=1 AND active=1", CompanyModels::company)) {
                 if (c.price().signum() <= 0 || c.ipoPrice().signum() <= 0 || c.totalShares() <= 0) continue;
@@ -383,7 +383,7 @@ public final class StockService {
     /** Stores a history point per company and recomputes the market index (cap-weighted, continuous when the listing set changes). */
     public void snapshot() {
         pl.db().tx(tx -> {
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             long snapshotMinutes = Math.max(1L, Math.min(1_440L,
                     pl.getConfig().getLong("stocks.snapshot-minutes", 10L)));
             long window = snapshotMinutes * 60_000L;
@@ -421,10 +421,10 @@ public final class StockService {
             List<BigDecimal> h = Sql.list(tx, "SELECT value FROM stock_index ORDER BY ts DESC LIMIT 24", rs -> new BigDecimal(rs.getString(1)));
             Collections.reverse(h);
             BigDecimal cur = Money.dec(meta(tx, "stock_index_last"), BigDecimal.valueOf(1000));
-            BigDecimal old = Sql.one(tx, "SELECT value FROM stock_index WHERE ts<=? ORDER BY ts DESC LIMIT 1", rs -> new BigDecimal(rs.getString(1)), System.currentTimeMillis() - 86_400_000L);
+            BigDecimal old = Sql.one(tx, "SELECT value FROM stock_index WHERE ts<=? ORDER BY ts DESC LIMIT 1", rs -> new BigDecimal(rs.getString(1)), Sql.now(tx) - 86_400_000L);
             if (old == null && !h.isEmpty()) old = h.get(0);
             BigDecimal ch = old == null || old.signum() == 0 ? BigDecimal.ZERO : cur.subtract(old).multiply(BigDecimal.valueOf(100)).divide(old, 2, RoundingMode.HALF_UP);
-            Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE seller<>'IPO' AND ts>?", rs -> rs.getLong(1), System.currentTimeMillis() - 86_400_000L);
+            Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE seller<>'IPO' AND ts>?", rs -> rs.getLong(1), Sql.now(tx) - 86_400_000L);
             return new IndexInfo(cur, ch, v == null ? 0 : v, h);
         });
     }
