@@ -6,6 +6,9 @@ import org.bukkit.entity.Player;
 
 public final class BazaarModule extends Module {
     private BazaarMenus menus;
+    private BazaarService svc;
+
+    public BazaarService service() { return svc; }
 
     @Override public String id() { return "bazaar"; }
     @Override public String title() { return "&eBazaar"; }
@@ -14,7 +17,7 @@ public final class BazaarModule extends Module {
 
     @Override
     public void enable() {
-        BazaarService svc = new BazaarService(pl);
+        svc = new BazaarService(pl);
         try { svc.seed(); svc.loadCache(); } catch (Exception e) { pl.getLogger().warning("Bazaar cache: " + e); }
         menus = new BazaarMenus(pl, svc);
         Cmds.register(pl, "bazaar", "sourceeconomy.use", true, (s, a) -> open((Player) s, ((Player) s)::closeInventory));
