@@ -13,6 +13,7 @@ import org.bukkit.scheduler.BukkitTask;
 final class ClusterCoordinator {
     private final SourceEconomyPlugin plugin;
     private final String serverId;
+    private final String instanceId = java.util.UUID.randomUUID().toString();
     private volatile long startedAt = -1L;
     private final long heartbeatMillis;
     private final long leaseMillis;
@@ -67,7 +68,7 @@ final class ClusterCoordinator {
         plugin.db().txCritical(tx -> {
             long now = Sql.now(tx);
             if (startedAt < 0) startedAt = now;
-            ClusterNodeStore.heartbeat(tx, serverId, startedAt, now, "ONLINE", "");
+            ClusterNodeStore.heartbeat(tx, serverId, instanceId, startedAt, now, "ONLINE", "");
             return null;
         }).whenComplete((ignored, failure) -> {
             if (failure != null) {
@@ -180,7 +181,7 @@ final class ClusterCoordinator {
         if (pollTask != null) pollTask.cancel();
         try {
             plugin.db().txCritical(tx -> {
-                ClusterNodeStore.markOffline(tx, serverId, Sql.now(tx));
+                ClusterNodeStore.markOffline(tx, serverId, instanceId, Sql.now(tx));
                 Sql.exec(tx, "DELETE FROM cluster_player_presence WHERE server_id=?", serverId);
                 return null;
             }).get(5, TimeUnit.SECONDS);
