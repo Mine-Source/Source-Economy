@@ -162,3 +162,28 @@ Hallazgos concretos:
 - No se encontraron en los archivos de producción seleccionados usos de `INSERT OR REPLACE`, `INSERT OR IGNORE`, `ON CONFLICT` directo fuera de los helpers, `REPLACE INTO`, `IFNULL`, `datetime()` ni `julianday()` fuera de las expresiones explícitas del dialecto.
 
 Alcance y limitación: esta pasada fue una búsqueda estática por patrones y lectura focalizada, no un análisis completo de cada consulta parametrizada ni una validación de ejecución. Los archivos GUI/API no incluidos en la selección y los SQL construidos dinámicamente todavía requieren revisión. No se considera cerrada la auditoría global.
+
+## Inventario semántico de los 93 triggers
+
+La extracción de los literales Java concatenados confirma que hay 93 triggers, todos `BEFORE` y todos con un único `SELECT RAISE(ABORT,...)` en el cuerpo. No hay triggers `AFTER`, ni cuerpos con escrituras auxiliares. Esto permite portar las mismas reglas con una implementación por motor sin alterar el momento en que se valida la operación.
+
+Distribución por evento:
+- 43 `BEFORE INSERT`.
+- 4 `BEFORE UPDATE` sobre cualquier columna.
+- 33 `BEFORE UPDATE OF ...` sobre columnas concretas.
+- 13 `BEFORE DELETE`.
+
+86 triggers tienen condición `WHEN`; 7 son bloqueos incondicionales. Las 42 expresiones de condición distintas se repiten entre los eventos INSERT/UPDATE correspondientes y se agrupan en:
+- Relaciones padre/hijo: `NOT EXISTS` para evitar huérfanos y `EXISTS` para impedir borrar padres todavía referenciados.
+- Reglas de integridad de balances, holdings, suministro de acciones y órdenes.
+- Validación de recibos inmutables y transiciones permitidas de estados.
+- Validación de entregas de inventario y comandos.
+
+Estrategia de port preservando semántica:
+- MySQL/MariaDB: un trigger por evento y tabla, `IF (<condición>) THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT=...; END IF`.
+- PostgreSQL: una función PL/pgSQL por regla y un trigger que la invoque; la condición pasa a un `IF` dentro de la función porque los predicados SQLite con subconsultas no pueden copiarse ciegamente a la cláusula `WHEN` de PostgreSQL.
+- `UPDATE OF` debe conservar exactamente la lista de columnas disparadoras.
+- La conversión de `GLOB` y `IS NOT` requiere traducciones explícitas por motor. Los predicados `EXISTS/NOT EXISTS`, `COALESCE`, `TRIM`, `LENGTH` y `CAST` requieren revisar tipos y semántica nula por motor.
+- Los triggers sólo deben marcarse aplicados después de consultar el catálogo y verificar nombre, tabla, evento y definición esperada. No basta con omitirlos ante un error de sintaxis.
+
+El inventario hace el port abordable, pero no equivale a implementarlo. Los 93 triggers siguen siendo un bloqueo de habilitación remota hasta que existan las definiciones y migraciones reanudables de cada dialecto.
