@@ -522,8 +522,10 @@ final class Migrations {
                     throw new SQLException("PostgreSQL schema is marked complete but has no schema version; refusing to reset it.");
                 }
                 try (Statement s = c.createStatement();
-                     ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM information_schema.tables "
-                             + "WHERE table_schema=current_schema() AND table_type='BASE TABLE' AND table_name<>'meta'")) {
+                     ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM pg_class c "
+                             + "JOIN pg_namespace n ON n.oid=c.relnamespace "
+                             + "WHERE n.nspname=current_schema() AND c.relkind IN ('r','p','v','m','S','f') "
+                             + "AND c.relname<>'meta'")) {
                     if (!rs.next() || rs.getLong(1) != 0L) {
                         throw new SQLException("PostgreSQL target schema is not empty but has no Source Economy schema version; refusing to adopt unknown tables.");
                     }
