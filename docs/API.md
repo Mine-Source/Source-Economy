@@ -45,6 +45,7 @@ economy.getBalance(player.getUniqueId(), currency).thenAccept(balance -> {
 economy.getAccountBalance(
     com.minesource.economy.api.AccountRef.company("minesource"), currency);
 economy.getBankAccountBalance(player, "B1001");
+economy.getTreasuryBalance(adminPlayer, currency);
 ```
 
 - currencies() returns immutable currency IDs.
@@ -107,9 +108,9 @@ Every reserve/release/settle call has its own stable operation ID. The escrow na
 listBankAccounts(ownerPlayer) returns only the online caller's accounts. Bank balance reads require the online member. Create, deposit, withdraw and transfer operations use the online Player identity and are checked by the bank module's existing membership/role rules and durable operation IDs:
 
 - createBankAccount(ownerPlayer, name, PERSONAL or SHARED, currency, operationId)
-- depositBankAccount(actorUuid, accountId, amount, operationId)
-- withdrawBankAccount(actorUuid, accountId, amount, operationId)
-- transferBankAccount(actorUuid, accountId, targetAccountOrPlayerName, amount, operationId)
+- depositBankAccount(actorPlayer, accountId, amount, operationId)
+- withdrawBankAccount(actorPlayer, accountId, amount, operationId)
+- transferBankAccount(actorPlayer, accountId, targetAccountOrPlayerName, amount, operationId)
 
 ## Markets, auctions, Bazaar and companies
 
@@ -124,7 +125,7 @@ Purchases, bids, order placement/cancellation and company purchases delegate to 
 
 ## Treasury, taxes and deliveries
 
-- treasuryBalances(viewer) and treasuryBudgets(viewer) expose read-only treasury data only to players with sourceeconomy.treasury.admin. getTreasuryBalance(viewer, currency) applies the same permission check.
+- treasuryBalances(viewer), treasuryBudgets(viewer) and getTreasuryBalance(viewer, currency) expose read-only treasury data only to online players with sourceeconomy.treasury.admin.
 - depositTreasury(player, currency, amount, operationId) uses the treasury module's player deposit flow.
 - quoteTax(kind, subjectUuid, currency, gross) calculates a read-only estimate for SALES, INCOME, TRANSFER or WEALTH. Pass a null subject for an exempt/no-subject quote. A quote does not reserve a rate or guarantee the final amount; the actual transaction recalculates tax atomically.
 - pendingDeliveries(viewer, limit) exposes only the online caller's mailbox row metadata (ID, amount, source, creation time), not serialized item payloads. claimDeliveries(player) invokes the normal durable mailbox delivery flow for that online player. Players can also claim items through the in-game mailbox.
@@ -133,7 +134,7 @@ Purchases, bids, order placement/cancellation and company purchases delegate to 
 
 Listen for com.minesource.economy.events.EconomyTransactionEvent and com.minesource.economy.events.EconomicOperationEvent. The first reports committed journal rows; the second reports the durable operation ID and kind when its receipt transitions to COMMITTED. Both are synchronous, observational post-commit events and cannot cancel or roll back money.
 
-Example transaction listener:
+Example transaction listener (the operation event exposes operationId(), kind() and completedAt()):
 
 ```java
 @EventHandler
