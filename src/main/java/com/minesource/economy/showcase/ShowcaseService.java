@@ -63,7 +63,7 @@ public final class ShowcaseService {
     CompletableFuture<Showcase> find(String idOrName) {
         return pl.db().read(tx -> {
             try { return Sql.one(tx, "SELECT * FROM showcases WHERE id=?", ShowcaseService::map, Long.parseLong(idOrName.trim())); }
-            catch (NumberFormatException e) { return Sql.one(tx, "SELECT * FROM showcases WHERE name=? COLLATE NOCASE", ShowcaseService::map, idOrName.trim()); }
+            catch (NumberFormatException e) { return Sql.one(tx, "SELECT * FROM showcases WHERE LOWER(name)=LOWER(?)", ShowcaseService::map, idOrName.trim()); }
         });
     }
 
@@ -98,7 +98,7 @@ public final class ShowcaseService {
                 case "name" -> {
                     String n = String.valueOf(value).trim();
                     if (!n.matches("[A-Za-z0-9_-]{1,24}")) throw new EcoException("showcase-bad-name");
-                    if (Sql.count(tx, "SELECT COUNT(*) FROM showcases WHERE name=? COLLATE NOCASE AND id<>?", n, id) > 0) throw new EcoException("showcase-name-used");
+                    if (Sql.count(tx, "SELECT COUNT(*) FROM showcases WHERE LOWER(name)=LOWER(?) AND id<>?", n, id) > 0) throw new EcoException("showcase-name-used");
                     v = n;
                 }
                 case "source" -> {
