@@ -37,6 +37,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
     private final List<BukkitTask> tasks = new ArrayList<>();
     private final Map<String, List<BukkitTask>> moduleTasks = new LinkedHashMap<>();
     private String startingModule;
+    private volatile long configuredClusterHeartbeatMillis = 15_000L;
 
     public static SourceEconomyPlugin get() { return instance; }
 
@@ -50,7 +51,13 @@ public class SourceEconomyPlugin extends JavaPlugin {
 
     long clusterOnlineWindowMillis() {
         ClusterCoordinator active = cluster;
-        return active == null ? ClusterNodeStore.onlineWindowMillis(this) : active.onlineWindowMillis();
+        return active == null ? configuredClusterHeartbeatMillis * 3L : active.onlineWindowMillis();
+    }
+
+    private void refreshClusterHeartbeatConfig() {
+        long seconds = Math.max(5L, Math.min(30L,
+                getConfig().getLong("database.cluster.heartbeat-seconds", 15L)));
+        configuredClusterHeartbeatMillis = seconds * 1_000L;
     }
     public AdminHub hub() { return hub; }
     public Map<String, Module> modules() { return modules; }
@@ -71,6 +78,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
         Cfg.mergeDefaults(this, "config.yml");
         Cfg.mergeDefaults(this, "messages.yml");
         reloadConfig();
+        refreshClusterHeartbeatConfig();
         Msg.load(this);
         com.minesource.economy.gui.MenuCfg.load(this);
 
@@ -213,6 +221,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
         Cfg.mergeDefaults(this, "config.yml");
         Cfg.mergeDefaults(this, "messages.yml");
         reloadConfig();
+        refreshClusterHeartbeatConfig();
         Msg.load(this);
         com.minesource.economy.gui.MenuCfg.load(this);
     }
