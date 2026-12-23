@@ -77,7 +77,24 @@ final class ClusterCoordinator {
             }
             // A node may have missed invalidations while its shared database was unreachable.
             // Drop all local balance views when it first becomes healthy or recovers.
-            if (heartbeatHealthy.compareAndSet(false, true)) Ledger.CACHE.clear();
+            if (heartbeatHealthy.compareAndSet(false, true)) {
+                Tasks.sync(() -> {
+                    if (!plugin.isEnabled()) return;
+                    // A node may have been offline while events were fanned out only to online consumers.
+                    Ledger.CACHE.clear();
+                    plugin.currencies().reload().whenComplete((ignored, reloadFailure) -> {
+                        if (reloadFailure != null) plugin.getLogger().log(Level.WARNING,
+                                "Currency cache recovery after cluster reconnect failed", Db.unwrap(reloadFailure));
+                    });
+                    for (Module module : plugin.modules().values()) {
+                        module.onClusterReconnect().whenComplete((ignored, reloadFailure) -> {
+                            if (reloadFailure != null) plugin.getLogger().log(Level.WARNING,
+                                    "Module cache recovery failed after cluster reconnect: " + module.id(),
+                                    Db.unwrap(reloadFailure));
+                        });
+                    }
+                });
+            }
         });
     }
 
