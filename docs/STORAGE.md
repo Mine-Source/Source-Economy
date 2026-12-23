@@ -12,6 +12,7 @@ No configures dos servidores contra el mismo archivo SQLite ni declares una econ
 ## Arquitectura implementada
 
 - `StorageBackend` separa la apertura/configuración de conexiones y checkpoints del coordinador `Db`.
+- `Tx.savepoint(...)`, `release(...)` y `rollbackTo(...)` usan la API JDBC `Savepoint` (`Connection.setSavepoint`, `releaseSavepoint` y `rollback(Savepoint)`), no sentencias SQL de savepoint específicas del motor.
 - `Sql.insert(...)` solicita claves generadas mediante `Statement.RETURN_GENERATED_KEYS`; ya no depende de `last_insert_rowid()` ni de una segunda consulta sobre el estado implícito de la conexión. Cada proveedor compartido deberá implementar y conservar esta semántica JDBC.
 - `SQLiteStorageBackend` conserva WAL, foreign keys, busy timeout y conexiones de lectura `query_only`.
 - Las migraciones de SQLite siguen siendo versionadas y se ejecutan antes de habilitar los módulos.
@@ -28,10 +29,11 @@ El outbox ofrece **at-least-once**, no exactly-once. Un proceso puede ejecutar u
 
 ## Requisitos antes de habilitar multiserver
 
-1. Implementar proveedores JDBC completos para MySQL/MariaDB y PostgreSQL, incluyendo migraciones y consultas específicas de cada dialecto.
-2. Portar las consultas de `Sql`, `Db`, módulos y migraciones: el código actual contiene sintaxis SQLite (`PRAGMA`, `INSERT OR IGNORE`, `last_insert_rowid()`, `AUTOINCREMENT`, triggers y `ON CONFLICT`). Verificar aislamiento, bloqueo de filas, índices únicos, precisión decimal, recuperación y orden de commits en cada motor.
-3. Activar el heartbeat y el dispatcher del outbox sobre una base compartida, con apagado limpio y leases renovables.
-4. Añadir invalidación de caché/versionado opcional mediante Redis; Pub/Sub de wake-up ya existe, pero no debe sustituir la reconciliación/polling SQL.
-5. Validar reintentos, fencing, caídas de nodos, failover y reconciliación antes de declarar soporte de clúster.
+1. Completar la capa de dialectos: `SqlDialect` declara capacidades explícitas y no reescribe SQL de forma heurística. Su presencia no implica que un motor esté habilitado.
+2. Implementar proveedores JDBC completos para MySQL/MariaDB y PostgreSQL, incluyendo migraciones y consultas específicas de cada dialecto.
+3. Portar las consultas de `Sql`, `Db`, módulos y migraciones: el código actual contiene sintaxis SQLite (`PRAGMA`, `INSERT OR IGNORE`, `last_insert_rowid()`, `AUTOINCREMENT`, triggers y `ON CONFLICT`). Verificar aislamiento, bloqueo de filas, índices únicos, precisión decimal, recuperación y orden de commits en cada motor.
+4. Activar el heartbeat y el dispatcher del outbox sobre una base compartida, con apagado limpio y leases renovables.
+5. Añadir invalidación de caché/versionado opcional mediante Redis; Pub/Sub de wake-up ya existe, pero no debe sustituir la reconciliación/polling SQL.
+6. Validar reintentos, fencing, caídas de nodos, failover y reconciliación antes de declarar soporte de clúster.
 
 Hasta completar esos puntos, la única configuración segura es `provider: sqlite` y `cluster.enabled: false`.
