@@ -511,12 +511,11 @@ final class Migrations {
         if (cur > STEPS.length) throw new SQLException("Database schema version " + cur
                 + " is newer than this plugin supports (" + STEPS.length + "); upgrade the plugin before opening this database.");
         if (cur == STEPS.length) return;
-        if (cur > 0 && db != null) {
-            if (dialect == SqlDialect.SQLITE) {
-                db.backupNow("pre-migration-v" + cur);
-            } else {
-                throw new SQLException("PostgreSQL schema upgrades require a verified native database backup; migration aborted.");
-            }
+        if (cur > 0 && dialect == SqlDialect.POSTGRESQL) {
+            throw new SQLException("PostgreSQL schema upgrades require a verified native database backup; migration aborted.");
+        }
+        if (cur > 0 && dialect == SqlDialect.SQLITE && db != null) {
+            db.backupNow("pre-migration-v" + cur);
         }
         if (cur == 0 && dialect == SqlDialect.POSTGRESQL) {
             try (Statement s = c.createStatement();
