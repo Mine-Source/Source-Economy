@@ -392,6 +392,7 @@ public final class Db {
 
         Tx tx = new Tx(c, backend.dialect());
         T r;
+        boolean commitAttempted = false;
         try {
             c.setAutoCommit(false);
             r = fn.apply(tx);
@@ -399,16 +400,22 @@ public final class Db {
                     CancellableTransaction.RUNNING, CancellableTransaction.COMMITTING)) {
                 throw new CancellationException("Transaction cancelled before commit");
             }
+            commitAttempted = true;
             c.commit();
             if (control != null) control.set(CancellableTransaction.DONE);
         } catch (Throwable t) {
             boolean rollbackSucceeded = false;
-            try {
-                c.rollback();
-                rollbackSucceeded = true;
-            } catch (Throwable rollbackFailure) {
-                t.addSuppressed(rollbackFailure);
-                plugin.getLogger().log(Level.SEVERE, "Rollback failed; database connection is being discarded", rollbackFailure);
+            if (!commitAttempted) {
+                try {
+                    c.rollback();
+                    rollbackSucceeded = true;
+                } catch (Throwable rollbackFailure) {
+                    t.addSuppressed(rollbackFailure);
+                    plugin.getLogger().log(Level.SEVERE, "Rollback failed; database connection is being discarded", rollbackFailure);
+                }
+            } else {
+                plugin.getLogger().log(Level.SEVERE,
+                        "Commit outcome is uncertain; discarding writer connection to prevent unsafe reuse", t);
             }
             if (!(t instanceof EcoException) && !(t instanceof CancellationException)) {
                 plugin.getLogger().log(Level.SEVERE, "Database error", t);
@@ -421,9 +428,9 @@ public final class Db {
                     rollbackSucceeded = false;
                 }
             }
-            if (!rollbackSucceeded) {
-                // Never re-enable auto-commit after an uncertain rollback: JDBC may commit
-                // the still-open transaction. Discard the writer connection and fail closed.
+            if (commitAttempted || !rollbackSucceeded) {
+                // A failed COMMIT has an ambiguous outcome. A failed rollback may leave
+                // pending work. Never reuse the connection or switch it back to auto-commit.
                 if (conn == c) conn = null;
                 try { c.close(); } catch (SQLException closeFailure) { t.addSuppressed(closeFailure); }
             }
