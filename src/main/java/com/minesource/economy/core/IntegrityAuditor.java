@@ -43,8 +43,11 @@ public final class IntegrityAuditor {
     private static String invalidPositiveDecimal(Tx tx, String expression) {
         return switch (tx.dialect()) {
             case SQLITE -> "CAST(" + expression + " AS NUMERIC)<=0";
-            case MYSQL, MARIADB -> "(BINARY " + expression + " NOT REGEXP '^[0-9]+([.][0-9]+){0,1}
-            case POSTGRESQL -> "CASE WHEN " + expression + " ~ '^[0-9]+([.][0-9]+){0,1}$' "
+            case MYSQL, MARIADB -> "CAST(" + expression + " AS DECIMAL(65,30))<=0";
+            case POSTGRESQL -> "CASE WHEN " + expression + " ~ '^[0-9]+([.][0-9]+){0,1}' "
+                    + "AND " + expression + " !~ '[^0-9.]' "
+                    + "AND LENGTH(" + expression + ")-LENGTH(REPLACE(" + expression + ",'.',''))<=1 "
+                    + "AND RIGHT(" + expression + ",1)<>'.' "
                     + "THEN CAST(" + expression + " AS NUMERIC)<=0 ELSE TRUE END";
         };
     }
