@@ -8,6 +8,13 @@ public final class ClusterNodeStore {
 
     public record Node(String serverId, long startedAt, long heartbeatAt, String state, String metadata) {}
 
+    /** Includes nodes for up to three configured heartbeat intervals, with a 45s floor. */
+    public static long onlineWindowMillis(SourceEconomyPlugin plugin) {
+        long seconds = Math.max(5L, Math.min(30L,
+                plugin.getConfig().getLong("database.cluster.heartbeat-seconds", 15L)));
+        return Math.max(45_000L, seconds * 3_000L);
+    }
+
     public static void heartbeat(Tx tx, String serverId, String instanceId,
                                  long startedAt, long now, long staleAfterMillis,
                                  String state, String metadata) throws SQLException {
