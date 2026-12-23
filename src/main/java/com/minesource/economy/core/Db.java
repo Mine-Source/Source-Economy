@@ -177,7 +177,7 @@ public final class Db {
         }
         backend.initialize(conn, synchronous);
         backend.configure(conn, false);
-        Migrations.run(this, conn);
+        Migrations.run(this, conn, backend.dialect());
     }
 
     /** Whether startup completed and the SQLite connection is still usable. */
