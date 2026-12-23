@@ -10,6 +10,7 @@ import com.minesource.economy.core.OperationStore;
 import com.minesource.economy.core.Msg;
 import com.minesource.economy.core.Notify;
 import com.minesource.economy.core.Sql;
+import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.Tasks;
 import com.minesource.economy.company.CompanyService;
 import com.minesource.economy.gui.Btn;
@@ -94,8 +95,6 @@ public final class SinksModule extends Module implements Listener {
     /** Periodic job: prorated upkeep and inactivity decay. Runs on the main thread, writes on the DB thread. */
     private void run(long intervalMin) {
         if (!pl.getConfig().getBoolean("sinks.enabled", false)) return;
-        long now = System.currentTimeMillis();
-        long periodKey = Math.floorDiv(now, Math.max(1L, intervalMin) * 60_000L);
         BigDecimal frac = BigDecimal.valueOf(intervalMin).divide(BigDecimal.valueOf(1440), 8, RoundingMode.HALF_UP);
         BigDecimal shopFee = set.dec("shop.per-day").multiply(frac);
         BigDecimal compFee = set.dec("company.per-day").multiply(frac);
@@ -103,10 +102,15 @@ public final class SinksModule extends Module implements Listener {
                 .max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
         BigDecimal decayPct = dailyDecay.multiply(frac).min(BigDecimal.valueOf(100));
         long inactivityDays = Math.max(0L, Math.min(36_500L, set.dec("inactivity.days").longValue()));
-        long cutoff = System.currentTimeMillis() - inactivityDays * 86_400_000L;
         BigDecimal exempt = set.dec("inactivity.exempt-below").max(BigDecimal.ZERO);
         Acct dest = dest();
         pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "sinks:run");
+            if (guard == null) return null;
+            try (guard) {
+            long databaseNow = Sql.now(tx);
+            long periodKey = Math.floorDiv(databaseNow, Math.max(1L, intervalMin) * 60_000L);
+            long cutoff = databaseNow - inactivityDays * 86_400_000L;
             String periodOperationId = "sinks-period:" + intervalMin + ":" + periodKey;
             String periodFingerprint = OperationStore.fingerprint("SINKS_PERIOD",
                     Long.toString(intervalMin), Long.toString(periodKey));
@@ -182,8 +186,8 @@ public final class SinksModule extends Module implements Listener {
 
                 if (!rows.isEmpty()) {
                     String[] last = rows.get(rows.size() - 1);
-                    Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.owner',?)", last[0]);
-                    Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.currency',?)", last[1]);
+                    Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.owner", last[0]);
+                    Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.currency", last[1]);
 
                     for (String[] r : rows) {
                         Tx.Mark mark = tx.savepoint("sinkdecay");
@@ -207,12 +211,13 @@ public final class SinksModule extends Module implements Listener {
                         }
                     }
                 } else {
-                    Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.owner','')");
-                    Sql.exec(tx, "INSERT OR REPLACE INTO meta(key,value) VALUES('sinks.inactivity.cursor.currency','')");
+                    Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.owner", "");
+                    Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.currency", "");
                 }
             }
             OperationStore.complete(tx, periodOperationId, "completed");
             return null;
+            }
         });
     }
 
