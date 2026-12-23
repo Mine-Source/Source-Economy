@@ -2,6 +2,7 @@ package com.minesource.economy.core;
 
 import java.math.BigDecimal;
 import java.util.UUID;
+import java.util.List;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -13,7 +14,25 @@ import org.bukkit.event.player.PlayerQuitEvent;
 public final class JoinListener implements Listener {
     private final SourceEconomyPlugin pl;
 
-    public JoinListener(SourceEconomyPlugin pl) { this.pl = pl; }
+    public JoinListener(SourceEconomyPlugin pl) {
+        this.pl = pl;
+        pl.track(Tasks.timer(1200L, 1200L, this::touchOnlinePlayers));
+    }
+
+    /** Keeps shared last_seen accurate for players online on any cluster node. */
+    private void touchOnlinePlayers() {
+        List<String> online = Bukkit.getOnlinePlayers().stream()
+                .map(player -> player.getUniqueId().toString()).toList();
+        if (online.isEmpty()) return;
+        pl.db().tx(tx -> {
+            long now = Sql.now(tx);
+            for (String uuid : online) {
+                Sql.exec(tx, "UPDATE players SET last_seen=? WHERE uuid=? AND last_seen<?",
+                        now, uuid, now - 30_000L);
+            }
+            return null;
+        });
+    }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent e) { prepare(e.getPlayer()); }
