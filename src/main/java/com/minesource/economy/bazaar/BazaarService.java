@@ -90,6 +90,7 @@ public final class BazaarService {
     public ItemStack template(String product) {
         ItemStack cached = itemTemplates.get(product);
         if (cached != null) return cached.clone();
+        if (product != null && product.startsWith("ITEM_")) throw new EcoException("item-data-corrupt");
         return new ItemStack(mat(product));
     }
 
