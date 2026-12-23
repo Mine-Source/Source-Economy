@@ -237,7 +237,11 @@ final class ClusterCoordinator {
                         polling.set(false);
                         return;
                     }
-                    Tasks.sync(() -> dispatch(delivery));
+                    try {
+                        Tasks.sync(() -> dispatch(delivery));
+                    } catch (RuntimeException schedulingFailure) {
+                        retry(delivery, schedulingFailure);
+                    }
                 });
     }
 
