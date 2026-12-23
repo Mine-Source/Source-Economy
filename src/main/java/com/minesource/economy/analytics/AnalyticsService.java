@@ -74,7 +74,7 @@ public final class AnalyticsService {
             return rows;
         }).whenComplete((rows, readFailure) -> {
             if (readFailure != null) {
-                pl.getLogger().log(Level.WARNING, "Analytics snapshot read failed; previous snapshot retained.", SourceEconomyPlugin.dbCause(readFailure));
+                pl.getLogger().log(Level.WARNING, "Analytics snapshot read failed; previous snapshot retained.", com.minesource.economy.core.Db.unwrap(readFailure));
                 return;
             }
             pl.db().tx(tx -> {
@@ -87,7 +87,7 @@ public final class AnalyticsService {
                 Sql.exec(tx, "DELETE FROM analytics WHERE ts<?", now - 90L * 86_400_000L);
                 return null;
             }).whenComplete((ignored, writeFailure) -> {
-                if (writeFailure != null) pl.getLogger().log(Level.WARNING, "Analytics snapshot persistence failed.", SourceEconomyPlugin.dbCause(writeFailure));
+                if (writeFailure != null) pl.getLogger().log(Level.WARNING, "Analytics snapshot persistence failed.", com.minesource.economy.core.Db.unwrap(writeFailure));
             });
         });
     }
