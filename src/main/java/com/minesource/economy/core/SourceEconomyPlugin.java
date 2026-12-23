@@ -171,6 +171,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
             try { m.disable(); } catch (Exception | LinkageError t) { getLogger().warning("Module " + m.id() + " disable: " + t); }
         }
         getServer().getServicesManager().unregisterAll(this);
+        com.minesource.economy.market.MarketHub.reset();
         if (db != null) {
             if (getConfig().getBoolean("database.backup.on-shutdown", false)) {
                 try { db.backup("economy-shutdown").get(30, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { getLogger().warning("Backup de apagado falló: " + e); }
