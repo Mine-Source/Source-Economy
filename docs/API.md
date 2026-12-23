@@ -56,6 +56,8 @@ economy.getTreasuryBalance(adminPlayer, currency);
 
 ## Idempotent money operations and typed failures
 
+**Trust boundary:** the ServicesManager API is a privileged server-side integration surface. Only install trusted plugins; integrations with access to deposit/withdraw can explicitly create or destroy money. Never forward these methods to player-controlled commands, web requests, or untrusted scripts without your own authorization layer.
+
 Legacy deposit, withdraw and transfer methods still return CompletableFuture<Boolean> for compatibility. New integrations should prefer the detailed methods:
 
 ```java
