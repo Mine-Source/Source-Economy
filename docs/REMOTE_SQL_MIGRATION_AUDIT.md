@@ -261,7 +261,10 @@ Se corrigió el ciclo de vida de conexiones: si falla la configuración de una c
 ## Verificación posterior del esquema remoto
 
 Se añadió `StorageBackend.verifySchema(Connection)`, invocado por `Db.open()` después de las migraciones. SQLite conserva su ruta de integridad propia; los proveedores remotos incluyen verificaciones fail-closed para el esquema que se haya creado:
+- MySQL/MariaDB y PostgreSQL: deben existir todas las tablas y columnas derivadas del catálogo de migraciones.
 - MySQL/MariaDB: todas las tablas base del catálogo deben usar InnoDB.
+- MySQL/MariaDB: se rechazan collations de texto case-insensitive para preservar la igualdad sensible a mayúsculas de SQLite.
+- PostgreSQL: se rechazan collations no deterministas que podrían alterar igualdad textual.
 - MySQL/MariaDB: ninguna columna `TEXT`/variación `TEXT` puede formar parte de una clave única, ya que los índices de prefijo no preservan la misma unicidad.
 - MySQL/MariaDB: las columnas de cada FK deben coincidir en tipo completo y collation con sus columnas referenciadas.
 - PostgreSQL: no se acepta ninguna constraint no validada, trigger de usuario deshabilitado/limitado al modo replica ni la ausencia de cualquiera de los triggers de integridad requeridos por el catálogo, ni que un trigger requerido apunte a otra tabla o función.
