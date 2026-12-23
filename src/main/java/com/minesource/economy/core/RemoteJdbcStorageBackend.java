@@ -44,17 +44,71 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
     }
 
+
+    private void verifyServerCapabilities(java.sql.DatabaseMetaData metadata) throws SQLException {
+        String product = metadata.getDatabaseProductName();
+        String version = metadata.getDatabaseProductVersion();
+        String expected = switch (dialect()) {
+            case MYSQL -> "mysql";
+            case MARIADB -> "mariadb";
+            case POSTGRESQL -> "postgresql";
+            case SQLITE -> throw new SQLException("Remote JDBC backend cannot use the SQLite dialect.");
+        };
+        if (product == null || !product.toLowerCase(java.util.Locale.ROOT).contains(expected)) {
+            throw new SQLException(id() + " JDBC driver connected to an unexpected database product: " + product);
+        }
+
+        int major = metadata.getDatabaseMajorVersion();
+        int minor = metadata.getDatabaseMinorVersion();
+        int minimumMajor = switch (dialect()) {
+            case MYSQL -> 8;
+            case MARIADB -> 10;
+            case POSTGRESQL -> 12;
+            case SQLITE -> Integer.MAX_VALUE;
+        };
+        int minimumMinor = switch (dialect()) {
+            case MYSQL, POSTGRESQL -> 0;
+            case MARIADB -> 2;
+            case SQLITE -> Integer.MAX_VALUE;
+        };
+        if (major < minimumMajor || major == minimumMajor && minor < minimumMinor) {
+            throw new SQLException(id() + " server version " + version
+                    + " is below the minimum supported version " + minimumMajor + "." + minimumMinor + ".");
+        }
+        if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
+            int patch = firstPatchVersion(version, major, minor);
+            boolean checkEnforcementVersion = major == 8 && minor == 0 && patch >= 0 && patch < 16
+                    || dialect() == SqlDialect.MARIADB && major == 10 && minor == 2 && patch >= 0 && patch < 1;
+            boolean ambiguousPatch = patch < 0
+                    && (major == 8 && minor == 0 || dialect() == SqlDialect.MARIADB && major == 10 && minor == 2);
+            if (checkEnforcementVersion || ambiguousPatch) {
+                throw new SQLException(id() + " server version " + version
+                        + " cannot be confirmed to enforce CHECK constraints required by the economy schema.");
+            }
+        }
+        if (!metadata.supportsIntegrityEnhancementFacility()) {
+            throw new SQLException(id() + " JDBC metadata does not confirm support for SQL integrity constraints.");
+        }
+        if (!metadata.supportsTransactions() || !metadata.supportsSavepoints()
+                || !metadata.supportsTransactionIsolationLevel(Connection.TRANSACTION_READ_COMMITTED)) {
+            throw new SQLException(id() + " does not expose the required transaction, savepoint and READ_COMMITTED capabilities.");
+        }
+        if (!metadata.supportsAlterTableWithAddColumn()) {
+            throw new SQLException(id() + " does not support ALTER TABLE ADD COLUMN required by schema migrations.");
+        }
+    }
+
+    private static int firstPatchVersion(String version, int major, int minor) {
+        if (version == null) return -1;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+                "(?:^|[^0-9])" + major + "\\." + minor + "\\.(\\d+)(?:[^0-9]|$)")
+                .matcher(version);
+        return matcher.find() ? Integer.parseInt(matcher.group(1)) : -1;
+    }
+
     @Override public void initialize(Connection connection, String ignored) throws SQLException {
         java.sql.DatabaseMetaData metadata = connection.getMetaData();
-        if (!metadata.supportsTransactions()) {
-            throw new SQLException(id() + " must support JDBC transactions for economic writes.");
-        }
-        if (!metadata.supportsSavepoints()) {
-            throw new SQLException(id() + " must support JDBC savepoints for safe nested operations.");
-        }
-        if (!metadata.supportsTransactionIsolationLevel(Connection.TRANSACTION_READ_COMMITTED)) {
-            throw new SQLException(id() + " does not support the required READ_COMMITTED isolation level.");
-        }
+        verifyServerCapabilities(metadata);
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
         if (connection.getTransactionIsolation() != Connection.TRANSACTION_READ_COMMITTED) {
             throw new SQLException(id() + " did not apply READ_COMMITTED transaction isolation.");
