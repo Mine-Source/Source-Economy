@@ -37,25 +37,26 @@ final class ClusterCoordinator {
     static ClusterCoordinator startIfEnabled(SourceEconomyPlugin plugin) {
         if (!plugin.getConfig().getBoolean("database.cluster.enabled", false)) return null;
         ClusterCoordinator coordinator = new ClusterCoordinator(plugin);
-        if (plugin.getConfig().getBoolean("database.redis.enabled", false)) {
-            try {
-                coordinator.redisBus = new RedisSignalBus(plugin, coordinator::poll);
-                coordinator.redisBus.start();
-                plugin.getLogger().info("Redis Pub/Sub wake-up enabled; SQL remains the source of truth.");
-            } catch (RuntimeException invalidRedisConfig) {
-                plugin.getLogger().log(Level.WARNING, "Redis configuration is invalid; continuing with SQL outbox polling.", invalidRedisConfig);
+        try {
+            if (plugin.getConfig().getBoolean("database.redis.enabled", false)) {
+                try {
+                    coordinator.redisBus = new RedisSignalBus(plugin, coordinator::poll);
+                    coordinator.redisBus.start();
+                    plugin.getLogger().info("Redis Pub/Sub wake-up enabled; SQL remains the source of truth.");
+                } catch (RuntimeException invalidRedisConfig) {
+                    plugin.getLogger().log(Level.WARNING, "Redis configuration is invalid; continuing with SQL outbox polling.", invalidRedisConfig);
+                }
             }
-        }
-        long heartbeatTicks = Math.max(100L, coordinator.heartbeatMillis / 50L);
-        coordinator.heartbeatTask = Tasks.timer(1L, heartbeatTicks, coordinator::heartbeat);
-        coordinator.pollTask = Tasks.timer(20L, 20L, coordinator::poll);
-        coordinator.cleanupTask = Tasks.timer(1_200L, 1_200L, coordinator::cleanup);
-        plugin.track(coordinator.heartbeatTask);
-        plugin.track(coordinator.pollTask);
-        plugin.track(coordinator.cleanupTask);
-        coordinator.heartbeat();
-        coordinator.poll();
-        return coordinator;
+            long heartbeatTicks = Math.max(100L, coordinator.heartbeatMillis / 50L);
+            coordinator.heartbeatTask = Tasks.timer(1L, heartbeatTicks, coordinator::heartbeat);
+            coordinator.pollTask = Tasks.timer(20L, 20L, coordinator::poll);
+            coordinator.cleanupTask = Tasks.timer(1_200L, 1_200L, coordinator::cleanup);
+            plugin.track(coordinator.heartbeatTask);
+            plugin.track(coordinator.pollTask);
+            plugin.track(coordinator.cleanupTask);
+            coordinator.heartbeat();
+            coordinator.poll();
+            return coordinator;
     }
 
     void publishWakeup(String eventId) {
