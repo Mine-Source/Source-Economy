@@ -459,7 +459,20 @@ final class Migrations {
 
     static int currentVersion() { return STEPS.length; }
 
+    /** Legacy SQLite entry point retained for existing migration callers. */
     static void run(Db db, Connection c) throws SQLException {
+        run(db, c, SqlDialect.SQLITE);
+    }
+
+    /**
+     * Executes only the migration set explicitly authored for the supplied dialect.
+     * Never let a newly registered remote backend accidentally run SQLite DDL.
+     */
+    static void run(Db db, Connection c, SqlDialect dialect) throws SQLException {
+        if (dialect != SqlDialect.SQLITE) {
+            throw new SQLException("No complete migration set exists for SQL dialect '"
+                    + (dialect == null ? "null" : dialect.id()) + "'; refusing to modify the database.");
+        }
         try (Statement s = c.createStatement()) {
             s.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)");
         }
