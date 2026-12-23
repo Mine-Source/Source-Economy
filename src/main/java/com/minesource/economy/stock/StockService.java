@@ -54,7 +54,7 @@ public final class StockService {
             @Override public void refund(Tx tx, UUID owner, String product, int qty) throws SQLException { addHolding(tx, owner.toString(), product, qty, null); }
 
             @Override public void onFill(Tx tx, String product, UUID buyer, UUID seller, BigDecimal price, int qty) throws SQLException {
-                Sql.exec(tx, "INSERT INTO stock_trades(ts,company,buyer,seller,price,qty) VALUES(?,?,?,?,?,?)", System.currentTimeMillis(), product, buyer, seller, price, qty);
+                Sql.exec(tx, "INSERT INTO stock_trades(ts,company,buyer,seller,price,qty) VALUES(?,?,?,?,?,?)", Sql.now(tx), product, buyer, seller, price, qty);
                 String cur = companies.cur(product);
                 Notify.to(tx, buyer, "stock-fill-buy", qty, product.toUpperCase(), Money.fmt(cur, price));
                 Notify.to(tx, seller, "stock-fill-sell", qty, product.toUpperCase(), Money.fmt(cur, price));
@@ -93,14 +93,14 @@ public final class StockService {
 
     // ---------- reads ----------
     private BigDecimal change24(Tx tx, Company c) throws SQLException {
-        BigDecimal old = Sql.one(tx, "SELECT price FROM stock_history WHERE company=? AND ts<=? ORDER BY ts DESC LIMIT 1", rs -> new BigDecimal(rs.getString(1)), c.id(), System.currentTimeMillis() - 86_400_000L);
+        BigDecimal old = Sql.one(tx, "SELECT price FROM stock_history WHERE company=? AND ts<=? ORDER BY ts DESC LIMIT 1", rs -> new BigDecimal(rs.getString(1)), c.id(), Sql.now(tx) - 86_400_000L);
         if (old == null) old = c.prevPrice();
         if (old.signum() <= 0) return BigDecimal.ZERO;
         return c.price().subtract(old).multiply(BigDecimal.valueOf(100)).divide(old, 2, RoundingMode.HALF_UP);
     }
 
     private long volume24(Tx tx, String company) throws SQLException {
-        Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE company=? AND seller<>'IPO' AND ts>?", rs -> rs.getLong(1), company, System.currentTimeMillis() - 86_400_000L);
+        Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE company=? AND seller<>'IPO' AND ts>?", rs -> rs.getLong(1), company, Sql.now(tx) - 86_400_000L);
         return v == null ? 0 : v;
     }
 
@@ -222,9 +222,9 @@ public final class StockService {
                     qty, company, qty);
             if (remaining != 1) throw new EcoException("ipo-unavailable");
             Sql.exec(tx, "INSERT INTO stock_trades(ts,company,buyer,seller,price,qty,operation_id) VALUES(?,?,?,?,?,?,?)",
-                    System.currentTimeMillis(), company, u, "IPO", c.ipoPrice(), qty, operationId);
+                    Sql.now(tx), company, u, "IPO", c.ipoPrice(), qty, operationId);
             Sql.exec(tx, "INSERT INTO company_ledger(company,ts,kind,amount,note) VALUES(?,?,'INVEST',?,?)",
-                    company, System.currentTimeMillis(), cost, "IPO " + qty + " acciones");
+                    company, Sql.now(tx), cost, "IPO " + qty + " acciones");
             OperationStore.complete(tx, operationId, cost.toPlainString());
             return cost;
         });
@@ -425,7 +425,7 @@ public final class StockService {
             BigDecimal old = Sql.one(tx, "SELECT value FROM stock_index WHERE ts<=? ORDER BY ts DESC LIMIT 1", rs -> new BigDecimal(rs.getString(1)), now - 86_400_000L);
             if (old == null && !h.isEmpty()) old = h.get(0);
             BigDecimal ch = old == null || old.signum() == 0 ? BigDecimal.ZERO : cur.subtract(old).multiply(BigDecimal.valueOf(100)).divide(old, 2, RoundingMode.HALF_UP);
-            Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE seller<>'IPO' AND ts>?", rs -> rs.getLong(1), Sql.now(tx) - 86_400_000L);
+            Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE seller<>'IPO' AND ts>?", rs -> rs.getLong(1), now - 86_400_000L);
             return new IndexInfo(cur, ch, v == null ? 0 : v, h);
         });
     }
