@@ -148,6 +148,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE'");
             verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
                     + "WHERE table_schema=DATABASE()");
+            verifyRequiredIndexes(connection, "SELECT DISTINCT index_name FROM information_schema.statistics "
+                    + "WHERE table_schema=DATABASE()");
             verifyTransactionalStorageEngines(connection);
             verifyCaseSensitiveTextCollation(connection);
             verifyIndexedTextColumns(connection);
@@ -158,6 +160,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE table_schema=current_schema() AND table_type='BASE TABLE'");
             verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
                     + "WHERE table_schema=current_schema()");
+            verifyRequiredIndexes(connection, "SELECT indexname FROM pg_indexes WHERE schemaname=current_schema()");
             verifyPostgreSqlConstraints(connection);
         }
     }
@@ -196,6 +199,20 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     throw new SQLException(id() + " is missing required column '"
                             + expected.getKey() + "." + column + "'; refusing to start with an incomplete schema.");
                 }
+            }
+        }
+    }
+
+    private void verifyRequiredIndexes(Connection connection, String query) throws SQLException {
+        java.util.Set<String> actual = new java.util.HashSet<>();
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) actual.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+        }
+        for (String expected : Migrations.expectedIndexNames()) {
+            if (!actual.contains(expected)) {
+                throw new SQLException(id() + " is missing required index '" + expected
+                        + "'; refusing to start with an incomplete schema.");
             }
         }
     }
