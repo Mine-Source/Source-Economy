@@ -51,7 +51,7 @@ Backups are also created at startup and before migrations/restores. The database
 | database.redis.enabled | false | Optional Pub/Sub wake-up signal, started only when `database.cluster.enabled` is true. SQL outbox remains authoritative; Redis does not store balances or provide a distributed cache. |
 | database.redis.host / port | 127.0.0.1 / 6379 | Redis endpoint. |
 | database.redis.username / password | empty | Optional Redis ACL credentials. |
-| database.redis.database | 0 | Redis logical database. |
+| database.redis.database | 0 | Redis logical database (0–15). |
 | database.redis.tls | false | Enables TLS with certificate and hostname verification. |
 | database.redis.channel | sourceeconomy:cluster | Pub/Sub channel. |
 
