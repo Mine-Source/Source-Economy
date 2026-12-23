@@ -47,10 +47,7 @@ enum SqlDialect {
             throw new IllegalArgumentException("An INSERT statement is required");
         }
         if (this == SQLITE) return insertSql.replaceFirst("(?i)^\\s*INSERT\\s+", "INSERT OR IGNORE ");
-        if (this == MYSQL || this == MARIADB) {
-            return insertSql.replaceFirst("(?i)^\\s*INSERT\\s+", "INSERT IGNORE ");
-        }
-        throw new UnsupportedOperationException("PostgreSQL conflict handling requires an explicit ON CONFLICT target.");
+        throw new UnsupportedOperationException("Idempotent inserts require an explicit conflict target for every SQL dialect.");
     }
 
     /**
