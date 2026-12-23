@@ -260,8 +260,6 @@ public final class BankService {
         long intervalMinutes = Math.max(1440L, Math.min(525600L,
                 pl.getConfig().getLong("bank.interest.interval-minutes", 1440L)));
         long intervalMillis = intervalMinutes * 60_000L;
-        long now = System.currentTimeMillis();
-        long periodKey = Math.floorDiv(now, intervalMillis);
 
         BigDecimal personalRate = Money.dec(pl.getConfig().getString("bank.interest.personal-percent", "0.02"), BigDecimal.ZERO)
                 .max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
@@ -276,6 +274,8 @@ public final class BankService {
                 || (personalRate.signum() <= 0 && sharedRate.signum() <= 0)) return;
 
         pl.db().tx(tx -> {
+            long now = Sql.now(tx);
+            long periodKey = Math.floorDiv(now, intervalMillis);
             List<Account> accounts = new ArrayList<>(Sql.list(tx,
                     SEL + "'' AS role FROM bank_accounts a WHERE a.interest_enabled=1 ORDER BY a.id",
                     BankService::map));
