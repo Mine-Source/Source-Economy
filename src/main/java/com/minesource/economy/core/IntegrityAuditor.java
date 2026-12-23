@@ -651,7 +651,7 @@ public final class IntegrityAuditor {
 
     private static void resolveFinding(Tx tx, String key) throws SQLException {
         Sql.exec(tx, "UPDATE economy_integrity_findings SET resolved_at=? WHERE finding_key=? AND resolved_at IS NULL",
-                System.currentTimeMillis(), key);
+                Sql.now(tx), key);
     }
 }
  OR "
@@ -664,7 +664,7 @@ public final class IntegrityAuditor {
 
     private static void audit(SourceEconomyPlugin plugin) {
         if (!plugin.isEnabled() || !RUNNING.compareAndSet(false, true)) return;
-        long now = System.currentTimeMillis();
+        long now = Sql.now(tx);
         // Each reconciliation family is a separate low-priority transaction. Economic
         // writes can run between audit batches instead of waiting behind one long scan.
         CompletableFuture<Void> work = CompletableFuture.completedFuture(null)
@@ -761,7 +761,7 @@ public final class IntegrityAuditor {
             } catch (RuntimeException invalid) {
                 reportFinding(tx, "escrow-invalid-reservation:" + account + ":" + row.rowId(),
                         "escrow-reservation", "Invalid " + account + " reservation row " + row.rowId()
-                                + "; it was excluded from expected escrow totals and retained for manual review.", System.currentTimeMillis());
+                                + "; it was excluded from expected escrow totals and retained for manual review.", Sql.now(tx));
             }
         }
     }
@@ -1238,7 +1238,7 @@ public final class IntegrityAuditor {
 
     private static void resolveFinding(Tx tx, String key) throws SQLException {
         Sql.exec(tx, "UPDATE economy_integrity_findings SET resolved_at=? WHERE finding_key=? AND resolved_at IS NULL",
-                System.currentTimeMillis(), key);
+                Sql.now(tx), key);
     }
 }
  OR "
@@ -1250,7 +1250,7 @@ public final class IntegrityAuditor {
 
     private static void audit(SourceEconomyPlugin plugin) {
         if (!plugin.isEnabled() || !RUNNING.compareAndSet(false, true)) return;
-        long now = System.currentTimeMillis();
+        long now = Sql.now(tx);
         // Each reconciliation family is a separate low-priority transaction. Economic
         // writes can run between audit batches instead of waiting behind one long scan.
         CompletableFuture<Void> work = CompletableFuture.completedFuture(null)
@@ -1347,7 +1347,7 @@ public final class IntegrityAuditor {
             } catch (RuntimeException invalid) {
                 reportFinding(tx, "escrow-invalid-reservation:" + account + ":" + row.rowId(),
                         "escrow-reservation", "Invalid " + account + " reservation row " + row.rowId()
-                                + "; it was excluded from expected escrow totals and retained for manual review.", System.currentTimeMillis());
+                                + "; it was excluded from expected escrow totals and retained for manual review.", Sql.now(tx));
             }
         }
     }
@@ -1824,7 +1824,7 @@ public final class IntegrityAuditor {
 
     private static void resolveFinding(Tx tx, String key) throws SQLException {
         Sql.exec(tx, "UPDATE economy_integrity_findings SET resolved_at=? WHERE finding_key=? AND resolved_at IS NULL",
-                System.currentTimeMillis(), key);
+                Sql.now(tx), key);
     }
 }
  "
@@ -1839,7 +1839,7 @@ public final class IntegrityAuditor {
 
     private static void audit(SourceEconomyPlugin plugin) {
         if (!plugin.isEnabled() || !RUNNING.compareAndSet(false, true)) return;
-        long now = System.currentTimeMillis();
+        long now = Sql.now(tx);
         // Each reconciliation family is a separate low-priority transaction. Economic
         // writes can run between audit batches instead of waiting behind one long scan.
         CompletableFuture<Void> work = CompletableFuture.completedFuture(null)
@@ -1936,7 +1936,7 @@ public final class IntegrityAuditor {
             } catch (RuntimeException invalid) {
                 reportFinding(tx, "escrow-invalid-reservation:" + account + ":" + row.rowId(),
                         "escrow-reservation", "Invalid " + account + " reservation row " + row.rowId()
-                                + "; it was excluded from expected escrow totals and retained for manual review.", System.currentTimeMillis());
+                                + "; it was excluded from expected escrow totals and retained for manual review.", Sql.now(tx));
             }
         }
     }
@@ -2413,7 +2413,7 @@ public final class IntegrityAuditor {
 
     private static void resolveFinding(Tx tx, String key) throws SQLException {
         Sql.exec(tx, "UPDATE economy_integrity_findings SET resolved_at=? WHERE finding_key=? AND resolved_at IS NULL",
-                System.currentTimeMillis(), key);
+                Sql.now(tx), key);
     }
 }
  OR "
@@ -2429,7 +2429,7 @@ public final class IntegrityAuditor {
 
     private static void audit(SourceEconomyPlugin plugin) {
         if (!plugin.isEnabled() || !RUNNING.compareAndSet(false, true)) return;
-        long now = System.currentTimeMillis();
+        long now = Sql.now(tx);
         // Each reconciliation family is a separate low-priority transaction. Economic
         // writes can run between audit batches instead of waiting behind one long scan.
         CompletableFuture<Void> work = CompletableFuture.completedFuture(null)
@@ -2526,7 +2526,7 @@ public final class IntegrityAuditor {
             } catch (RuntimeException invalid) {
                 reportFinding(tx, "escrow-invalid-reservation:" + account + ":" + row.rowId(),
                         "escrow-reservation", "Invalid " + account + " reservation row " + row.rowId()
-                                + "; it was excluded from expected escrow totals and retained for manual review.", System.currentTimeMillis());
+                                + "; it was excluded from expected escrow totals and retained for manual review.", Sql.now(tx));
             }
         }
     }
@@ -3003,7 +3003,7 @@ public final class IntegrityAuditor {
 
     private static void resolveFinding(Tx tx, String key) throws SQLException {
         Sql.exec(tx, "UPDATE economy_integrity_findings SET resolved_at=? WHERE finding_key=? AND resolved_at IS NULL",
-                System.currentTimeMillis(), key);
+                Sql.now(tx), key);
     }
 }
  OR "
@@ -3016,7 +3016,7 @@ public final class IntegrityAuditor {
 
     private static void audit(SourceEconomyPlugin plugin) {
         if (!plugin.isEnabled() || !RUNNING.compareAndSet(false, true)) return;
-        long now = System.currentTimeMillis();
+        long now = Sql.now(tx);
         // Each reconciliation family is a separate low-priority transaction. Economic
         // writes can run between audit batches instead of waiting behind one long scan.
         CompletableFuture<Void> work = CompletableFuture.completedFuture(null)
@@ -3113,7 +3113,7 @@ public final class IntegrityAuditor {
             } catch (RuntimeException invalid) {
                 reportFinding(tx, "escrow-invalid-reservation:" + account + ":" + row.rowId(),
                         "escrow-reservation", "Invalid " + account + " reservation row " + row.rowId()
-                                + "; it was excluded from expected escrow totals and retained for manual review.", System.currentTimeMillis());
+                                + "; it was excluded from expected escrow totals and retained for manual review.", Sql.now(tx));
             }
         }
     }
@@ -3590,7 +3590,7 @@ public final class IntegrityAuditor {
 
     private static void resolveFinding(Tx tx, String key) throws SQLException {
         Sql.exec(tx, "UPDATE economy_integrity_findings SET resolved_at=? WHERE finding_key=? AND resolved_at IS NULL",
-                System.currentTimeMillis(), key);
+                Sql.now(tx), key);
     }
 }
  OR "
@@ -3602,7 +3602,7 @@ public final class IntegrityAuditor {
 
     private static void audit(SourceEconomyPlugin plugin) {
         if (!plugin.isEnabled() || !RUNNING.compareAndSet(false, true)) return;
-        long now = System.currentTimeMillis();
+        long now = Sql.now(tx);
         // Each reconciliation family is a separate low-priority transaction. Economic
         // writes can run between audit batches instead of waiting behind one long scan.
         CompletableFuture<Void> work = CompletableFuture.completedFuture(null)
@@ -3699,7 +3699,7 @@ public final class IntegrityAuditor {
             } catch (RuntimeException invalid) {
                 reportFinding(tx, "escrow-invalid-reservation:" + account + ":" + row.rowId(),
                         "escrow-reservation", "Invalid " + account + " reservation row " + row.rowId()
-                                + "; it was excluded from expected escrow totals and retained for manual review.", System.currentTimeMillis());
+                                + "; it was excluded from expected escrow totals and retained for manual review.", Sql.now(tx));
             }
         }
     }
@@ -4176,7 +4176,7 @@ public final class IntegrityAuditor {
 
     private static void resolveFinding(Tx tx, String key) throws SQLException {
         Sql.exec(tx, "UPDATE economy_integrity_findings SET resolved_at=? WHERE finding_key=? AND resolved_at IS NULL",
-                System.currentTimeMillis(), key);
+                Sql.now(tx), key);
     }
 }
  "
@@ -4191,7 +4191,7 @@ public final class IntegrityAuditor {
 
     private static void audit(SourceEconomyPlugin plugin) {
         if (!plugin.isEnabled() || !RUNNING.compareAndSet(false, true)) return;
-        long now = System.currentTimeMillis();
+        long now = Sql.now(tx);
         // Each reconciliation family is a separate low-priority transaction. Economic
         // writes can run between audit batches instead of waiting behind one long scan.
         CompletableFuture<Void> work = CompletableFuture.completedFuture(null)
@@ -4288,7 +4288,7 @@ public final class IntegrityAuditor {
             } catch (RuntimeException invalid) {
                 reportFinding(tx, "escrow-invalid-reservation:" + account + ":" + row.rowId(),
                         "escrow-reservation", "Invalid " + account + " reservation row " + row.rowId()
-                                + "; it was excluded from expected escrow totals and retained for manual review.", System.currentTimeMillis());
+                                + "; it was excluded from expected escrow totals and retained for manual review.", Sql.now(tx));
             }
         }
     }
@@ -4765,6 +4765,6 @@ public final class IntegrityAuditor {
 
     private static void resolveFinding(Tx tx, String key) throws SQLException {
         Sql.exec(tx, "UPDATE economy_integrity_findings SET resolved_at=? WHERE finding_key=? AND resolved_at IS NULL",
-                System.currentTimeMillis(), key);
+                Sql.now(tx), key);
     }
 }
