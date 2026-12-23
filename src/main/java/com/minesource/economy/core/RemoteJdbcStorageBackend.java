@@ -45,7 +45,20 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     @Override public void initialize(Connection connection, String ignored) throws SQLException {
+        java.sql.DatabaseMetaData metadata = connection.getMetaData();
+        if (!metadata.supportsTransactions()) {
+            throw new SQLException(id() + " must support JDBC transactions for economic writes.");
+        }
+        if (!metadata.supportsSavepoints()) {
+            throw new SQLException(id() + " must support JDBC savepoints for safe nested operations.");
+        }
+        if (!metadata.supportsTransactionIsolationLevel(Connection.TRANSACTION_READ_COMMITTED)) {
+            throw new SQLException(id() + " does not support the required READ_COMMITTED isolation level.");
+        }
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+        if (connection.getTransactionIsolation() != Connection.TRANSACTION_READ_COMMITTED) {
+            throw new SQLException(id() + " did not apply READ_COMMITTED transaction isolation.");
+        }
         connection.setAutoCommit(true);
     }
 
