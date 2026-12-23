@@ -46,6 +46,7 @@ public final class Ledger {
         Sql.exec(tx, "INSERT INTO balances(owner_type,owner_id,currency,amount) VALUES(?,?,?,?) ON CONFLICT(owner_type,owner_id,currency) DO UPDATE SET amount=excluded.amount",
                 a.type(), a.id(), cur, now);
         tx.cache(a.key(cur), now);
+        enqueueClusterCacheInvalidation(tx, a, cur);
         return now;
     }
 
@@ -57,6 +58,25 @@ public final class Ledger {
         Sql.exec(tx, "INSERT INTO balances(owner_type,owner_id,currency,amount) VALUES(?,?,?,?) ON CONFLICT(owner_type,owner_id,currency) DO UPDATE SET amount=excluded.amount",
                 a.type(), a.id(), cur, v);
         tx.cache(a.key(cur), v);
+        enqueueClusterCacheInvalidation(tx, a, cur);
+    }
+
+
+    /**
+     * Invalidates other instances' in-memory balance views in the same transaction
+     * as the balance write. SQL remains authoritative; a lost wake-up is recovered
+     * by the durable per-node outbox polling.
+     */
+    private static void enqueueClusterCacheInvalidation(Tx tx, Acct account, String currency) throws SQLException {
+        SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
+        if (plugin == null || !plugin.getConfig().getBoolean("database.cluster.enabled", false)) return;
+        long now = System.currentTimeMillis();
+        String serverId = plugin.getConfig().getString("database.cluster.server-id", "").trim();
+        ClusterNodeStore.touchOnline(tx, serverId, now);
+        String eventId = "balance-cache:" + UUID.randomUUID();
+        OutboxStore.enqueue(tx, eventId, "BALANCE_INVALIDATE", account.key(currency), now, now);
+        OutboxStore.fanOutToOnlineNodes(tx, eventId, now, 45_000L);
+        tx.afterCommit(() -> plugin.signalClusterEvent(eventId));
     }
 
     public static void record(Tx tx, String type, Acct from, Acct to, String cur, BigDecimal amt, BigDecimal fee, BigDecimal tax, String note) throws SQLException {
