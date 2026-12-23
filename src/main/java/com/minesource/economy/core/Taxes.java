@@ -15,7 +15,7 @@ public final class Taxes {
     public record Bracket(long id, String kind, String currency, BigDecimal min, BigDecimal ratePct) {}
 
     public static List<Bracket> brackets(Tx tx, String kind, String cur) throws SQLException {
-        List<Bracket> l = Sql.list(tx, "SELECT * FROM tax_brackets WHERE kind=? AND currency IN (?, '*') ORDER BY CAST(min_amount AS REAL)",
+        List<Bracket> l = Sql.list(tx, "SELECT * FROM tax_brackets WHERE kind=? AND currency IN (?, '*')",
                 rs -> new Bracket(rs.getLong("id"), rs.getString("kind"), rs.getString("currency"), Money.dec(rs.getString("min_amount"), BigDecimal.ZERO), Money.dec(rs.getString("rate"), BigDecimal.ZERO)), kind, cur);
         l.sort((a, b) -> a.min().compareTo(b.min()));
         return l;
