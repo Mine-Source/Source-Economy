@@ -47,6 +47,11 @@ public class SourceEconomyPlugin extends JavaPlugin {
 
     public Db db() { return db; }
     public Currencies currencies() { return currencies; }
+
+    long clusterOnlineWindowMillis() {
+        ClusterCoordinator active = cluster;
+        return active == null ? ClusterNodeStore.onlineWindowMillis(this) : active.onlineWindowMillis();
+    }
     public AdminHub hub() { return hub; }
     public Map<String, Module> modules() { return modules; }
 
