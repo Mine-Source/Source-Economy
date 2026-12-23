@@ -149,7 +149,7 @@ final class PostgreSqlMigrationDialect {
     }
 
     private static String globToRegex(String glob) throws SQLException {
-        StringBuilder regex = new StringBuilder("^");
+        StringBuilder regex = new StringBuilder("(?s)^");
         for (int i = 0; i < glob.length(); i++) {
             char ch = glob.charAt(i);
             if (ch == '*') {
