@@ -105,11 +105,11 @@ final class PostgreSqlMigrationDialect {
     }
 
     private static void assertPortable(String translated, String source) throws SQLException {
-        if (translated.matches("(?is).*\\\\b(?:AUTOINCREMENT|GLOB|PRAGMA|IFNULL|RAISE\\\\s*\\\\(|sqlite_master|REPLACE\\\\s+INTO|INSERT\\\\s+OR\\\\s+(?:IGNORE|REPLACE))\\\\b.*")
-                || translated.matches("(?is).*\\\\bCOLLATE\\\\s+NOCASE\\\\b.*")
-                || translated.matches("(?is).*\\\\bIS\\\\s+NOT\\\\s+(?!NULL\\\\b).*")
-                || translated.matches("(?is).*\\\\bMAX\\\\s*\\\\([^(),]+,.*")
-                || translated.matches("(?is).*\\\\bprintf\\\\s*\\\\(.*")) {
+        if (translated.matches("(?is).*\\b(?:AUTOINCREMENT|GLOB|PRAGMA|IFNULL|RAISE\\s*\\(|sqlite_master|REPLACE\\s+INTO|INSERT\\s+OR\\s+(?:IGNORE|REPLACE))\\b.*")
+                || translated.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*")
+                || translated.matches("(?is).*\\bIS\\s+NOT\\s+(?!NULL\\b).*")
+                || translated.matches("(?is).*\\bMAX\\s*\\([^(),]+,.*")
+                || translated.matches("(?is).*\\bprintf\\s*\\(.*")) {
             throw new SQLException("Untranslated SQLite-only migration syntax remains: " + source);
         }
     }
