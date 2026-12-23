@@ -252,7 +252,7 @@ Estas guardas no equivalen a comprobar el motor de almacenamiento de cada tabla 
 
 ## Fallos de rollback en transacciones runtime
 
-Se endurecieron las rutas de transacción de escritura y lectura en `Db`: si una transacción falla, primero se intenta `rollback`; si ese rollback falla, o si no se puede restaurar el estado de sesión después de un rollback correcto, la conexión escritora se descarta y `Db` deja de exponerla. Nunca se cambia a `autoCommit=true` después de un rollback incierto, porque algunos drivers JDBC podrían confirmar implícitamente los cambios pendientes. Las conexiones lectoras también se expulsan después de cualquier transacción fallida, en lugar de reutilizar una sesión cuyo estado no es confiable.
+Se endurecieron las rutas de transacción de escritura y lectura en `Db`: si una transacción falla antes de iniciar `COMMIT`, se intenta `rollback`; si el propio `COMMIT` falla, su resultado se trata como ambiguo y la conexión se descarta sin reusarla; si ese rollback falla, o si no se puede restaurar el estado de sesión después de un rollback correcto, la conexión escritora se descarta y `Db` deja de exponerla. Nunca se cambia a `autoCommit=true` después de un rollback incierto, porque algunos drivers JDBC podrían confirmar implícitamente los cambios pendientes. Las conexiones lectoras también se expulsan después de cualquier transacción fallida, en lugar de reutilizar una sesión cuyo estado no es confiable.
 
 ## Ciclo de vida de conexión durante fallos de arranque
 
