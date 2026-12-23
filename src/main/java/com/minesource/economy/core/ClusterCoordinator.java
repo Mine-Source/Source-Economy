@@ -77,6 +77,8 @@ final class ClusterCoordinator {
         }
     }
 
+    long onlineWindowMillis() { return heartbeatMillis * 3L; }
+
     void publishWakeup(String eventId) {
         RedisSignalBus bus = redisBus;
         if (bus == null || stopped.get() || !wakeupPending.compareAndSet(false, true)) return;
