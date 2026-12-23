@@ -42,14 +42,6 @@ enum SqlDialect {
         return selectSql + " FOR UPDATE";
     }
 
-    String insertIgnore(String insertSql) {
-        if (insertSql == null || !insertSql.stripLeading().regionMatches(true, 0, "INSERT", 0, 6)) {
-            throw new IllegalArgumentException("An INSERT statement is required");
-        }
-        if (this == SQLITE) return insertSql.replaceFirst("(?i)^\\s*INSERT\\s+", "INSERT OR IGNORE ");
-        throw new UnsupportedOperationException("Idempotent inserts require an explicit conflict target for every SQL dialect.");
-    }
-
     /** Builds an explicit upsert without relying on one vendor's excluded-row syntax. */
     String upsert(String insertSql, String conflictTarget, String... updateColumns) {
         if (insertSql == null || !insertSql.stripLeading().regionMatches(true, 0, "INSERT", 0, 6)
