@@ -91,6 +91,36 @@ public final class OutboxStore {
                         + "WHERE event_id=? AND state='LEASED' AND lease_owner=?",
                 maxAttempts, Math.max(0L, nextAttempt), safeError, eventId, workerId) == 1;
     }
+    /**
+     * Records a consumer receipt in the caller's transaction. Call this in the SAME
+     * Tx as the consumer's SQL side effect; a duplicate event returns false.
+     * This provides exactly-once application for effects committed in that database
+     * transaction, not for arbitrary Bukkit events or external network calls.
+     */
+    public static boolean recordConsumerReceipt(Tx tx, String eventId, String consumerId,
+                                                long processedAt) throws SQLException {
+        if (tx == null || eventId == null || eventId.isBlank() || eventId.length() > 128
+                || consumerId == null || consumerId.isBlank() || consumerId.length() > 128
+                || processedAt < 0) {
+            throw new IllegalArgumentException("Invalid consumer receipt");
+        }
+        return Sql.exec(tx,
+                "INSERT OR IGNORE INTO cluster_consumer_receipts(event_id,consumer_id,processed_at) VALUES(?,?,?)",
+                eventId, consumerId, processedAt) == 1;
+    }
+
+    /** Requeues a dead per-node delivery after an operator has reconciled its side effects. */
+    public static boolean requeueDeadDelivery(Tx tx, String eventId, String consumerId,
+                                              long availableAt) throws SQLException {
+        if (eventId == null || eventId.isBlank() || consumerId == null || consumerId.isBlank()
+                || availableAt < 0) throw new IllegalArgumentException("Invalid dead-letter requeue");
+        return Sql.exec(tx,
+                "UPDATE cluster_outbox_deliveries SET state='PENDING',attempts=0,available_at=?,"
+                        + "lease_owner='',lease_until=0,delivered_at=0,last_error='' "
+                        + "WHERE event_id=? AND consumer_id=? AND state='DEAD'",
+                availableAt, eventId, consumerId) == 1;
+    }
+
     public record Delivery(Event event, String consumerId) {}
 
     /**
