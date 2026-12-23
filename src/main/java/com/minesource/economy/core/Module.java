@@ -21,6 +21,11 @@ public abstract class Module {
         return CompletableFuture.completedFuture(null);
     }
 
+    /** Rebuilds module-local caches after this node reconnects to the shared database. */
+    public CompletableFuture<Void> onClusterReconnect() {
+        return CompletableFuture.completedFuture(null);
+    }
+
     /** Permission needed to open this module from the hub. */
     public String permission() { return "sourceeconomy.use"; }
 
