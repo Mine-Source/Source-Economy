@@ -127,7 +127,7 @@ final class ClusterCoordinator {
                     if (failure != null) plugin.getLogger().log(Level.WARNING,
                             "Currency cache recovery after cluster reconnect failed", Db.unwrap(failure));
                 }));
-            } catch (Throwable failure) {
+            } catch (RuntimeException failure) {
                 recoveries.add(CompletableFuture.failedFuture(failure));
             }
             for (Module module : plugin.modules().values()) {
