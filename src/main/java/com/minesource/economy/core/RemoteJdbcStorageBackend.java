@@ -31,7 +31,9 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     @Override public String jdbcUrl(File ignored) { return url; }
 
     @Override public Connection connect(String ignored) throws SQLException {
-        Connection connection = driver.connect(url, properties);
+        Properties connectionProperties = new Properties();
+        connectionProperties.putAll(properties);
+        Connection connection = driver.connect(url, connectionProperties);
         if (connection == null) throw new SQLException(id() + " rejected the configured JDBC URL");
         try {
             configure(connection, false);
