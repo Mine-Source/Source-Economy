@@ -220,6 +220,18 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 throw new SQLException("PostgreSQL contains an unvalidated constraint: " + rs.getString(1));
             }
         }
+        String disabledTrigger = "SELECT t.tgname FROM pg_trigger t "
+                + "JOIN pg_class c ON c.oid=t.tgrelid "
+                + "JOIN pg_namespace n ON n.oid=c.relnamespace "
+                + "WHERE n.nspname=current_schema() AND NOT t.tgisinternal "
+                + "AND t.tgenabled NOT IN ('O','A') LIMIT 1";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(disabledTrigger)) {
+            if (rs.next()) {
+                throw new SQLException("PostgreSQL has an economy trigger that is not enabled for normal writes: "
+                        + rs.getString(1));
+            }
+        }
     }
 
     @Override public void backup(Connection connection, File destination) throws SQLException {
