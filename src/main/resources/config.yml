@@ -18,6 +18,10 @@ modules:
   showcase: true   # vitrinas físicas con subastas / tienda (/showcase)
 
 database:
+  # SQLite: una sola cola de escritura; las consultas analíticas usan conexiones WAL de solo lectura.
+  read-threads: 2
+  read-queue-capacity: 256
+  write-queue-capacity: 2048
   # FULL prioriza la durabilidad de saldos y transacciones ante fallos del sistema.
   # NORMAL puede rendir más, pero puede perder las últimas confirmaciones ante un corte eléctrico.
   synchronous: FULL
