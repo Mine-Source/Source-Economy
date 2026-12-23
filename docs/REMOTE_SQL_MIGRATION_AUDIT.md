@@ -91,7 +91,7 @@ Para PostgreSQL se conserva el predicado parcial original. Para MySQL/MariaDB se
 
 - `GLOB '*[^A-Z0-9_]*'` y `GLOB '*[^0-9a-f]*'`: predicados regex equivalentes, con comprobación explícita de NULL y sensibilidad de caracteres.
 - `printf('%064d',0)`: literal determinista de 64 ceros; no requiere función de formato.
-- `MAX(ts,1)` y `MAX(created,1)`: `GREATEST(...)` en PostgreSQL/MySQL/MariaDB. No confundir estas llamadas escalares de dos argumentos con la agregación SQL `MAX(expression)`.
+- `MAX(ts,1)` y `MAX(created,1)`: PostgreSQL usa `CASE` + `GREATEST` para preservar el `NULL` de SQLite; MySQL/MariaDB pueden usar `GREATEST`, que también devuelve `NULL` si algún argumento es `NULL`. No confundir estas llamadas escalares de dos argumentos con la agregación SQL `MAX(expression)`.
 - `||` para construir los tombstones legacy: PostgreSQL lo conserva; MySQL/MariaDB deben usar `CONCAT` para evitar depender de `PIPES_AS_CONCAT`.
 - `COLLATE NOCASE` en el índice de jugadores: debe reemplazarse por una collation case-insensitive compatible con el charset/collation configurado en cada motor o por una clave normalizada determinista. No se debe cambiar la unicidad de nombres sin auditar datos existentes.
 
@@ -246,7 +246,7 @@ Se reforzó `RemoteJdbcStorageBackend.initialize` para que la conexión remota f
 - Si el driver no permite confirmar el patch en esas ramas de versión, la conexión se rechaza.
 - Se exige que JDBC confirme soporte de integridad SQL, transacciones, savepoints, `READ_COMMITTED` y `ALTER TABLE ADD COLUMN`; el aislamiento se aplica y vuelve a comprobarse.
 
-Estas guardas no equivalen a comprobar el motor de almacenamiento de cada tabla InnoDB ni sustituyen la verificación de triggers, collations e índices del esquema final. Tampoco habilitan providers: `StorageBackends` y `Migrations.run` siguen rechazando los motores remotos hasta que el port completo esté implementado.
+Estas guardas no equivalen a comprobar el motor de almacenamiento de cada tabla InnoDB ni sustituyen la verificación de triggers, collations e índices del esquema final. Tampoco habilitan providers: `StorageBackends` y `Db.open()` siguen bloqueando todos los motores remotos. `Migrations.run` sólo tiene una ruta inicial PostgreSQL; MySQL/MariaDB siguen rechazados y el port PostgreSQL aún no está habilitado por faltar la auditoría completa de consultas runtime y el proceso de backup/actualización.
 
 ## Ciclo de vida de conexión durante fallos de arranque
 
