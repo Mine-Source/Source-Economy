@@ -186,6 +186,7 @@ public final class Db {
             backend.initialize(opened, synchronous);
             backend.configure(opened, false);
             Migrations.run(this, opened, backend.dialect());
+            backend.verifySchema(opened);
         } catch (Exception | Error startupFailure) {
             try {
                 opened.close();
