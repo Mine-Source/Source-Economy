@@ -29,6 +29,9 @@ All 16 modules default to enabled:
 
 | Key | Default | Meaning |
 |---|---:|---|
+| database.read-threads | 2 | Dedicated read workers; bounded separately from economic writes |
+| database.read-queue-capacity | 256 | Maximum queued read tasks before backpressure |
+| database.write-queue-capacity | 2048 | Maximum queued write tasks before backpressure |
 | database.synchronous | FULL | SQLite durability; FULL prioritizes committed-data durability |
 | database.backup.enabled | true | Automatic backups |
 | database.backup.interval-hours | 6 | Periodic backup interval |
@@ -86,12 +89,17 @@ Each custom market can define its own currency, access permission, schedule, pro
 | Key | Default |
 |---|---:|
 | bank.max-accounts | 5 |
+| bank.max-members | 20 |
 | bank.creation-fee | 0 |
-| bank.interest.personal-percent | 0.5 |
-| bank.interest.shared-percent | 0.25 |
+| bank.interest.enabled | false |
+| bank.interest.personal-percent | 0.02 |
+| bank.interest.shared-percent | 0.01 |
 | bank.interest.max-balance | 1000000 |
-| bank.interest.source | SYSTEM |
-| bank.interest.interval-minutes | 60 |
+| bank.interest.max-payout-per-account | 1000 |
+| bank.interest.source | TREASURY |
+| bank.interest.interval-minutes | 1440 |
+
+Interest is disabled by default. When enabled, payouts are funded only by the treasury, bounded by the configured account balance and payout caps, and processed on a persisted interval. The default percentages are per interval, not annual rates.
 
 ## Companies
 
