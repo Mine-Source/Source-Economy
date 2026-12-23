@@ -40,6 +40,11 @@ public class SourceEconomyPlugin extends JavaPlugin {
 
     public static SourceEconomyPlugin get() { return instance; }
 
+    void signalClusterEvent(String eventId) {
+        ClusterCoordinator active = cluster;
+        if (active != null) active.publishWakeup(eventId);
+    }
+
     public Db db() { return db; }
     public Currencies currencies() { return currencies; }
     public AdminHub hub() { return hub; }
