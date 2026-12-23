@@ -282,7 +282,7 @@ public final class Db {
         try {
             connection = readConnection();
             connection.setAutoCommit(false);
-            T result = fn.apply(new Tx(connection));
+            T result = fn.apply(new Tx(connection, backend.dialect()));
             connection.commit();
             connection.setAutoCommit(true);
             future.complete(result);
@@ -372,7 +372,7 @@ public final class Db {
             return;
         }
 
-        Tx tx = new Tx(c);
+        Tx tx = new Tx(c, backend.dialect());
         T r;
         try {
             c.setAutoCommit(false);
