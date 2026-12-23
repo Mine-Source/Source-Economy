@@ -372,6 +372,12 @@ final class Migrations {
                     + "BEGIN SELECT RAISE(ABORT,'financial_transactions_are_immutable'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_transactions_no_delete BEFORE DELETE ON transactions "
                     + "BEGIN SELECT RAISE(ABORT,'financial_transactions_are_permanent'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_mailbox_receipts_valid_insert BEFORE INSERT ON mailbox_receipts "
+                    + "WHEN NEW.operation_id IS NULL OR trim(NEW.operation_id)='' OR length(NEW.operation_id)>128 "
+                    + "OR NEW.owner IS NULL OR trim(NEW.owner)='' OR NEW.payload_hash IS NULL "
+                    + "OR length(NEW.payload_hash)<>64 OR NEW.payload_hash GLOB '*[^0-9a-f]*' "
+                    + "OR NEW.amount<=0 OR NEW.source IS NULL OR length(NEW.source)>128 "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_mailbox_receipt'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_mailbox_receipts_no_update BEFORE UPDATE ON mailbox_receipts "
                     + "BEGIN SELECT RAISE(ABORT,'mailbox_receipts_are_immutable'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_mailbox_receipts_no_delete BEFORE DELETE ON mailbox_receipts "
