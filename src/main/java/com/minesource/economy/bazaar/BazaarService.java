@@ -19,6 +19,8 @@ import com.minesource.economy.core.Sql;
 import com.minesource.economy.core.Tx;
 import java.math.BigDecimal;
 import java.sql.SQLException;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -33,9 +35,10 @@ import org.bukkit.inventory.ItemStack;
 public final class BazaarService {
     private final SourceEconomyPlugin pl;
     private final Map<String, String> currencyOf = new ConcurrentHashMap<>();
+    private final Map<String, ItemStack> itemTemplates = new ConcurrentHashMap<>();
     private final OrderBook book;
 
-    public record Product(String id, String name, String material, String category, String currency, boolean active) {}
+    public record Product(String id, String name, String material, String category, String currency, boolean active, String itemData) {}
     public record Info(Product product, BigDecimal bestAsk, BigDecimal bestBid, BigDecimal last) {}
     public record Book(List<Level> asks, List<Level> bids, BigDecimal last) {}
 
@@ -45,21 +48,21 @@ public final class BazaarService {
             @Override public void reserveSeller(Tx tx, UUID owner, String product, int qty) {}
 
             @Override public void deliver(Tx tx, UUID buyer, String product, int qty, BigDecimal price) throws SQLException {
-                Mailbox.add(tx, buyer, new ItemStack(mat(product)), qty, "bazaar");
+                Mailbox.add(tx, buyer, template(product), qty, "bazaar");
             }
 
             @Override public void refund(Tx tx, UUID owner, String product, int qty) throws SQLException {
-                Mailbox.add(tx, owner, new ItemStack(mat(product)), qty, "bazaar-return");
+                Mailbox.add(tx, owner, template(product), qty, "bazaar-return");
             }
 
             @Override public void refund(Tx tx, UUID owner, String product, int qty, String operationId) throws SQLException {
-                Mailbox.add(tx, owner, new ItemStack(mat(product)), qty, "bazaar-return", operationId);
+                Mailbox.add(tx, owner, template(product), qty, "bazaar-return", operationId);
             }
 
             @Override public void onFill(Tx tx, String product, UUID buyer, UUID seller, BigDecimal price, int qty) throws SQLException {
                 Sql.exec(tx, "INSERT INTO bazaar_trades(ts,product,buyer,seller,price,qty) VALUES(?,?,?,?,?,?)", System.currentTimeMillis(), product, buyer, seller, price, qty);
                 String cur = cur(product);
-                Notify.to(tx, buyer, "bazaar-fill-buy", qty, Inv.pretty(mat(product)), Money.fmt(cur, price));
+                Notify.to(tx, buyer, "bazaar-fill-buy", qty, Inv.name(template(product)), Money.fmt(cur, price));
                 Notify.to(tx, seller, "bazaar-fill-sell", qty, Inv.pretty(mat(product)), Money.fmt(cur, price));
             }
         }, this::cur, () -> Money.dec(pl.getConfig().getString("bazaar.commission-percent", "1.25"), BigDecimal.ZERO).max(BigDecimal.ZERO).min(BigDecimal.valueOf(100)),
@@ -77,21 +80,31 @@ public final class BazaarService {
     }
 
     public void loadCache() throws Exception {
-        for (Product p : products().get()) currencyOf.put(p.id(), p.currency());
+        for (Product p : products().get()) {
+            currencyOf.put(p.id(), p.currency());
+            itemTemplates.put(p.id(), Inv.decodeOr(p.itemData(), p.material()));
+        }
+    }
+
+    /** Returns a detached template retaining all custom item metadata. */
+    public ItemStack template(String product) {
+        ItemStack cached = itemTemplates.get(product);
+        if (cached != null) return cached.clone();
+        return new ItemStack(mat(product));
     }
 
     public OrderBook book() { return book; }
 
     public CompletableFuture<List<Product>> products() {
         return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM bazaar_products WHERE active=1 ORDER BY name",
-                rs -> new Product(rs.getString("id"), rs.getString("name"), rs.getString("material"), rs.getString("category"), rs.getString("currency"), rs.getInt("active") == 1)));
+                rs -> new Product(rs.getString("id"), rs.getString("name"), rs.getString("material"), rs.getString("category"), rs.getString("currency"), rs.getInt("active") == 1, rs.getString("item_data"))));
     }
 
     public CompletableFuture<List<Info>> infos() {
         return pl.db().read(tx -> {
             List<Info> out = new ArrayList<>();
             List<Product> ps = Sql.list(tx, "SELECT * FROM bazaar_products WHERE active=1 ORDER BY name",
-                    rs -> new Product(rs.getString("id"), rs.getString("name"), rs.getString("material"), rs.getString("category"), rs.getString("currency"), true));
+                    rs -> new Product(rs.getString("id"), rs.getString("name"), rs.getString("material"), rs.getString("category"), rs.getString("currency"), true, rs.getString("item_data")));
             for (Product p : ps) {
                 List<Level> a = book.levels(tx, p.id(), "SELL", 1);
                 List<Level> b = book.levels(tx, p.id(), "BUY", 1);
@@ -134,12 +147,55 @@ public final class BazaarService {
         }).thenAccept(v -> currencyOf.put(id, currency));
     }
 
+    /** Registers a full item variant (name, lore, enchants, components and other serialised metadata). */
+    public CompletableFuture<Void> addProduct(String actor, ItemStack item, String currency) {
+        if (item == null || item.getType().isAir() || !item.getType().isItem() || currency == null) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        if (!pl.currencies().exists(currency)) {
+            return CompletableFuture.failedFuture(new EcoException("unknown-currency", currency));
+        }
+        ItemStack template = item.clone();
+        template.setAmount(1);
+        final String itemData;
+        final String id;
+        try {
+            itemData = Inv.encode(template);
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(itemData.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            id = "ITEM_" + HexFormat.of().formatHex(digest).substring(0, 40);
+        } catch (Exception error) {
+            return CompletableFuture.failedFuture(error);
+        }
+        String name = Inv.name(template);
+        String material = template.getType().name();
+        return pl.db().tx(tx -> {
+            String existingCurrency = Sql.one(tx, "SELECT currency FROM bazaar_products WHERE id=?", rs -> rs.getString(1), id);
+            if (existingCurrency != null) {
+                boolean hasOpenOrders = Sql.count(tx, "SELECT COUNT(*) FROM bazaar_orders WHERE product=? AND state='OPEN'", id) > 0;
+                if (hasOpenOrders && !currency.equals(existingCurrency)) throw new EcoException("bazaar-open-orders");
+                Sql.exec(tx, "UPDATE bazaar_products SET active=1,currency=?,name=?,material=?,item_data=? WHERE id=?",
+                        currency, name, material, itemData, id);
+            } else {
+                Sql.exec(tx, "INSERT INTO bazaar_products(id,name,material,category,currency,active,item_data) VALUES(?,?,?,?,?,1,?)",
+                        id, name, material, "misc", currency, itemData);
+            }
+            Audit.log(tx, actor, "bazaar.product.add", id, currency + " " + name);
+            return null;
+        }).thenAccept(v -> {
+            currencyOf.put(id, currency);
+            itemTemplates.put(id, template.clone());
+        });
+    }
+
     public CompletableFuture<Void> removeProduct(String actor, String id) {
         return pl.db().tx(tx -> {
             if (Sql.count(tx, "SELECT COUNT(*) FROM bazaar_orders WHERE product=? AND state='OPEN'", id) > 0) throw new EcoException("bazaar-open-orders");
             Sql.exec(tx, "UPDATE bazaar_products SET active=0 WHERE id=?", id);
             Audit.log(tx, actor, "bazaar.product.remove", id, "");
             return null;
+        }).thenRun(() -> {
+            currencyOf.remove(id);
+            itemTemplates.remove(id);
         });
     }
 
@@ -166,7 +222,7 @@ public final class BazaarService {
         if (!sell && requestId != null && (requestId.isBlank() || requestId.length() > 80)) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
-        ItemStack tmpl = new ItemStack(mat(product));
+        ItemStack tmpl = template(product);
         final ItemOperation operation;
         if (sell) {
             try {
