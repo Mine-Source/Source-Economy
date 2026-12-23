@@ -43,7 +43,8 @@ public final class MarketService {
 
     // ---------- schedule ----------
     public ZoneId zone() {
-        try { return ZoneId.of(pl.getConfig().getString("markets.timezone", ZoneId.systemDefault().getId())); } catch (Exception e) { return ZoneId.systemDefault(); }
+        try { return ZoneId.of(pl.getConfig().getString("markets.timezone", "UTC")); }
+        catch (Exception invalidZone) { return java.time.ZoneOffset.UTC; }
     }
 
     public boolean isOpen(Market m) {
