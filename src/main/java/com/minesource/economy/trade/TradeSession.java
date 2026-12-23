@@ -246,7 +246,7 @@ public final class TradeSession {
             }
             Sql.exec(tx, "INSERT INTO trade_log(ts,a,a_name,b,b_name,a_items,b_items,a_money,b_money,currency,operation_id,status) "
                             + "VALUES(?,?,?,?,?,?,?,?,?,?,?,'COMPLETED')",
-                    System.currentTimeMillis(), idA, nameA, idB, nameB, summary(ia), summary(ib), mA, mB, cA + "/" + cB, operationId);
+                    Sql.now(tx), idA, nameA, idB, nameB, summary(ia), summary(ib), mA, mB, cA + "/" + cB, operationId);
             OperationStore.complete(tx, operationId, "trade_log");
             return true;
         }).whenComplete((r, t) -> Tasks.sync(() -> {
