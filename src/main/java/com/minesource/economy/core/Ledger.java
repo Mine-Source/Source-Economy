@@ -41,6 +41,9 @@ public final class Ledger {
      * so even a not-yet-created balance has a stable lock identity on every SQL backend.
      */
     private static void lockBalance(Tx tx, Acct account, String currency) throws SQLException {
+        // The local SQLite backend already serializes every writer on one connection.
+        // Cross-process SQL engines must acquire a real row lock before read/modify/write.
+        if (!tx.dialect().supportsSelectForUpdate()) return;
         String insert = tx.dialect().insertIgnore(
                 "INSERT INTO balance_locks(owner_type,owner_id,currency) VALUES(?,?,?)",
                 "owner_type,owner_id,currency");
