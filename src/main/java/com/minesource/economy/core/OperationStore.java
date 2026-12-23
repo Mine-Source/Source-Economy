@@ -55,21 +55,23 @@ public final class OperationStore {
             throw new EcoException("invalid-amount");
         }
 
+        int inserted = Sql.execIgnore(tx,
+                "INSERT INTO economic_operations(operation_id,kind,fingerprint,state,result,created,completed_at) "
+                        + "VALUES(?,?,?,'PENDING','',?,0)", "operation_id",
+                operationId, kind, fingerprint, System.currentTimeMillis());
+        if (inserted == 1) return true;
+
+        // A different server may have committed the same id after a concurrent
+        // caller's initial read. The unique key arbitrates; inspect its durable receipt.
         Receipt prior = Sql.one(tx,
                 "SELECT kind,fingerprint,state FROM economic_operations WHERE operation_id=?",
                 rs -> new Receipt(rs.getString(1), rs.getString(2), rs.getString(3)), operationId);
-        if (prior != null) {
-            if (!kind.equals(prior.kind()) || !fingerprint.equals(prior.fingerprint())) {
-                throw new EcoException("operation-id-conflict");
-            }
-            if ("COMMITTED".equals(prior.state())) return false;
-            throw new EcoException("operation-incomplete");
+        if (prior == null) throw new SQLException("Operation id conflicted without a visible receipt: " + operationId);
+        if (!kind.equals(prior.kind()) || !fingerprint.equals(prior.fingerprint())) {
+            throw new EcoException("operation-id-conflict");
         }
-
-        Sql.exec(tx, "INSERT INTO economic_operations(operation_id,kind,fingerprint,state,result,created,completed_at) "
-                        + "VALUES(?,?,?,'PENDING','',?,0)",
-                operationId, kind, fingerprint, System.currentTimeMillis());
-        return true;
+        if ("COMMITTED".equals(prior.state())) return false;
+        throw new EcoException("operation-incomplete");
     }
 
     /** Reads a result only after the receipt has committed. */
