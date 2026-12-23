@@ -166,7 +166,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 + "FROM information_schema.key_column_usage k "
                 + "JOIN information_schema.columns c ON c.table_schema=k.constraint_schema "
                 + "AND c.table_name=k.table_name AND c.column_name=k.column_name "
-                + "JOIN information_schema.columns r ON r.table_schema=k.constraint_schema "
+                + "JOIN information_schema.columns r ON r.table_schema=k.referenced_table_schema "
                 + "AND r.table_name=k.referenced_table_name AND r.column_name=k.referenced_column_name "
                 + "WHERE k.constraint_schema=DATABASE() AND k.referenced_table_name IS NOT NULL "
                 + "AND (c.column_type<>r.column_type OR NOT (c.collation_name <=> r.collation_name)) LIMIT 1";
@@ -182,7 +182,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
 
     private void verifyPostgreSqlConstraints(Connection connection) throws SQLException {
         String sql = "SELECT conname FROM pg_constraint "
-                + "WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname = ANY(current_schemas(false))) "
+                + "WHERE connamespace = current_schema()::regnamespace "
                 + "AND NOT convalidated LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(sql)) {
