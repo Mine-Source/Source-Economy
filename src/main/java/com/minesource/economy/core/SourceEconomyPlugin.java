@@ -74,7 +74,6 @@ public class SourceEconomyPlugin extends JavaPlugin {
         try {
             db.open();
             currencies.load(db.raw());
-            cluster = ClusterCoordinator.startIfEnabled(this);
         } catch (Exception e) {
             getLogger().log(java.util.logging.Level.SEVERE, "No se pudo abrir la base de datos; Source Economy se desactiva.", e);
             getServer().getPluginManager().disablePlugin(this);
@@ -149,6 +148,18 @@ public class SourceEconomyPlugin extends JavaPlugin {
                 startingModule = null;
             }
         }
+        // Start cluster dispatch only after every module has registered its listeners
+        // and loaded its SQL-backed state; otherwise startup could ack an event before
+        // the target module is present to observe it.
+        try {
+            cluster = ClusterCoordinator.startIfEnabled(this);
+        } catch (Exception failure) {
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "No se pudo iniciar la coordinación de clúster; Source Economy se desactiva.", failure);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+
         hub.registerCommand();
         Cmds.logConflicts(this);
 
