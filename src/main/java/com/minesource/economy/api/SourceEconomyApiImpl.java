@@ -341,7 +341,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
             long productId, int quantity, String operationId) {
         if (buyer == null || productId <= 0 || quantity <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer, product and positive quantity are required"));
         final com.minesource.economy.market.MarketService service; final String key;
-        try { service = marketService(); key = operationId(operationId); }
+        try { service = marketService(); key = operationId(operationId, 96); }
         catch (RuntimeException e) { return failed(e); }
         return typed(service.buy(buyer, productId, quantity, key).thenApply(r ->
                 new MarketPurchaseReceipt(r.unit(), r.total(), r.tax(), r.qty(), r.currency())));
@@ -369,7 +369,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
             BigDecimal bid, String operationId) {
         if (bidder == null || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Bidder and auction id are required"));
         final com.minesource.economy.ah.AuctionService service; final String key;
-        try { service = auctionService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        try { service = auctionService(); key = operationId(operationId, 80); } catch (RuntimeException e) { return failed(e); }
         return typed(service.bid(bidder, auctionId, bid, key).thenApply(r -> new AuctionBidReceipt(r.amount(), r.bought(), r.endsAt())));
     }
 
@@ -412,9 +412,11 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
         if (!java.util.Set.of("BUY", "SELL").contains(safeSide))
             return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Side must be BUY or SELL"));
         final com.minesource.economy.bazaar.BazaarService service; final String key;
-        try { service = bazaarService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
-        return typed(service.place(owner, productId.trim(), safeSide, price, quantity, key).thenApply(r ->
-                new BazaarOrderReceipt(r.orderId(), r.filled(), r.remaining(), r.money())));
+        try { service = bazaarService(); key = operationId(operationId, 80); } catch (RuntimeException e) { return failed(e); }
+        try {
+            return typed(service.place(owner, productId.trim(), safeSide, price, quantity, key).thenApply(r ->
+                    new BazaarOrderReceipt(r.orderId(), r.filled(), r.remaining(), r.money())));
+        } catch (RuntimeException failure) { return failed(failure); }
     }
 
     @Override public CompletableFuture<Void> cancelBazaarOrder(org.bukkit.entity.Player owner, long orderId,
@@ -445,7 +447,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
             long productId, int quantity, String operationId) {
         if (buyer == null || productId <= 0 || quantity <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer, product and positive quantity are required"));
         final com.minesource.economy.company.CompanyService service; final String key;
-        try { service = companyService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        try { service = companyService(); key = operationId(operationId, 64); } catch (RuntimeException e) { return failed(e); }
         return typed(service.buy(buyer, productId, quantity, key).thenApply(r ->
                 new CompanyPurchaseReceipt(r.total(), r.currency(), r.name())));
     }
