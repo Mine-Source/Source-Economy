@@ -456,7 +456,7 @@ public final class Db {
         }
         CompletableFuture<File> f = new CompletableFuture<>();
         try {
-            exec.execute(() -> {
+            exec.execute(new PrioritizedTask(WritePriority.MAINTENANCE.weight, taskSequence.incrementAndGet(), () -> {
                 try {
                     File out = newBackupFile(label);
                     Connection current = conn;
@@ -474,8 +474,9 @@ public final class Db {
                     f.completeExceptionally(t);
                     rethrowError(t);
                 }
-            });
+            }));
         } catch (RejectedExecutionException e) {
+            rejectedWrites.incrementAndGet();
             f.completeExceptionally(e);
         }
         return f;
