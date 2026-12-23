@@ -172,7 +172,7 @@ final class ClusterCoordinator {
     }
 
     private void cleanup() {
-        if (!plugin.isEnabled()) return;
+        if (!plugin.isEnabled() || stopped.get() || !heartbeatHealthy.get()) return;
         long retentionDays = Math.max(1L,
                 Math.min(90L, plugin.getConfig().getLong("database.cluster.outbox-retention-days", 7L)));
         long retentionMillis = retentionDays * 86_400_000L;
