@@ -558,7 +558,7 @@ final class Migrations {
                     for (String definition : splitColumnDefinitions(createMatch.group(2))) {
                         String trimmed = definition.trim();
                         java.util.regex.Matcher column = java.util.regex.Pattern
-                                .compile("^([A-Za-z_][A-Za-z0-9_]*)\\\\s+").matcher(trimmed);
+                                .compile("^([A-Za-z_][A-Za-z0-9_]*)\\s+").matcher(trimmed);
                         if (!column.find()) continue;
                         String name = column.group(1).toLowerCase(java.util.Locale.ROOT);
                         if (!java.util.Set.of("primary", "unique", "foreign", "check", "constraint").contains(name)) {
