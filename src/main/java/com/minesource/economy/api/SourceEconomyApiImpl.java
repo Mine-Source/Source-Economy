@@ -119,12 +119,13 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
         }));
     }
 
-    @Override public CompletableFuture<BigDecimal> getBankAccountBalance(UUID viewer, String accountId) {
-        if (viewer == null || accountId == null || accountId.isBlank())
-            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Viewer UUID and bank account id are required"));
+    @Override public CompletableFuture<BigDecimal> getBankAccountBalance(org.bukkit.entity.Player viewer, String accountId) {
+        if (viewer == null || !viewer.isOnline() || accountId == null || accountId.isBlank())
+            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "An online viewer and bank account id are required"));
         final com.minesource.economy.bank.BankService service;
         try { service = bankService(); } catch (RuntimeException e) { return failed(e); }
-        return typed(service.get(accountId, viewer, false).thenApply(com.minesource.economy.bank.BankService.Account::balance));
+        return typed(service.get(accountId, viewer.getUniqueId(), false)
+                .thenApply(com.minesource.economy.bank.BankService.Account::balance));
     }
 
     @Override public CompletableFuture<BigDecimal> getEscrowBalance(EscrowRef escrow, String currency) {
@@ -134,10 +135,12 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
         return typed(pl.db().read(tx -> Ledger.bal(tx, Acct.escrow(escrow.accountId()), resolved)));
     }
 
-    @Override public CompletableFuture<List<TransactionRecord>> getTransactions(UUID player, String currency, int limit) {
-        if (player == null || limit < 1 || limit > 500) {
-            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Player UUID and a limit between 1 and 500 are required"));
+    @Override public CompletableFuture<List<TransactionRecord>> getTransactions(org.bukkit.entity.Player viewer, UUID player, String currency, int limit) {
+        if (viewer == null || !viewer.isOnline() || player == null || limit < 1 || limit > 500) {
+            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Online viewer, target UUID and a limit between 1 and 500 are required"));
         }
+        if (!viewer.getUniqueId().equals(player) && !viewer.hasPermission("sourceeconomy.analytics.admin"))
+            return failed(new ApiException(ApiErrorCode.PERMISSION_DENIED, "Viewing another player's transaction history requires sourceeconomy.analytics.admin"));
         final String resolved;
         try { resolved = cur(currency); } catch (RuntimeException e) { return failed(e); }
         return typed(pl.db().read(tx -> Sql.list(tx,
@@ -473,11 +476,11 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
                 new CompanyPurchaseReceipt(r.total(), r.currency(), r.name())));
     }
 
-    @Override public CompletableFuture<List<BankAccountInfo>> listBankAccounts(UUID owner) {
-        if (owner == null) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Owner UUID is required"));
+    @Override public CompletableFuture<List<BankAccountInfo>> listBankAccounts(org.bukkit.entity.Player owner) {
+        if (owner == null || !owner.isOnline()) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "An online owner is required"));
         final com.minesource.economy.bank.BankService service;
         try { service = bankService(); } catch (RuntimeException e) { return failed(e); }
-        return typed(service.mine(owner).thenApply(rows -> rows.stream().map(a ->
+        return typed(service.mine(owner.getUniqueId()).thenApply(rows -> rows.stream().map(a ->
                 new BankAccountInfo(a.id(), a.name(), a.type(), a.owner(), a.currency(),
                         a.interest(), a.balance(), a.role())).toList()));
     }
@@ -494,41 +497,45 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
         return typed(service.create(owner.getUniqueId(), owner.getName(), name, type, resolved, key));
     }
 
-    @Override public CompletableFuture<Void> depositBankAccount(UUID actor, String accountId,
+    @Override public CompletableFuture<Void> depositBankAccount(org.bukkit.entity.Player actor, String accountId,
             BigDecimal value, String operationId) {
-        if (actor == null || accountId == null || accountId.isBlank()) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Actor and account id are required"));
+        if (actor == null || !actor.isOnline() || accountId == null || accountId.isBlank()) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Online actor and account id are required"));
         final com.minesource.economy.bank.BankService service; final String key;
         try { service = bankService(); key = operationId(operationId, 80); }
         catch (RuntimeException e) { return failed(e); }
-        return typed(service.deposit(actor, accountId, value, key));
+        return typed(service.deposit(actor.getUniqueId(), accountId, value, key));
     }
 
-    @Override public CompletableFuture<Void> withdrawBankAccount(UUID actor, String accountId,
+    @Override public CompletableFuture<Void> withdrawBankAccount(org.bukkit.entity.Player actor, String accountId,
             BigDecimal value, String operationId) {
-        if (actor == null || accountId == null || accountId.isBlank()) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Actor and account id are required"));
+        if (actor == null || !actor.isOnline() || accountId == null || accountId.isBlank()) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Online actor and account id are required"));
         final com.minesource.economy.bank.BankService service; final String key;
         try { service = bankService(); key = operationId(operationId, 80); }
         catch (RuntimeException e) { return failed(e); }
-        return typed(service.withdraw(actor, accountId, value, key));
+        return typed(service.withdraw(actor.getUniqueId(), accountId, value, key));
     }
 
-    @Override public CompletableFuture<String> transferBankAccount(UUID actor, String accountId,
+    @Override public CompletableFuture<String> transferBankAccount(org.bukkit.entity.Player actor, String accountId,
             String target, BigDecimal value, String operationId) {
-        if (actor == null || accountId == null || accountId.isBlank() || target == null || target.isBlank())
+        if (actor == null || !actor.isOnline() || accountId == null || accountId.isBlank() || target == null || target.isBlank())
             return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Actor, account and target are required"));
         final com.minesource.economy.bank.BankService service; final String key;
         try { service = bankService(); key = operationId(operationId, 80); }
         catch (RuntimeException e) { return failed(e); }
-        return typed(service.transfer(actor, accountId, target, value, key));
+        return typed(service.transfer(actor.getUniqueId(), accountId, target, value, key));
     }
 
-    @Override public CompletableFuture<java.util.Map<String, BigDecimal>> treasuryBalances() {
+    @Override public CompletableFuture<java.util.Map<String, BigDecimal>> treasuryBalances(org.bukkit.entity.Player viewer) {
+        if (viewer == null || !viewer.isOnline() || !viewer.hasPermission("sourceeconomy.treasury.admin"))
+            return failed(new ApiException(ApiErrorCode.PERMISSION_DENIED, "Treasury balance access requires sourceeconomy.treasury.admin"));
         final com.minesource.economy.treasury.TreasuryService service;
         try { service = treasuryService(); } catch (RuntimeException e) { return failed(e); }
         return typed(service.balances());
     }
 
-    @Override public CompletableFuture<List<TreasuryBudgetInfo>> treasuryBudgets() {
+    @Override public CompletableFuture<List<TreasuryBudgetInfo>> treasuryBudgets(org.bukkit.entity.Player viewer) {
+        if (viewer == null || !viewer.isOnline() || !viewer.hasPermission("sourceeconomy.treasury.admin"))
+            return failed(new ApiException(ApiErrorCode.PERMISSION_DENIED, "Treasury budget access requires sourceeconomy.treasury.admin"));
         final com.minesource.economy.treasury.TreasuryService service;
         try { service = treasuryService(); } catch (RuntimeException e) { return failed(e); }
         return typed(service.budgets().thenApply(rows -> rows.stream().map(b ->
@@ -555,9 +562,9 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
         return typed(pl.db().read(tx -> com.minesource.economy.core.Taxes.compute(tx, safeKind, resolved, gross, subject)));
     }
 
-    @Override public CompletableFuture<List<PendingDelivery>> pendingDeliveries(UUID player, int limit) {
-        if (player == null || limit < 1 || limit > 200) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Player and a limit between 1 and 200 are required"));
-        return typed(pl.db().read(tx -> com.minesource.economy.core.Mailbox.list(tx, player, limit).stream()
+    @Override public CompletableFuture<List<PendingDelivery>> pendingDeliveries(org.bukkit.entity.Player viewer, int limit) {
+        if (viewer == null || !viewer.isOnline() || limit < 1 || limit > 200) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Online player and a limit between 1 and 200 are required"));
+        return typed(pl.db().read(tx -> com.minesource.economy.core.Mailbox.list(tx, viewer.getUniqueId(), limit).stream()
                 .map(row -> new PendingDelivery(row.id(), row.amount(), row.source(), row.ts())).toList()));
     }
 
