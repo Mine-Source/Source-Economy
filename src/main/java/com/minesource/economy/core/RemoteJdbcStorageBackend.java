@@ -182,7 +182,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
 
     private void verifyPostgreSqlConstraints(Connection connection) throws SQLException {
         String sql = "SELECT conname FROM pg_constraint "
-                + "WHERE connamespace = ANY (current_schemas(false)::regnamespace[]) "
+                + "WHERE connamespace IN (SELECT oid FROM pg_namespace WHERE nspname = ANY(current_schemas(false))) "
                 + "AND NOT convalidated LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(sql)) {
