@@ -350,6 +350,7 @@ public final class Db {
             Runnable action = () -> runTx(fn, operation.future, operation.state, queuedAt);
             exec.execute(new PrioritizedTask(WritePriority.CRITICAL.weight, taskSequence.incrementAndGet(), action));
         } catch (RejectedExecutionException e) {
+            rejectedWrites.incrementAndGet();
             operation.state.set(CancellableTransaction.DONE);
             operation.future.completeExceptionally(e);
         }
