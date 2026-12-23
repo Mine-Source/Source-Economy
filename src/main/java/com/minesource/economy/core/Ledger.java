@@ -109,7 +109,7 @@ public final class Ledger {
         ClusterNodeStore.touchOnline(tx, serverId, now);
         String eventId = "balance-cache:" + UUID.randomUUID();
         OutboxStore.enqueue(tx, eventId, "BALANCE_INVALIDATE", account.key(currency), now, now);
-        OutboxStore.fanOutToOnlineNodes(tx, eventId, now, 45_000L);
+        OutboxStore.fanOutToOnlineNodes(tx, eventId, now, ClusterNodeStore.onlineWindowMillis(plugin));
         tx.afterCommit(() -> {
             Ledger.CACHE.remove(account.key(currency));
             plugin.signalClusterEvent(eventId);
