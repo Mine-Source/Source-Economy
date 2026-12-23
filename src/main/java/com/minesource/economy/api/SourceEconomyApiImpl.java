@@ -305,6 +305,12 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
         throw new ApiException(ApiErrorCode.MODULE_DISABLED, "Company module is disabled");
     }
 
+    private com.minesource.economy.bank.BankService bankService() {
+        if (pl.module("bank") instanceof com.minesource.economy.bank.BankModule module && module.service() != null)
+            return module.service();
+        throw new ApiException(ApiErrorCode.MODULE_DISABLED, "Bank module is disabled");
+    }
+
     private com.minesource.economy.treasury.TreasuryService treasuryService() {
         if (pl.module("treasury") instanceof com.minesource.economy.treasury.TreasuryModule module && module.service() != null)
             return module.service();
@@ -450,6 +456,53 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
         try { service = companyService(); key = operationId(operationId, 64); } catch (RuntimeException e) { return failed(e); }
         return typed(service.buy(buyer, productId, quantity, key).thenApply(r ->
                 new CompanyPurchaseReceipt(r.total(), r.currency(), r.name())));
+    }
+
+    @Override public CompletableFuture<List<BankAccountInfo>> listBankAccounts(UUID owner) {
+        if (owner == null) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Owner UUID is required"));
+        final com.minesource.economy.bank.BankService service;
+        try { service = bankService(); } catch (RuntimeException e) { return failed(e); }
+        return typed(service.mine(owner).thenApply(rows -> rows.stream().map(a ->
+                new BankAccountInfo(a.id(), a.name(), a.type(), a.owner(), a.currency(),
+                        a.interest(), a.balance(), a.role())).toList()));
+    }
+
+    @Override public CompletableFuture<String> createBankAccount(UUID owner, String ownerName, String name,
+            String type, String currency, String operationId) {
+        if (owner == null || ownerName == null || ownerName.isBlank() || name == null || name.isBlank())
+            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Owner and account details are required"));
+        final com.minesource.economy.bank.BankService service; final String key, resolved;
+        try { service = bankService(); key = operationId(operationId, 80); resolved = cur(currency); }
+        catch (RuntimeException e) { return failed(e); }
+        return typed(service.create(owner, ownerName, name, type, resolved, key));
+    }
+
+    @Override public CompletableFuture<Void> depositBankAccount(UUID actor, String accountId,
+            BigDecimal value, String operationId) {
+        if (actor == null || accountId == null || accountId.isBlank()) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Actor and account id are required"));
+        final com.minesource.economy.bank.BankService service; final String key;
+        try { service = bankService(); key = operationId(operationId, 80); }
+        catch (RuntimeException e) { return failed(e); }
+        return typed(service.deposit(actor, accountId, value, key));
+    }
+
+    @Override public CompletableFuture<Void> withdrawBankAccount(UUID actor, String accountId,
+            BigDecimal value, String operationId) {
+        if (actor == null || accountId == null || accountId.isBlank()) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Actor and account id are required"));
+        final com.minesource.economy.bank.BankService service; final String key;
+        try { service = bankService(); key = operationId(operationId, 80); }
+        catch (RuntimeException e) { return failed(e); }
+        return typed(service.withdraw(actor, accountId, value, key));
+    }
+
+    @Override public CompletableFuture<String> transferBankAccount(UUID actor, String accountId,
+            String target, BigDecimal value, String operationId) {
+        if (actor == null || accountId == null || accountId.isBlank() || target == null || target.isBlank())
+            return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Actor, account and target are required"));
+        final com.minesource.economy.bank.BankService service; final String key;
+        try { service = bankService(); key = operationId(operationId, 80); }
+        catch (RuntimeException e) { return failed(e); }
+        return typed(service.transfer(actor, accountId, target, value, key));
     }
 
     @Override public CompletableFuture<java.util.Map<String, BigDecimal>> treasuryBalances() {
