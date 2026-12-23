@@ -23,6 +23,12 @@ import java.util.concurrent.CancellationException;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.PriorityBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.Collection;
+import java.util.Iterator;
+import java.util.Comparator;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -32,6 +38,12 @@ public final class Db {
     private final SourceEconomyPlugin plugin;
     private final ThreadPoolExecutor exec;
     private final ThreadPoolExecutor readExec;
+    private final int writeQueueCapacity;
+    private final int readQueueCapacity;
+    private final AtomicLong taskSequence = new AtomicLong();
+    private final AtomicLong lastHealthWarningAt = new AtomicLong();
+    private final AtomicLong lastReportedRejectedWrites = new AtomicLong();
+    private final AtomicLong lastReportedRejectedReads = new AtomicLong();
     private final Set<Connection> readConnections = ConcurrentHashMap.newKeySet();
     private final ThreadLocal<Connection> threadReadConnection = new ThreadLocal<>();
     private volatile java.sql.Driver jdbcDriver;
@@ -45,18 +57,78 @@ public final class Db {
     private final AtomicLong readQueueWaitNanos = new AtomicLong();
     private final AtomicLong readExecutionNanos = new AtomicLong();
 
-    public record QueueStats(int writeQueued, int writeActive, long writeCompleted, long rejectedWrites,
-                             int readQueued, int readActive, long readCompleted, long rejectedReads,
+    public record QueueStats(int writeQueued, int writeCapacity, int writeActive, long writeCompleted, long rejectedWrites,
+                             int readQueued, int readCapacity, int readActive, long readCompleted, long rejectedReads,
                              long avgWriteQueueWaitMicros, long avgWriteExecutionMicros,
                              long avgReadQueueWaitMicros, long avgReadExecutionMicros) {}
+
+    public enum WritePriority {
+        CRITICAL(0), NORMAL(10), MAINTENANCE(20);
+        private final int weight;
+        WritePriority(int weight) { this.weight = weight; }
+    }
+
+    private record PrioritizedTask(int priority, long sequence, Runnable action) implements Runnable {
+        @Override public void run() { action.run(); }
+    }
+
+    /** Priority ordering with a hard capacity; unlike PriorityBlockingQueue this cannot grow unbounded. */
+    private static final class BoundedPriorityQueue extends PriorityBlockingQueue<Runnable> {
+        private final Semaphore permits;
+        BoundedPriorityQueue(int capacity) {
+            super(11, Comparator.comparingInt((Runnable task) -> ((PrioritizedTask) task).priority())
+                    .thenComparingLong(task -> ((PrioritizedTask) task).sequence()));
+            permits = new Semaphore(capacity);
+        }
+        @Override public boolean offer(Runnable task) {
+            if (!permits.tryAcquire()) return false;
+            Runnable wrapped = task instanceof PrioritizedTask ? task
+                    : new PrioritizedTask(WritePriority.NORMAL.weight, 0L, task);
+            boolean accepted = false;
+            try { accepted = super.offer(wrapped); return accepted; }
+            finally { if (!accepted) permits.release(); }
+        }
+        @Override public Runnable take() throws InterruptedException {
+            Runnable task = super.take();
+            permits.release();
+            return task;
+        }
+        @Override public Runnable poll() {
+            Runnable task = super.poll();
+            if (task != null) permits.release();
+            return task;
+        }
+        @Override public Runnable poll(long timeout, TimeUnit unit) throws InterruptedException {
+            Runnable task = super.poll(timeout, unit);
+            if (task != null) permits.release();
+            return task;
+        }
+        @Override public int remainingCapacity() { return permits.availablePermits(); }
+        @Override public boolean remove(Object target) {
+            for (Runnable task : super.toArray(new Runnable[0])) {
+                if (task == target || task instanceof PrioritizedTask prioritized && prioritized.action() == target) {
+                    if (super.remove(task)) { permits.release(); return true; }
+                }
+            }
+            return false;
+        }
+        @Override public int drainTo(Collection<? super Runnable> target) { return drainTo(target, Integer.MAX_VALUE); }
+        @Override public int drainTo(Collection<? super Runnable> target, int maxElements) {
+            int drained = super.drainTo(target, maxElements);
+            if (drained > 0) permits.release(drained);
+            return drained;
+        }
+    }
 
     public Db(SourceEconomyPlugin plugin) {
         this.plugin = plugin;
         int writeCapacity = Math.max(128, Math.min(8192, plugin.getConfig().getInt("database.write-queue-capacity", 2048)));
         int readCapacity = Math.max(32, Math.min(2048, plugin.getConfig().getInt("database.read-queue-capacity", 256)));
         int readThreads = Math.max(1, Math.min(4, plugin.getConfig().getInt("database.read-threads", 2)));
+        this.writeQueueCapacity = writeCapacity;
+        this.readQueueCapacity = readCapacity;
         this.exec = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
-                new java.util.concurrent.ArrayBlockingQueue<>(writeCapacity), r -> {
+                new BoundedPriorityQueue(writeCapacity), r -> {
                     Thread t = new Thread(r, "SourceEconomy-DB-Writer");
                     t.setDaemon(true);
                     return t;
@@ -147,12 +219,21 @@ public final class Db {
         }
     }
 
-    /** Serialized write transaction. Never use this path for report or dashboard reads. */
-    public <T> CompletableFuture<T> tx(SqlFn<T> fn) {
+    /** Serialized economic write transaction. */
+    public <T> CompletableFuture<T> tx(SqlFn<T> fn) { return tx(fn, WritePriority.NORMAL); }
+
+    /** Use for balance-changing operations that must outrank background maintenance. */
+    public <T> CompletableFuture<T> txCritical(SqlFn<T> fn) { return tx(fn, WritePriority.CRITICAL); }
+
+    /** Use only for reconstructible reports/snapshots and other non-economic maintenance. */
+    public <T> CompletableFuture<T> txMaintenance(SqlFn<T> fn) { return tx(fn, WritePriority.MAINTENANCE); }
+
+    private <T> CompletableFuture<T> tx(SqlFn<T> fn, WritePriority priority) {
         CompletableFuture<T> f = new CompletableFuture<>();
         long queuedAt = System.nanoTime();
+        Runnable action = () -> runTx(fn, f, null, queuedAt);
         try {
-            exec.execute(() -> runTx(fn, f, null, queuedAt));
+            exec.execute(new PrioritizedTask(priority.weight, taskSequence.incrementAndGet(), action));
         } catch (RejectedExecutionException e) {
             rejectedWrites.incrementAndGet();
             f.completeExceptionally(e);
@@ -231,17 +312,43 @@ public final class Db {
     }
 
     public QueueStats queueStats() {
-        return new QueueStats(exec.getQueue().size(), exec.getActiveCount(), exec.getCompletedTaskCount(), rejectedWrites.get(),
-                readExec.getQueue().size(), readExec.getActiveCount(), readExec.getCompletedTaskCount(), rejectedReads.get(),
+        return new QueueStats(exec.getQueue().size(), writeQueueCapacity, exec.getActiveCount(), exec.getCompletedTaskCount(), rejectedWrites.get(),
+                readExec.getQueue().size(), readQueueCapacity, readExec.getActiveCount(), readExec.getCompletedTaskCount(), rejectedReads.get(),
                 writeQueueWaitNanos.get() / 1_000L, writeExecutionNanos.get() / 1_000L,
                 readQueueWaitNanos.get() / 1_000L, readExecutionNanos.get() / 1_000L);
+    }
+
+    /** Emits a rate-limited warning only when a queue is saturated or work is persistently slow. */
+    public void logQueueHealth() {
+        QueueStats stats = queueStats();
+        boolean rejected = stats.rejectedWrites() > lastReportedRejectedWrites.get()
+                || stats.rejectedReads() > lastReportedRejectedReads.get();
+        boolean saturated = stats.writeQueued() * 4 >= stats.writeCapacity() * 3
+                || stats.readQueued() * 4 >= stats.readCapacity() * 3;
+        boolean slow = stats.avgWriteExecutionMicros() >= 250_000L
+                || stats.avgReadExecutionMicros() >= 250_000L;
+        if (!rejected && !saturated && !slow) return;
+        long now = System.currentTimeMillis();
+        long previous = lastHealthWarningAt.get();
+        if (now - previous < 60_000L || !lastHealthWarningAt.compareAndSet(previous, now)) return;
+        lastReportedRejectedWrites.set(stats.rejectedWrites());
+        lastReportedRejectedReads.set(stats.rejectedReads());
+        plugin.getLogger().warning("Database pressure: writeQueue=" + stats.writeQueued() + "/" + stats.writeCapacity()
+                + ", readQueue=" + stats.readQueued() + "/" + stats.readCapacity()
+                + ", activeReaders=" + stats.readActive()
+                + ", avgWriteWait=" + stats.avgWriteQueueWaitMicros() + "us"
+                + ", avgWriteTime=" + stats.avgWriteExecutionMicros() + "us"
+                + ", avgReadWait=" + stats.avgReadQueueWaitMicros() + "us"
+                + ", avgReadTime=" + stats.avgReadExecutionMicros() + "us"
+                + ", rejectedWrites=" + stats.rejectedWrites() + ", rejectedReads=" + stats.rejectedReads());
     }
 
     public <T> CancellableTransaction<T> txCancellable(SqlFn<T> fn) {
         CancellableTransaction<T> operation = new CancellableTransaction<>();
         try {
             long queuedAt = System.nanoTime();
-            exec.execute(() -> runTx(fn, operation.future, operation.state, queuedAt));
+            Runnable action = () -> runTx(fn, operation.future, operation.state, queuedAt);
+            exec.execute(new PrioritizedTask(WritePriority.CRITICAL.weight, taskSequence.incrementAndGet(), action));
         } catch (RejectedExecutionException e) {
             operation.state.set(CancellableTransaction.DONE);
             operation.future.completeExceptionally(e);
