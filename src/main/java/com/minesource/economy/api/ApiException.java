@@ -15,7 +15,7 @@ public final class ApiException extends RuntimeException {
     }
 
     public ApiException(ApiErrorCode code, String message, String sourceCode, Throwable cause) {
-        super(message == null || message.isBlank() ? code.name() : message, cause);
+        super(message == null || message.isBlank() ? (code == null ? "INTERNAL_ERROR" : code.name()) : message, cause);
         this.code = code == null ? ApiErrorCode.INTERNAL_ERROR : code;
         this.sourceCode = sourceCode;
     }
@@ -35,11 +35,11 @@ public final class ApiException extends RuntimeException {
                 case "insufficient-funds" -> ApiErrorCode.INSUFFICIENT_FUNDS;
                 case "operation-id-conflict" -> ApiErrorCode.OPERATION_ID_CONFLICT;
                 case "operation-incomplete" -> ApiErrorCode.OPERATION_INCOMPLETE;
-                case "product-gone", "company-gone", "bank-gone", "budget-gone", "market-not-found", "auction-gone" -> ApiErrorCode.NOT_FOUND;
-                case "no-permission" -> ApiErrorCode.PERMISSION_DENIED;
+                case "product-gone", "company-gone", "bank-gone", "budget-gone", "market-not-found", "auction-gone", "bank-not-found" -> ApiErrorCode.NOT_FOUND;
+                case "no-permission", "bank-no-withdraw" -> ApiErrorCode.PERMISSION_DENIED;
                 case "out-of-stock" -> ApiErrorCode.OUT_OF_STOCK;
                 case "market-closed", "market-closed-hours" -> ApiErrorCode.MARKET_CLOSED;
-                case "limit-reached", "max-orders", "max-listings" -> ApiErrorCode.LIMIT_REACHED;
+                case "limit-reached", "max-orders", "max-listings", "bank-limit", "budget-exceeded" -> ApiErrorCode.LIMIT_REACHED;
                 case "invalid-amount", "invalid-number" -> ApiErrorCode.INVALID_ARGUMENT;
                 default -> ApiErrorCode.BUSINESS_RULE_VIOLATION;
             };
