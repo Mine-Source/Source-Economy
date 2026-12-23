@@ -239,6 +239,8 @@ No basta con `DatabaseMetaData.supportsTransactions()`: esa señal no confirma m
 
 ## Guardas de capacidades en el proveedor JDBC remoto
 
+`RemoteJdbcStorageBackend.configure` aplica y vuelve a verificar `READ_COMMITTED` en cada conexión física, incluidas las conexiones lectoras por hilo; no depende sólo de que `initialize()` haya configurado la conexión escritora inicial.
+
 Se reforzó `RemoteJdbcStorageBackend.initialize` para que la conexión remota falle cerrada antes de cualquier migración si el servidor no coincide con el dialecto declarado o no ofrece las capacidades JDBC mínimas:
 - El nombre del producto debe corresponder al provider seleccionado.
 - Se exigen MySQL 8.0+, MariaDB 10.2+ y PostgreSQL 12+.
