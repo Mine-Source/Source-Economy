@@ -50,6 +50,35 @@ enum SqlDialect {
         throw new UnsupportedOperationException("Idempotent inserts require an explicit conflict target for every SQL dialect.");
     }
 
+    /** Builds an explicit upsert without relying on one vendor's excluded-row syntax. */
+    String upsert(String insertSql, String conflictTarget, String... updateColumns) {
+        if (insertSql == null || !insertSql.stripLeading().regionMatches(true, 0, "INSERT", 0, 6)
+                || insertSql.indexOf(';') >= 0) {
+            throw new IllegalArgumentException("A single INSERT statement is required");
+        }
+        if (conflictTarget == null || !conflictTarget.matches(
+                "[A-Za-z_][A-Za-z0-9_]*(\\s*,\\s*[A-Za-z_][A-Za-z0-9_]*)*")
+                || updateColumns == null || updateColumns.length == 0) {
+            throw new IllegalArgumentException("An explicit conflict target and update columns are required");
+        }
+        StringBuilder updates = new StringBuilder();
+        for (String column : updateColumns) {
+            if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                throw new IllegalArgumentException("Invalid upsert update column");
+            }
+            if (updates.length() > 0) updates.append(',');
+            if (this == MYSQL || this == MARIADB) {
+                updates.append(column).append("=VALUES(").append(column).append(')');
+            } else {
+                updates.append(column).append("=excluded.").append(column);
+            }
+        }
+        if (this == MYSQL || this == MARIADB) {
+            return insertSql + " ON DUPLICATE KEY UPDATE " + updates;
+        }
+        return insertSql + " ON CONFLICT (" + conflictTarget + ") DO UPDATE SET " + updates;
+    }
+
     /**
      * Explicit conflict-target variant for portable inserts. PostgreSQL and SQLite
      * require the target to be named; MySQL-family engines use their unique indexes.
