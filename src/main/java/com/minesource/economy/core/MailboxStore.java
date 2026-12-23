@@ -39,10 +39,10 @@ final class MailboxStore {
         }
 
         Sql.exec(tx, "INSERT INTO mailbox_receipts(operation_id,owner,payload_hash,amount,source,created) VALUES(?,?,?,?,?,?)",
-                operationId, owner, hash, amount, source, System.currentTimeMillis());
+                operationId, owner, hash, amount, source, Sql.now(tx));
         Sql.exec(tx, "INSERT INTO pending_items(owner,item_data,amount,source,ts,delivery_key,claim_token,claim_amount,claimed_at) "
                         + "VALUES(?,?,?,?,?,?,NULL,0,0)",
-                owner, itemData, amount, source, System.currentTimeMillis(), operationId);
+                owner, itemData, amount, source, Sql.now(tx), operationId);
     }
 
     static boolean matches(ItemState state, ItemOperation operation) {
@@ -71,7 +71,7 @@ final class MailboxStore {
         Sql.execUpsert(tx, "INSERT INTO item_operations(operation_id,owner,payload_hash,amount,baseline,source,state,created) "
                         + "VALUES(?,?,?,?,?,?,'COMMITTED',?)", "operation_id", new String[]{"state"},
                 operation.operationId(), operation.owner(), hash, operation.amount(), operation.baseline(),
-                operation.source(), System.currentTimeMillis());
+                operation.source(), Sql.now(tx));
     }
 
     /** Returns false when the matching item operation already committed, so no refund is due. */
@@ -91,7 +91,7 @@ final class MailboxStore {
         if (prior == null) {
             Sql.exec(tx, "INSERT INTO item_operations(operation_id,owner,payload_hash,amount,baseline,source,state,created) "
                             + "VALUES(?,?,?,?,0,?,'REFUNDED',?)",
-                    operationId, owner, hash, amount, source, System.currentTimeMillis());
+                    operationId, owner, hash, amount, source, Sql.now(tx));
         } else {
             Sql.exec(tx, "UPDATE item_operations SET amount=?,payload_hash=?,state='REFUNDED' WHERE operation_id=?",
                     amount, hash, operationId);
@@ -148,7 +148,7 @@ final class MailboxStore {
         Sql.execIgnore(tx, "INSERT INTO mailbox_quarantine(pending_item_id,owner,payload_hash,source,reason,detected_at,status) "
                         + "VALUES(?,?,?,?,?,?,'OPEN')", "pending_item_id",
                 row.id(), owner, sha256(row.itemData()), row.source() == null ? "" : row.source(),
-                reason, System.currentTimeMillis());
+                reason, Sql.now(tx));
         return true;
     }
 
@@ -185,7 +185,7 @@ final class MailboxStore {
         int closed = Sql.exec(tx,
                 "UPDATE mailbox_quarantine SET status='RELEASED',resolved_at=? "
                         + "WHERE id=? AND pending_item_id=? AND payload_hash=? AND status='OPEN'",
-                System.currentTimeMillis(), expected.id(), expected.pendingItemId(), expected.payloadHash());
+                Sql.now(tx), expected.id(), expected.pendingItemId(), expected.payloadHash());
         if (closed != 1) throw new SQLException("Mailbox quarantine receipt changed while releasing row " + expected.id());
         return true;
     }
@@ -214,7 +214,7 @@ final class MailboxStore {
         int closed = Sql.exec(tx,
                 "UPDATE mailbox_quarantine SET status='REPLACED',resolved_at=? "
                         + "WHERE id=? AND pending_item_id=? AND payload_hash=? AND status='OPEN'",
-                System.currentTimeMillis(), expected.id(), expected.pendingItemId(), expected.payloadHash());
+                Sql.now(tx), expected.id(), expected.pendingItemId(), expected.payloadHash());
         if (closed != 1) throw new SQLException("Mailbox quarantine receipt changed while replacing row " + expected.id());
         return true;
     }
@@ -237,7 +237,7 @@ final class MailboxStore {
         if (amount <= 0 || baseline < 0 || token == null || token.isBlank()) return false;
         return Sql.exec(tx, "UPDATE pending_items SET claim_token=?,claim_amount=?,claim_baseline=?,claimed_at=? "
                         + "WHERE id=? AND owner=? AND claim_token IS NULL AND amount>=?",
-                token, amount, baseline, System.currentTimeMillis(), rowId, owner, amount) == 1;
+                token, amount, baseline, Sql.now(tx), rowId, owner, amount) == 1;
     }
 
     /** Acknowledge only the amount actually persisted in the player's playerdata file. */
