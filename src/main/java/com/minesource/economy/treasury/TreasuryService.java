@@ -180,9 +180,10 @@ public final class TreasuryService {
         return pl.db().tx(tx -> {
             Budget b = Sql.one(tx, "SELECT * FROM treasury_budgets WHERE id=?", TreasuryService::budget, id);
             if (b == null) throw new EcoException("budget-gone");
-            if (allocated.signum() <= 0) throw new EcoException("invalid-amount");
-            Sql.exec(tx, "UPDATE treasury_budgets SET allocated=?, spent=? WHERE id=?", Money.scale(b.currency(), allocated), resetSpent ? BigDecimal.ZERO : b.spent(), id);
-            Audit.log(tx, actor, "budget.set", b.name(), Money.plain(b.currency(), allocated));
+            BigDecimal scaled = Money.scale(b.currency(), allocated);
+            if (scaled.signum() <= 0) throw new EcoException("invalid-amount");
+            Sql.exec(tx, "UPDATE treasury_budgets SET allocated=?, spent=? WHERE id=?", scaled, resetSpent ? BigDecimal.ZERO : b.spent(), id);
+            Audit.log(tx, actor, "budget.set", b.name(), Money.plain(b.currency(), scaled));
             return null;
         });
     }
