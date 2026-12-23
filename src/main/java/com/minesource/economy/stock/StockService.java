@@ -127,7 +127,7 @@ public final class StockService {
     }
 
     public CompletableFuture<List<Holding>> portfolio(UUID u) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT h.company, c.name, c.ticker, h.shares, h.avg_cost, c.price, c.currency FROM holdings h JOIN companies c ON c.id=h.company WHERE h.owner=? AND h.shares>0 ORDER BY c.ticker",
+        return pl.db().read(tx -> Sql.list(tx, "SELECT h.company, c.name, c.ticker, h.shares, h.avg_cost, c.price, c.currency FROM holdings h JOIN companies c ON c.id=h.company WHERE h.owner=? AND h.shares>0 ORDER BY c.ticker",
                 rs -> new Holding(rs.getString(1), rs.getString(2), rs.getString(3), rs.getInt(4), Money.dec(rs.getString(5), BigDecimal.ZERO), Money.dec(rs.getString(6), BigDecimal.ZERO), rs.getString(7)), u.toString()));
     }
 
