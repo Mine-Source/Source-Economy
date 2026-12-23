@@ -1,0 +1,115 @@
+package com.minesource.economy.core;
+
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.logging.Level;
+import org.bukkit.scheduler.BukkitTask;
+
+/**
+ * Optional SQL-backed node heartbeat and per-node outbox dispatcher.
+ * It is intentionally unavailable until a shared transactional backend exists.
+ */
+final class ClusterCoordinator {
+    private final SourceEconomyPlugin plugin;
+    private final String serverId;
+    private final long startedAt = System.currentTimeMillis();
+    private final long heartbeatMillis;
+    private final long leaseMillis;
+    private final AtomicBoolean polling = new AtomicBoolean();
+    private BukkitTask heartbeatTask;
+    private BukkitTask pollTask;
+
+    private ClusterCoordinator(SourceEconomyPlugin plugin) {
+        this.plugin = plugin;
+        this.serverId = plugin.getConfig().getString("database.cluster.server-id", "").trim();
+        this.heartbeatMillis = Math.max(5_000L,
+                plugin.getConfig().getLong("database.cluster.heartbeat-seconds", 15L) * 1_000L);
+        this.leaseMillis = Math.max(10_000L, Math.min(60_000L, heartbeatMillis * 2L));
+    }
+
+    static ClusterCoordinator startIfEnabled(SourceEconomyPlugin plugin) {
+        if (!plugin.getConfig().getBoolean("database.cluster.enabled", false)) return null;
+        ClusterCoordinator coordinator = new ClusterCoordinator(plugin);
+        long heartbeatTicks = Math.max(100L, coordinator.heartbeatMillis / 50L);
+        coordinator.heartbeatTask = Tasks.timer(1L, heartbeatTicks, coordinator::heartbeat);
+        coordinator.pollTask = Tasks.timer(20L, 20L, coordinator::poll);
+        plugin.track(coordinator.heartbeatTask);
+        plugin.track(coordinator.pollTask);
+        coordinator.heartbeat();
+        return coordinator;
+    }
+
+    private void heartbeat() {
+        long now = System.currentTimeMillis();
+        plugin.db().txMaintenance(tx -> {
+            ClusterNodeStore.heartbeat(tx, serverId, startedAt, now, "ONLINE", "");
+            return null;
+        }).exceptionally(failure -> {
+            plugin.getLogger().log(Level.WARNING, "Cluster heartbeat failed", Db.unwrap(failure));
+            return null;
+        });
+    }
+
+    private void poll() {
+        if (!polling.compareAndSet(false, true)) return;
+        long now = System.currentTimeMillis();
+        plugin.db().txCritical(tx ->
+                OutboxStore.claimForConsumer(tx, serverId, serverId, now, leaseMillis, 8))
+                .whenComplete((delivery, failure) -> {
+                    if (failure != null) {
+                        polling.set(false);
+                        plugin.getLogger().log(Level.WARNING, "Cluster outbox claim failed", Db.unwrap(failure));
+                        return;
+                    }
+                    if (delivery == null) {
+                        polling.set(false);
+                        return;
+                    }
+                    Tasks.sync(() -> dispatch(delivery));
+                });
+    }
+
+    private void dispatch(OutboxStore.Delivery delivery) {
+        try {
+            plugin.getServer().getPluginManager().callEvent(
+                    new ClusterOutboxEvent(delivery.event(), delivery.consumerId()));
+            plugin.db().txCritical(tx -> OutboxStore.acknowledgeForConsumer(tx,
+                    delivery.event().eventId(), delivery.consumerId(), serverId, System.currentTimeMillis()))
+                    .whenComplete((acknowledged, failure) -> {
+                        polling.set(false);
+                        if (failure != null) {
+                            plugin.getLogger().log(Level.WARNING, "Cluster outbox acknowledgement failed",
+                                    Db.unwrap(failure));
+                        } else if (!Boolean.TRUE.equals(acknowledged)) {
+                            plugin.getLogger().warning("Cluster outbox lease was lost before acknowledgement: "
+                                    + delivery.event().eventId());
+                        }
+                    });
+        } catch (Throwable failure) {
+            long delay = Math.min(60_000L, 1_000L << Math.min(6, delivery.event().attempts()));
+            long retryAt = System.currentTimeMillis() + delay;
+            plugin.db().txCritical(tx -> OutboxStore.retryForConsumer(tx,
+                    delivery.event().eventId(), delivery.consumerId(), serverId, retryAt,
+                    failure.toString(), 8)).whenComplete((retried, retryFailure) -> {
+                polling.set(false);
+                if (retryFailure != null) {
+                    plugin.getLogger().log(Level.SEVERE, "Cluster outbox retry persistence failed",
+                            Db.unwrap(retryFailure));
+                }
+            });
+            plugin.getLogger().log(Level.WARNING, "Cluster outbox listener failed for "
+                    + delivery.event().eventId(), failure);
+        }
+    }
+
+    void stop() {
+        if (heartbeatTask != null) heartbeatTask.cancel();
+        if (pollTask != null) pollTask.cancel();
+        try {
+            plugin.db().txCritical(tx -> ClusterNodeStore.markOffline(
+                    tx, serverId, System.currentTimeMillis())).get(5, TimeUnit.SECONDS);
+        } catch (Exception failure) {
+            plugin.getLogger().log(Level.WARNING, "Could not mark cluster node offline cleanly", failure);
+        }
+    }
+}
