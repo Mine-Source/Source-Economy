@@ -238,7 +238,7 @@ Los textos están en `messages.yml` (español) y se pueden editar. `/eco reload`
 
 Esto solo afecta a lo que pasa por Vault. Si otro plugin trae comandos con el mismo nombre (`/pay`, `/balance`), desactívalos en ese plugin.
 
-**API de Bukkit.** `SourceEconomyAPI` (`com.minesource.economy.api.SourceEconomyAPI`) se registra en el `ServicesManager` para que otros plugins consulten y muevan dinero sin pasar por Vault.
+**API de Bukkit (SemVer 1.1.0).** `SourceEconomyAPI` (`com.minesource.economy.api.SourceEconomyAPI`) se registra en el `ServicesManager`. Expone monedas, cuentas, historial, operaciones idempotentes, escrow, bancos, mercados, subastas, bazaar, empresas, tesorería, impuestos, entregas y eventos posteriores al commit. Las operaciones sensibles conservan las reglas y permisos de cada módulo. Consulta la [documentación de API](docs/API.md) para contratos, ejemplos, errores tipados y threading.
 
 ---
 
