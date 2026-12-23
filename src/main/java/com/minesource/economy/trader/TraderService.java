@@ -61,8 +61,18 @@ public final class TraderService {
     }
 
     public void loadBindings() throws Exception {
-        bindings.clear();
-        for (String[] b : pl.db().read(tx -> Sql.list(tx, "SELECT npc_key, trader FROM trader_bindings", rs -> new String[]{rs.getString(1), rs.getString(2)})).get()) bindings.put(b[0], b[1]);
+        reloadBindings().get();
+    }
+
+    public CompletableFuture<Void> reloadBindings() {
+        return pl.db().read(tx -> Sql.list(tx, "SELECT npc_key, trader FROM trader_bindings",
+                        rs -> new String[]{rs.getString(1), rs.getString(2)}))
+                .thenAccept(rows -> {
+                    Map<String, String> refreshed = new ConcurrentHashMap<>();
+                    for (String[] binding : rows) refreshed.put(binding[0], binding[1]);
+                    bindings.clear();
+                    bindings.putAll(refreshed);
+                });
     }
 
     public CompletableFuture<List<Trader>> traders() {
@@ -132,6 +142,7 @@ public final class TraderService {
             Sql.exec(tx, "DELETE FROM trader_bindings WHERE trader=?", id);
             Sql.exec(tx, "DELETE FROM traders WHERE id=?", id);
             Audit.log(tx, actor, "trader.delete", id, "");
+            ClusterEvents.publish(tx, pl, "TRADER_BINDINGS_RELOAD", "");
             return null;
         }).thenAccept(v -> bindings.values().removeIf(t -> t.equals(id)));
     }
@@ -147,12 +158,17 @@ public final class TraderService {
             Sql.execUpsert(tx, "INSERT INTO trader_bindings(npc_key,trader) VALUES(?,?)",
                     "npc_key", new String[]{"trader"}, key, trader);
             Audit.log(tx, actor, "trader.bind", trader, key);
+            ClusterEvents.publish(tx, pl, "TRADER_BINDINGS_RELOAD", "");
             return null;
         }).thenAccept(v -> bindings.put(key, trader));
     }
 
     public CompletableFuture<Void> unbind(String key) {
-        return pl.db().tx(tx -> { Sql.exec(tx, "DELETE FROM trader_bindings WHERE npc_key=?", key); return null; }).thenAccept(v -> bindings.remove(key));
+        return pl.db().tx(tx -> {
+            Sql.exec(tx, "DELETE FROM trader_bindings WHERE npc_key=?", key);
+            ClusterEvents.publish(tx, pl, "TRADER_BINDINGS_RELOAD", "");
+            return null;
+        }).thenAccept(v -> bindings.remove(key));
     }
 
     private static boolean has(String item, int amt) { return item != null && amt > 0; }
