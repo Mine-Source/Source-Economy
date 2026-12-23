@@ -131,6 +131,7 @@ public final class OperationStore {
         tx.afterCommit(() -> {
             SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
             if (plugin != null && plugin.isEnabled()) {
+                plugin.signalClusterEvent(eventId);
                 plugin.getServer().getPluginManager().callEvent(
                         new EconomicOperationEvent(operationId, kind, completedAt));
             }
