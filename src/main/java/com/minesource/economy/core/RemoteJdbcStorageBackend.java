@@ -148,7 +148,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE'");
             verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
                     + "WHERE table_schema=DATABASE()");
-            verifyRequiredIndexes(connection, "SELECT DISTINCT index_name FROM information_schema.statistics "
+            verifyRequiredIndexes(connection, "SELECT DISTINCT table_name,index_name FROM information_schema.statistics "
                     + "WHERE table_schema=DATABASE()");
             verifyTransactionalStorageEngines(connection);
             verifyCaseSensitiveTextCollation(connection);
@@ -160,7 +160,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE table_schema=current_schema() AND table_type='BASE TABLE'");
             verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
                     + "WHERE table_schema=current_schema()");
-            verifyRequiredIndexes(connection, "SELECT indexname FROM pg_indexes WHERE schemaname=current_schema()");
+            verifyRequiredIndexes(connection, "SELECT tablename,indexname FROM pg_indexes WHERE schemaname=current_schema()");
             verifyPostgreSqlConstraints(connection);
         }
     }
@@ -204,15 +204,19 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private void verifyRequiredIndexes(Connection connection, String query) throws SQLException {
-        java.util.Set<String> actual = new java.util.HashSet<>();
+        java.util.Map<String, String> actual = new java.util.HashMap<>();
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(query)) {
-            while (rs.next()) actual.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+            while (rs.next()) {
+                actual.put(rs.getString(2).toLowerCase(java.util.Locale.ROOT),
+                        rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+            }
         }
-        for (String expected : Migrations.expectedIndexNames()) {
-            if (!actual.contains(expected)) {
-                throw new SQLException(id() + " is missing required index '" + expected
-                        + "'; refusing to start with an incomplete schema.");
+        for (java.util.Map.Entry<String, String> expected : Migrations.expectedIndexTables().entrySet()) {
+            String table = actual.get(expected.getKey());
+            if (!expected.getValue().equals(table)) {
+                throw new SQLException(id() + " is missing required index '" + expected.getKey()
+                        + "' on table '" + expected.getValue() + "'; refusing to start with an incomplete schema.");
             }
         }
     }
