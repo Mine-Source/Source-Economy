@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletableFuture;
 import org.bukkit.configuration.ConfigurationSection;
 
-/** In-memory registry of currencies, persisted in SQLite. Unlimited currencies. */
+/** In-memory registry of currencies, persisted in the configured SQL backend. Unlimited currencies. */
 public final class Currencies {
     private final SourceEconomyPlugin plugin;
     private final Map<String, Currency> map = new ConcurrentHashMap<>();
