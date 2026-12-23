@@ -18,6 +18,7 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -81,12 +82,17 @@ public final class AuctionService {
             if (f.bidderOnly() != null) { sql.append(" AND id IN (SELECT auction_id FROM auction_bids WHERE bidder=?)"); p.add(f.bidderOnly().toString()); }
             switch (f.sort()) {
                 case "newest" -> sql.append(" ORDER BY id DESC");
-                case "price_asc" -> sql.append(" ORDER BY CAST(COALESCE(current_bid,start_price) AS REAL) ASC");
-                case "price_desc" -> sql.append(" ORDER BY CAST(COALESCE(current_bid,start_price) AS REAL) DESC");
+                case "price_asc", "price_desc" -> sql.append(" ORDER BY id DESC");
                 default -> sql.append(" ORDER BY ends ASC");
             }
             sql.append(" LIMIT 1500");
-            return Sql.list(tx, sql.toString(), AuctionService::map, p.toArray());
+            List<Auction> result = Sql.list(tx, sql.toString(), AuctionService::map, p.toArray());
+            if ("price_asc".equals(f.sort())) {
+                result.sort(Comparator.comparing(Auction::shownPrice).thenComparingLong(Auction::id));
+            } else if ("price_desc".equals(f.sort())) {
+                result.sort(Comparator.comparing(Auction::shownPrice).reversed().thenComparingLong(Auction::id));
+            }
+            return result;
         });
     }
 
