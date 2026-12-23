@@ -594,8 +594,8 @@ final class Migrations {
         boolean quoted = false;
         for (int i = 0; i < body.length(); i++) {
             char ch = body.charAt(i);
-            if (ch == '\\'' ) {
-                if (quoted && i + 1 < body.length() && body.charAt(i + 1) == '\\'') {
+            if (ch == '\'' ) {
+                if (quoted && i + 1 < body.length() && body.charAt(i + 1) == '\'') {
                     current.append(ch).append(body.charAt(++i));
                     continue;
                 }
