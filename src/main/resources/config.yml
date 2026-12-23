@@ -26,6 +26,15 @@ database:
     # Debe ser único y estable por servidor cuando se habilite con un backend SQL compartido.
     server-id: ""
     heartbeat-seconds: 15 # intervalo limitado a 5-30 segundos
+  redis:
+    enabled: false # solo señales Pub/Sub; nunca almacena saldos ni sustituye el outbox SQL
+    host: "127.0.0.1"
+    port: 6379
+    username: ""
+    password: ""
+    database: 0
+    tls: false
+    channel: "sourceeconomy:cluster"
   # SQLite: una sola cola de escritura; las consultas analíticas usan conexiones WAL de solo lectura.
   read-threads: 2
   read-queue-capacity: 256
