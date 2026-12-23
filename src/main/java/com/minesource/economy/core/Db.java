@@ -175,10 +175,7 @@ public final class Db {
             plugin.getLogger().warning("database.synchronous inválido; se usará FULL para priorizar la durabilidad.");
             synchronous = "FULL";
         }
-        try (Statement statement = conn.createStatement()) {
-            statement.execute("PRAGMA journal_mode=WAL");
-            statement.execute("PRAGMA synchronous=" + synchronous.toUpperCase(java.util.Locale.ROOT));
-        }
+        backend.initialize(conn, synchronous);
         backend.configure(conn, false);
         Migrations.run(this, conn);
     }
@@ -462,13 +459,11 @@ public final class Db {
                     java.sql.Driver driver = jdbcDriver;
                     String url = jdbcUrl;
                     if (driver == null || url == null) throw new SQLException("Database is not initialized; backup skipped.");
+                    if (!backend.supportsFileBackup()) {
+                        throw new SQLException("The selected storage backend does not support local file snapshots.");
+                    }
                     try (Connection current = backend.connect(url)) {
-                        try (Statement setup = current.createStatement()) {
-                            setup.execute("PRAGMA busy_timeout=5000");
-                        }
-                        try (Statement statement = current.createStatement()) {
-                            statement.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
-                        }
+                        backend.backup(current, out);
                     }
                     if (!out.isFile() || out.length() == 0) throw new SQLException("La copia de seguridad está vacía");
                     if (rotateBackups) rotate();
@@ -492,9 +487,10 @@ public final class Db {
         }
         try {
             File out = newBackupFile(label);
-            try (Statement s = conn.createStatement()) {
-                s.execute("VACUUM INTO '" + out.getAbsolutePath().replace("'", "''") + "'");
+            if (backend == null || !backend.supportsFileBackup()) {
+                throw new SQLException("The selected storage backend does not support local file snapshots.");
             }
+            backend.backup(conn, out);
             if (!out.isFile() || out.length() == 0) throw new SQLException("La copia previa a migración está vacía");
             rotate();
         } catch (Throwable t) {
