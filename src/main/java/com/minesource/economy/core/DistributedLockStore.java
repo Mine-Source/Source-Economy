@@ -22,8 +22,10 @@ public final class DistributedLockStore {
         long token = current == null ? 1L : Math.addExact(current.fencingToken(), 1L);
         long expires = Math.addExact(now, leaseMillis);
         if (current == null) {
-            Sql.exec(tx, "INSERT INTO cluster_locks(lock_name,owner_id,fencing_token,expires_at,updated_at) "
-                    + "VALUES(?,?,?,?,?)", name, ownerId, token, expires, now);
+            int inserted = Sql.execIgnore(tx,
+                    "INSERT INTO cluster_locks(lock_name,owner_id,fencing_token,expires_at,updated_at) "
+                            + "VALUES(?,?,?,?,?)", "lock_name", name, ownerId, token, expires, now);
+            if (inserted != 1) return null;
         } else {
             int changed = Sql.exec(tx, "UPDATE cluster_locks SET owner_id=?,fencing_token=?,expires_at=?,updated_at=? "
                             + "WHERE lock_name=? AND fencing_token=?",
