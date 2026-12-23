@@ -98,6 +98,17 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
     }
 
+    private void verifyCheckConstraintEnforcement(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery("SELECT @@SESSION.check_constraint_checks")) {
+            if (!rs.next() || rs.getInt(1) != 1) {
+                throw new SQLException(id() + " has CHECK constraint enforcement disabled for this session.");
+            }
+        } catch (SQLException failure) {
+            throw new SQLException(id() + " cannot confirm CHECK constraint enforcement; refusing startup.", failure);
+        }
+    }
+
     private static int firstPatchVersion(String version, int major, int minor) {
         if (version == null) return -1;
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
@@ -109,6 +120,9 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     @Override public void initialize(Connection connection, String ignored) throws SQLException {
         java.sql.DatabaseMetaData metadata = connection.getMetaData();
         verifyServerCapabilities(metadata);
+        if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
+            verifyCheckConstraintEnforcement(connection);
+        }
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
         if (connection.getTransactionIsolation() != Connection.TRANSACTION_READ_COMMITTED) {
             throw new SQLException(id() + " did not apply READ_COMMITTED transaction isolation.");
