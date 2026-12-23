@@ -1,0 +1,60 @@
+package com.minesource.economy.core;
+
+import java.sql.SQLException;
+
+/**
+ * SQL-backed lease locks with monotonically increasing fencing tokens.
+ * A lock is advisory: every protected writer must also validate the fencing token
+ * before applying a side effect. Never use lock ownership alone as a correctness proof.
+ */
+public final class DistributedLockStore {
+    private DistributedLockStore() {}
+
+    public record Lease(String name, String ownerId, long fencingToken, long expiresAt) {}
+
+    public static Lease acquire(Tx tx, String name, String ownerId, long now, long leaseMillis)
+            throws SQLException {
+        validate(name, ownerId, now, leaseMillis);
+        Lease current = Sql.one(tx,
+                "SELECT lock_name,owner_id,fencing_token,expires_at FROM cluster_locks WHERE lock_name=?",
+                rs -> new Lease(rs.getString(1), rs.getString(2), rs.getLong(3), rs.getLong(4)), name);
+        if (current != null && current.expiresAt() > now && !current.ownerId().equals(ownerId)) return null;
+        long token = current == null ? 1L : Math.addExact(current.fencingToken(), 1L);
+        long expires = Math.addExact(now, leaseMillis);
+        if (current == null) {
+            Sql.exec(tx, "INSERT INTO cluster_locks(lock_name,owner_id,fencing_token,expires_at,updated_at) "
+                    + "VALUES(?,?,?,?,?)", name, ownerId, token, expires, now);
+        } else {
+            int changed = Sql.exec(tx, "UPDATE cluster_locks SET owner_id=?,fencing_token=?,expires_at=?,updated_at=? "
+                            + "WHERE lock_name=? AND fencing_token=?",
+                    ownerId, token, expires, now, name, current.fencingToken());
+            if (changed != 1) return null;
+        }
+        return new Lease(name, ownerId, token, expires);
+    }
+
+    public static boolean renew(Tx tx, Lease lease, long now, long leaseMillis) throws SQLException {
+        if (lease == null || now < 0 || leaseMillis < 1_000L || leaseMillis > 300_000L) {
+            throw new IllegalArgumentException("Invalid lock lease");
+        }
+        return Sql.exec(tx, "UPDATE cluster_locks SET expires_at=?,updated_at=? "
+                        + "WHERE lock_name=? AND owner_id=? AND fencing_token=? AND expires_at>=?",
+                Math.addExact(now, leaseMillis), now, lease.name(), lease.ownerId(),
+                lease.fencingToken(), now) == 1;
+    }
+
+    public static boolean release(Tx tx, Lease lease, long now) throws SQLException {
+        if (lease == null || now < 0) throw new IllegalArgumentException("Invalid lock lease");
+        return Sql.exec(tx, "UPDATE cluster_locks SET expires_at=0,updated_at=? "
+                        + "WHERE lock_name=? AND owner_id=? AND fencing_token=?",
+                now, lease.name(), lease.ownerId(), lease.fencingToken()) == 1;
+    }
+
+    private static void validate(String name, String ownerId, long now, long leaseMillis) {
+        if (name == null || !name.matches("[A-Za-z0-9_.:-]{1,128}")
+                || ownerId == null || ownerId.isBlank() || ownerId.length() > 128
+                || now < 0 || leaseMillis < 1_000L || leaseMillis > 300_000L) {
+            throw new IllegalArgumentException("Invalid distributed lock request");
+        }
+    }
+}
