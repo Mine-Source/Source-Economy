@@ -118,7 +118,7 @@ public final class PShopService {
                 Ledger.transferLinked(tx, Acct.player(id), Acct.TREASURY, cur, cost, "PSHOP_CREATE", name, operationId);
             }
             long shopId = Sql.insert(tx, "INSERT INTO pshops(owner,owner_name,name,description,icon,open,currency,created) VALUES(?,?,?,?,?,1,?,?)",
-                    id, owner, name, "", "CHEST", cur, System.currentTimeMillis());
+                    id, owner, name, "", "CHEST", cur, Sql.now(tx));
             OperationStore.complete(tx, operationId, Long.toString(shopId));
             return shopId;
         });
