@@ -72,7 +72,9 @@ public final class Ledger {
         BigDecimal now = bal(tx, a, cur).add(Money.scale(cur, delta));
         if (now.signum() < 0 && !a.isSystem()) throw new EcoException("insufficient-funds");
         if (now.precision() - now.scale() > 24) throw new EcoException("invalid-amount"); // overflow guard
-        Sql.exec(tx, "INSERT INTO balances(owner_type,owner_id,currency,amount) VALUES(?,?,?,?) ON CONFLICT(owner_type,owner_id,currency) DO UPDATE SET amount=excluded.amount",
+        Sql.exec(tx, tx.dialect().upsert(
+                "INSERT INTO balances(owner_type,owner_id,currency,amount) VALUES(?,?,?,?)",
+                "owner_type,owner_id,currency", "amount"),
                 a.type(), a.id(), cur, now);
         tx.cache(a.key(cur), now);
         enqueueClusterCacheInvalidation(tx, a, cur);
@@ -85,7 +87,9 @@ public final class Ledger {
         BigDecimal v = Money.scale(cur, value);
         lockBalance(tx, a, cur);
         if (v.signum() < 0 || v.precision() - v.scale() > 24) throw new EcoException("invalid-amount");
-        Sql.exec(tx, "INSERT INTO balances(owner_type,owner_id,currency,amount) VALUES(?,?,?,?) ON CONFLICT(owner_type,owner_id,currency) DO UPDATE SET amount=excluded.amount",
+        Sql.exec(tx, tx.dialect().upsert(
+                "INSERT INTO balances(owner_type,owner_id,currency,amount) VALUES(?,?,?,?)",
+                "owner_type,owner_id,currency", "amount"),
                 a.type(), a.id(), cur, v);
         tx.cache(a.key(cur), v);
         enqueueClusterCacheInvalidation(tx, a, cur);
