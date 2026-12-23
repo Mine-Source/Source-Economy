@@ -207,6 +207,7 @@ final class ClusterCoordinator {
                 Math.addExact(Sql.now(tx), delay), failure.toString(), 8)).whenComplete((retried, retryFailure) -> {
             polling.set(false);
             if (retryFailure != null) {
+                immediateDrainCount.set(0);
                 plugin.getLogger().log(Level.SEVERE, "Cluster outbox retry persistence failed",
                         Db.unwrap(retryFailure));
             } else {
