@@ -68,8 +68,8 @@ final class MailboxStore {
             if ("COMMITTED".equals(prior.state())) return;
             if ("REFUNDED".equals(prior.state())) throw new EcoException("mailbox-operation-conflict");
         }
-        Sql.exec(tx, "INSERT INTO item_operations(operation_id,owner,payload_hash,amount,baseline,source,state,created) "
-                        + "VALUES(?,?,?,?,?,?,'COMMITTED',?) ON CONFLICT(operation_id) DO UPDATE SET state='COMMITTED'",
+        Sql.execUpsert(tx, "INSERT INTO item_operations(operation_id,owner,payload_hash,amount,baseline,source,state,created) "
+                        + "VALUES(?,?,?,?,?,?,'COMMITTED',?)", "operation_id", new String[]{"state"},
                 operation.operationId(), operation.owner(), hash, operation.amount(), operation.baseline(),
                 operation.source(), System.currentTimeMillis());
     }
