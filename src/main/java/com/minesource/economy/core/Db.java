@@ -545,35 +545,11 @@ public final class Db {
     }
 
     private void verifyBackup(File candidate) throws Exception {
-        java.sql.Driver driver;
-        Class<?> type = Class.forName("org.sqlite.JDBC", true, getClass().getClassLoader());
-        driver = (java.sql.Driver) type.getDeclaredConstructor().newInstance();
-        try (Connection check = driver.connect("jdbc:sqlite:" + candidate.getAbsolutePath(), new java.util.Properties())) {
-            if (check == null) throw new SQLException("SQLite rejected the backup file.");
-            try (Statement statement = check.createStatement();
-                 java.sql.ResultSet result = statement.executeQuery("PRAGMA integrity_check")) {
-                if (!result.next() || !"ok".equalsIgnoreCase(result.getString(1)) || result.next()) {
-                    throw new SQLException("Backup failed PRAGMA integrity_check.");
-                }
-            }
-            int version;
-            try (Statement statement = check.createStatement();
-                 java.sql.ResultSet result = statement.executeQuery("SELECT value FROM meta WHERE key='schema_version'")) {
-                if (!result.next()) throw new SQLException("Backup has no schema_version.");
-                try {
-                    version = Integer.parseInt(result.getString(1));
-                } catch (NumberFormatException invalid) {
-                    throw new SQLException("Backup has an invalid schema_version.", invalid);
-                }
-            }
-            if (version < 1 || version > Migrations.currentVersion()) {
-                throw new SQLException("Backup schema version " + version + " is not supported by this plugin.");
-            }
-            try (Statement statement = check.createStatement();
-                 java.sql.ResultSet result = statement.executeQuery("PRAGMA foreign_key_check")) {
-                if (result.next()) throw new SQLException("Backup contains foreign-key violations.");
-            }
+        StorageBackend current = backend;
+        if (current == null || !current.supportsFileBackup()) {
+            throw new SQLException("The active storage backend cannot verify file backups.");
         }
+        current.verifyFileBackup(candidate, Migrations.currentVersion());
     }
 
     private void rotate() {
