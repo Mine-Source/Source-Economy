@@ -335,7 +335,7 @@ public final class EconomyMenus {
                                     pl.db().tx(tx -> {
                                         String subj = "*";
                                         if (!a.get("who").equals("*")) subj = Players.require(tx, a.get("who")).uuid().toString();
-                                        Sql.exec(tx, "INSERT OR IGNORE INTO tax_exemptions(subject,kind,note) VALUES(?,?,?)", subj, kind, p.getName());
+                                        Sql.execIgnore(tx, "INSERT INTO tax_exemptions(subject,kind,note) VALUES(?,?,?)", "subject,kind", subj, kind, p.getName());
                                         Audit.log(tx, p.getName(), "tax.exempt.add", a.get("who"), kind);
                                         return null;
                                     }).whenComplete((r, t) -> Tasks.sync(() -> { if (t != null) Msg.error(p, t); exemptions(p, back); }));
