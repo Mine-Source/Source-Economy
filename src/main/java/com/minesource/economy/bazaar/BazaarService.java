@@ -63,7 +63,7 @@ public final class BazaarService {
                 Sql.exec(tx, "INSERT INTO bazaar_trades(ts,product,buyer,seller,price,qty) VALUES(?,?,?,?,?,?)", System.currentTimeMillis(), product, buyer, seller, price, qty);
                 String cur = cur(product);
                 Notify.to(tx, buyer, "bazaar-fill-buy", qty, Inv.name(template(product)), Money.fmt(cur, price));
-                Notify.to(tx, seller, "bazaar-fill-sell", qty, Inv.pretty(mat(product)), Money.fmt(cur, price));
+                Notify.to(tx, seller, "bazaar-fill-sell", qty, Inv.name(template(product)), Money.fmt(cur, price));
             }
         }, this::cur, () -> Money.dec(pl.getConfig().getString("bazaar.commission-percent", "1.25"), BigDecimal.ZERO).max(BigDecimal.ZERO).min(BigDecimal.valueOf(100)),
                 () -> Math.max(1, Math.min(1000, pl.getConfig().getInt("bazaar.max-orders", 28))), "BAZAAR");
