@@ -38,7 +38,7 @@ All 16 modules default to enabled:
 | database.backup.keep | 20 | Retained backup count |
 | database.backup.on-shutdown | true | Backup during normal shutdown |
 
-Backups are also created at startup and before migrations/restores. The database is local to one server process; do not share it between servers.
+Backups are also created at startup and before migrations/restores. With the currently supported SQLite provider, the database file belongs to one server process and must never be shared between servers.
 
 ### Provider, cluster, and Redis
 
