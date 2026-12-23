@@ -4,10 +4,12 @@ import com.minesource.economy.core.Cmds;
 import com.minesource.economy.core.Module;
 import com.minesource.economy.core.Msg;
 import com.minesource.economy.core.Tasks;
+import com.minesource.economy.core.OutboxStore;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Entity;
@@ -68,6 +70,14 @@ public final class TraderModule extends Module implements Listener {
 
     @Override
     public void open(Player p, Runnable back) { menus.list(p, back); }
+
+    @Override
+    public CompletableFuture<Void> onClusterEvent(OutboxStore.Event event) {
+        if (svc != null && "TRADER_BINDINGS_RELOAD".equals(event.eventType())) {
+            return svc.reloadBindings();
+        }
+        return CompletableFuture.completedFuture(null);
+    }
 
     private List<String> keys(Entity e) {
         List<String> k = new ArrayList<>();
