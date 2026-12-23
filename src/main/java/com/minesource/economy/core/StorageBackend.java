@@ -23,6 +23,7 @@ interface StorageBackend {
     void initialize(Connection connection, String synchronousMode) throws SQLException;
     void backup(Connection connection, File destination) throws SQLException;
     void checkpoint(Connection connection) throws SQLException;
+    void verifyFileBackup(File candidate, int maximumSchemaVersion) throws SQLException;
     boolean supportsFileBackup();
     boolean supportsSharedTransactions();
 }
