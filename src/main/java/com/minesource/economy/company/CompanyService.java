@@ -80,11 +80,11 @@ public final class CompanyService {
     }
 
     public CompletableFuture<BigDecimal> balance(String id) {
-        return pl.db().tx(tx -> Ledger.bal(tx, Acct.company(id), cur(id)));
+        return pl.db().read(tx -> Ledger.bal(tx, Acct.company(id), cur(id)));
     }
 
     public CompletableFuture<Map<String, BigDecimal>> report(String id, long since) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             Map<String, BigDecimal> m = new LinkedHashMap<>();
             for (String[] r : Sql.list(tx, "SELECT kind, amount FROM company_ledger WHERE company=? AND ts>=? ORDER BY id",
                     rs -> new String[]{rs.getString(1), rs.getString(2)}, id, since)) {
@@ -121,7 +121,7 @@ public final class CompanyService {
     }
 
     public CompletableFuture<BigDecimal> distributableProfit(String id) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             String value = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
                     rs -> rs.getString(1), id);
             return value == null ? BigDecimal.ZERO : new BigDecimal(value);
@@ -129,7 +129,7 @@ public final class CompanyService {
     }
 
     public CompletableFuture<BigDecimal> legacyDistributableProfit(String id) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             String value = Sql.one(tx, "SELECT legacy_distributable_profit FROM companies WHERE id=?",
                     rs -> rs.getString(1), id);
             return value == null ? BigDecimal.ZERO : new BigDecimal(value);
