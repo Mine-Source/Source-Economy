@@ -246,7 +246,7 @@ Se reforzó `RemoteJdbcStorageBackend.initialize` para que la conexión remota f
 - Se exigen MySQL 8.0+, MariaDB 10.2+ y PostgreSQL 12+.
 - Para MySQL 8.0.x se exige patch 16 o posterior; para MariaDB 10.2.x se exige patch 1 o posterior, porque las versiones anteriores no aplican de forma fiable los `CHECK` que protegen el esquema.
 - Si el driver no permite confirmar el patch en esas ramas de versión, la conexión se rechaza.
-- Se exige que JDBC confirme soporte de integridad SQL, transacciones, savepoints, `READ_COMMITTED` y `ALTER TABLE ADD COLUMN`; el aislamiento se aplica y vuelve a comprobarse.
+- Se exige que JDBC confirme soporte de integridad SQL, transacciones, savepoints, `READ_COMMITTED`, `SELECT FOR UPDATE`, generated keys y `ALTER TABLE ADD COLUMN`; el aislamiento se aplica y vuelve a comprobarse.
 
 Estas guardas no equivalen a comprobar el motor de almacenamiento de cada tabla InnoDB ni sustituyen la verificación de triggers, collations e índices del esquema final. Tampoco habilitan providers: `StorageBackends` y `Db.open()` siguen bloqueando todos los motores remotos. `Migrations.run` sólo tiene una ruta inicial PostgreSQL; MySQL/MariaDB siguen rechazados y el port PostgreSQL aún no está habilitado por faltar la auditoría completa de consultas runtime y el proceso de backup/actualización.
 
