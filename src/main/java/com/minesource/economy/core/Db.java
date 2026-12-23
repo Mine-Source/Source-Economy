@@ -496,13 +496,15 @@ public final class Db {
                     java.sql.Driver driver = jdbcDriver;
                     String url = jdbcUrl;
                     if (driver == null || url == null) throw new SQLException("Database is not initialized; backup skipped.");
-                    if (!backend.supportsFileBackup()) {
+                    StorageBackend currentBackend = backend;
+                    if (currentBackend == null || !currentBackend.supportsFileBackup()) {
                         throw new SQLException("The selected storage backend does not support local file snapshots.");
                     }
-                    try (Connection current = backend.connect(url)) {
-                        backend.backup(current, out);
+                    try (Connection current = currentBackend.connect(url)) {
+                        currentBackend.backup(current, out);
                     }
                     if (!out.isFile() || out.length() == 0) throw new SQLException("La copia de seguridad está vacía");
+                    currentBackend.verifyFileBackup(out, Migrations.currentVersion());
                     if (rotateBackups) rotate();
                     f.complete(out);
                 } catch (Throwable t) {
@@ -529,6 +531,7 @@ public final class Db {
             }
             backend.backup(conn, out);
             if (!out.isFile() || out.length() == 0) throw new SQLException("La copia previa a migración está vacía");
+            backend.verifyFileBackup(out, Migrations.currentVersion());
             rotate();
         } catch (Throwable t) {
             plugin.getLogger().log(Level.SEVERE, "Pre-migration backup failed; migration aborted to protect existing data.", t);
