@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 /**
@@ -109,6 +110,12 @@ final class RedisSignalBus implements Closeable {
     private Socket openSocket(int timeoutMillis) throws IOException {
         Socket socket = tls ? SSLSocketFactory.getDefault().createSocket() : new Socket();
         socket.connect(new InetSocketAddress(host, port), 3_000);
+        if (socket instanceof SSLSocket ssl) {
+            javax.net.ssl.SSLParameters parameters = ssl.getSSLParameters();
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            ssl.setSSLParameters(parameters);
+            ssl.startHandshake();
+        }
         socket.setKeepAlive(true);
         socket.setSoTimeout(timeoutMillis);
         return socket;
