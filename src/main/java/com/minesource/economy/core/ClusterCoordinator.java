@@ -54,6 +54,7 @@ final class ClusterCoordinator {
         plugin.track(coordinator.pollTask);
         plugin.track(coordinator.cleanupTask);
         coordinator.heartbeat();
+        coordinator.poll();
         return coordinator;
     }
 
