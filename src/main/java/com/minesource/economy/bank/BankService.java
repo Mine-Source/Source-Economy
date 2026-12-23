@@ -36,15 +36,15 @@ public final class BankService {
     }
 
     public CompletableFuture<List<Account>> mine(UUID u) {
-        return pl.db().tx(tx -> Sql.list(tx, SEL + "m.role AS role FROM bank_accounts a JOIN bank_members m ON m.account=a.id WHERE m.uuid=? ORDER BY a.created", BankService::map, u.toString()));
+        return pl.db().read(tx -> Sql.list(tx, SEL + "m.role AS role FROM bank_accounts a JOIN bank_members m ON m.account=a.id WHERE m.uuid=? ORDER BY a.created", BankService::map, u.toString()));
     }
 
     public CompletableFuture<List<Account>> all() {
-        return pl.db().tx(tx -> Sql.list(tx, SEL + "'ADMIN' AS role FROM bank_accounts a ORDER BY a.created", BankService::map));
+        return pl.db().read(tx -> Sql.list(tx, SEL + "'ADMIN' AS role FROM bank_accounts a ORDER BY a.created", BankService::map));
     }
 
     public CompletableFuture<Account> get(String id, UUID viewer, boolean admin) {
-        return pl.db().tx(tx -> load(tx, id, viewer, admin));
+        return pl.db().read(tx -> load(tx, id, viewer, admin));
     }
 
     private Account load(Tx tx, String id, UUID viewer, boolean admin) throws SQLException {
@@ -175,7 +175,7 @@ public final class BankService {
     }
 
     public CompletableFuture<List<String[]>> members(String id) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT uuid,name,role FROM bank_members WHERE account=? ORDER BY role", rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)}, id));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT uuid,name,role FROM bank_members WHERE account=? ORDER BY role", rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)}, id));
     }
 
     public CompletableFuture<Void> addMember(UUID actor, String id, String name) {
@@ -246,7 +246,7 @@ public final class BankService {
     public record Line(long ts, String type, boolean incoming, BigDecimal amount, String note) {}
 
     public CompletableFuture<List<Line>> statement(String id) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT ts,type,from_type,from_id,amount,note FROM transactions WHERE (from_type='BANK' AND from_id=?) OR (to_type='BANK' AND to_id=?) ORDER BY id DESC LIMIT 200",
+        return pl.db().read(tx -> Sql.list(tx, "SELECT ts,type,from_type,from_id,amount,note FROM transactions WHERE (from_type='BANK' AND from_id=?) OR (to_type='BANK' AND to_id=?) ORDER BY id DESC LIMIT 200",
                 rs -> new Line(rs.getLong(1), rs.getString(2), !(rs.getString(3).equals("BANK") && rs.getString(4).equals(id)), new BigDecimal(rs.getString(5)), rs.getString(6)), id, id));
     }
 
