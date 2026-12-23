@@ -58,12 +58,25 @@ public final class Sql {
         }
     }
 
-    /** Executes an INSERT and returns the generated rowid. */
+    /**
+     * Executes an INSERT and returns its generated key through JDBC.
+     *
+     * Do not use a vendor-specific follow-up query such as SQLite's
+     * last_insert_rowid(): it is connection-local, cannot be ported to the
+     * shared SQL providers, and can be made incorrect by intervening writes.
+     */
     public static long insert(Tx tx, String sql, Object... p) throws SQLException {
-        exec(tx, sql, p);
-        try (Statement st = tx.c().createStatement(); ResultSet rs = st.executeQuery("SELECT last_insert_rowid()")) {
-            return rs.next() ? rs.getLong(1) : -1L;
+        try (PreparedStatement ps = tx.c().prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+            bind(ps, p);
+            int affected = ps.executeUpdate();
+            if (affected != 1) {
+                throw new SQLException("Expected one inserted row but JDBC reported " + affected);
+            }
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (keys != null && keys.next()) return keys.getLong(1);
+            }
         }
+        throw new SQLException("The JDBC provider did not return a generated key for INSERT");
     }
 
     public static long count(Tx tx, String sql, Object... p) throws SQLException {
