@@ -20,7 +20,7 @@ public final class Tx {
         this.dialect = java.util.Objects.requireNonNull(dialect, "dialect");
     }
 
-    SqlDialect dialect() { return dialect; }
+    public SqlDialect dialect() { return dialect; }
 
     public Connection c() { return c; }
 
