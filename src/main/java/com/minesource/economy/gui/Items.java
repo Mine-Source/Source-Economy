@@ -31,6 +31,26 @@ public final class Items {
         return it;
     }
 
+    /** Copy a real item (including custom metadata) and replace its menu display name/lore. */
+    public static ItemStack of(ItemStack base, String name, String... lore) {
+        return of(base, name, Arrays.asList(lore));
+    }
+
+    public static ItemStack of(ItemStack base, String name, List<String> lore) {
+        ItemStack it = base == null ? new ItemStack(Material.STONE) : base.clone();
+        it.setAmount(1);
+        ItemMeta meta = it.getItemMeta();
+        if (meta != null) {
+            meta.setDisplayName("§r" + Msg.color(name));
+            List<String> l = new ArrayList<>();
+            for (String s : lore) if (s != null) l.add("§r" + Msg.color(s));
+            meta.setLore(l);
+            meta.addItemFlags(ItemFlag.values());
+            it.setItemMeta(meta);
+        }
+        return it;
+    }
+
     public static ItemStack of(String material, String name, String... lore) {
         return of(Compat.mat(material), name, lore);
     }
