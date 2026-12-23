@@ -145,8 +145,8 @@ final class MailboxStore {
             return prior != null && prior == 1;
         }
 
-        Sql.exec(tx, "INSERT INTO mailbox_quarantine(pending_item_id,owner,payload_hash,source,reason,detected_at,status) "
-                        + "VALUES(?,?,?,?,?,?,'OPEN') ON CONFLICT(pending_item_id) DO NOTHING",
+        Sql.execIgnore(tx, "INSERT INTO mailbox_quarantine(pending_item_id,owner,payload_hash,source,reason,detected_at,status) "
+                        + "VALUES(?,?,?,?,?,?,'OPEN')", "pending_item_id",
                 row.id(), owner, sha256(row.itemData()), row.source() == null ? "" : row.source(),
                 reason, System.currentTimeMillis());
         return true;
