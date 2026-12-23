@@ -29,7 +29,7 @@ import org.bukkit.scheduler.BukkitTask;
 public class SourceEconomyPlugin extends JavaPlugin {
     private static SourceEconomyPlugin instance;
     private Db db;
-    private ClusterCoordinator cluster;
+    private volatile ClusterCoordinator cluster;
     private Currencies currencies;
     private JoinListener joinListener;
     private AdminHub hub;
