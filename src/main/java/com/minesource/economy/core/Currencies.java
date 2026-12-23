@@ -15,7 +15,7 @@ import org.bukkit.configuration.ConfigurationSection;
 /** In-memory registry of currencies, persisted in the configured SQL backend. Unlimited currencies. */
 public final class Currencies {
     private final SourceEconomyPlugin plugin;
-    private final Map<String, Currency> map = new ConcurrentHashMap<>();
+    private volatile Map<String, Currency> map = new ConcurrentHashMap<>();
     private volatile String defaultId = "coins";
 
     public Currencies(SourceEconomyPlugin plugin) { this.plugin = plugin; }
@@ -84,6 +84,36 @@ public final class Currencies {
         }
     }
 
+    /** Reloads the small currency registry after a durable cluster invalidation event. */
+    public CompletableFuture<Void> reload() {
+        return plugin.db().read(tx -> Sql.list(tx, "SELECT * FROM currencies ORDER BY id", Currencies::read))
+                .thenAccept(rows -> {
+                    Map<String, Currency> next = new ConcurrentHashMap<>();
+                    int defaults = 0;
+                    String nextDefault = null;
+                    for (Currency currency : rows) {
+                        EcoException invalid = validate(currency, next);
+                        if (invalid != null && !invalid.key().equals("currency-symbol-used")
+                                && !invalid.key().equals("currency-name-used")) {
+                            throw new IllegalStateException("Invalid persisted currency '" + currency.id()
+                                    + "': " + invalid.key());
+                        }
+                        if (invalid != null) plugin.getLogger().warning("Persisted currencies share a name or symbol ('"
+                                + currency.id() + "'); existing data is kept for compatibility.");
+                        next.put(currency.id(), currency);
+                        if (currency.isDefault()) {
+                            defaults++;
+                            nextDefault = currency.id();
+                        }
+                    }
+                    if (defaults > 1 || (!next.isEmpty() && defaults == 0)) {
+                        throw new IllegalStateException("Currency registry has an invalid default-currency count: " + defaults);
+                    }
+                    map = next;
+                    defaultId = nextDefault == null ? "coins" : nextDefault;
+                });
+    }
+
     private static Currency read(ResultSet rs) throws java.sql.SQLException {
         return new Currency(rs.getString("id"), rs.getString("name"), rs.getString("symbol"), rs.getInt("decimals"),
                 new BigDecimal(rs.getString("start_balance") == null ? "0" : rs.getString("start_balance")),
@@ -122,20 +152,22 @@ public final class Currencies {
 
     /** Create or update a currency (unlimited count). */
     /** Poka-Yoke: everything that could make a currency ambiguous or broken is rejected before it is stored. */
-    private EcoException validate(Currency cur) {
+    private EcoException validate(Currency cur) { return validate(cur, map); }
+
+    private EcoException validate(Currency cur, Map<String, Currency> existing) {
         if (cur.id() == null || !cur.id().matches("[a-z0-9_-]{1,24}")) return new EcoException("currency-bad-id");
         if (cur.name() == null || cur.name().isBlank() || cur.name().length() > 32) return new EcoException("currency-bad-name");
         if (cur.symbol() == null || cur.symbol().isBlank() || cur.symbol().length() > 6) return new EcoException("currency-bad-symbol");
         if (cur.decimals() < 0 || cur.decimals() > 8) return new EcoException("invalid-number");
         if (cur.startBalance() == null || cur.startBalance().signum() < 0
                 || cur.startBalance().precision() - cur.startBalance().scale() > 24) return new EcoException("invalid-amount");
-        for (Currency o : map.values()) {
-            if (o.id().equals(cur.id())) continue;
-            if (o.symbol().equalsIgnoreCase(cur.symbol())) return new EcoException("currency-symbol-used", o.name());
-            if (o.name().equalsIgnoreCase(cur.name())) return new EcoException("currency-name-used", o.name());
+        for (Currency other : existing.values()) {
+            if (other.id().equals(cur.id())) continue;
+            if (other.symbol().equalsIgnoreCase(cur.symbol())) return new EcoException("currency-symbol-used", other.name());
+            if (other.name().equalsIgnoreCase(cur.name())) return new EcoException("currency-name-used", other.name());
         }
-        Currency prev = map.get(cur.id());
-        if (prev != null && prev.isDefault() && !cur.isDefault()) return new EcoException("currency-default-required");
+        Currency previous = existing.get(cur.id());
+        if (previous != null && previous.isDefault() && !cur.isDefault()) return new EcoException("currency-default-required");
         return null;
     }
 
