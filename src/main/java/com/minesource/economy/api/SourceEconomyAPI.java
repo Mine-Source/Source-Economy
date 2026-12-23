@@ -53,6 +53,54 @@ public interface SourceEconomyAPI {
     CompletableFuture<OperationReceipt> transferDetailed(UUID from, UUID to, String currency, BigDecimal amount,
                                                            String reason, String operationId);
 
+    record MarketInfo(String id, String name, String currency, boolean enabled, boolean shop,
+                      BigDecimal taxPercent, BigDecimal commissionPercent) {}
+    record MarketProductInfo(long id, String market, String category, String name, String material,
+                             String currency, BigDecimal buyPrice, BigDecimal sellPrice, int stock, boolean active) {}
+    record MarketPurchaseReceipt(BigDecimal unitPrice, BigDecimal total, BigDecimal tax, int quantity, String currency) {}
+    record AuctionInfo(long id, String seller, String sellerName, String material, String itemName, int amount,
+                       String category, String currency, String type, BigDecimal currentPrice,
+                       BigDecimal buyNowPrice, long endsAt, int bidCount) {}
+    record AuctionBidReceipt(BigDecimal amount, boolean bought, long endsAt) {}
+    record BazaarProductInfo(String id, String name, String material, String category, String currency, boolean active) {}
+    record OrderLevel(BigDecimal price, int quantity) {}
+    record BazaarBookInfo(List<OrderLevel> asks, List<OrderLevel> bids, BigDecimal lastPrice) {}
+    record BazaarOrderReceipt(long orderId, int filled, int remaining, BigDecimal money) {}
+    record CompanyInfo(String id, String name, String ticker, String industry, String currency,
+                       boolean listed, int totalShares, BigDecimal sharePrice) {}
+    record CompanyProductInfo(long id, String company, String kind, String name, BigDecimal price,
+                              int stock, boolean active) {}
+    record CompanyPurchaseReceipt(BigDecimal total, String currency, String productName) {}
+    record TreasuryBudgetInfo(long id, String name, String currency, BigDecimal allocated, BigDecimal spent) {}
+    record PendingDelivery(long id, int amount, String source, long createdAt) {}
+
+    /** Read-only discovery and trading access. Disabled modules fail with MODULE_DISABLED. */
+    CompletableFuture<List<MarketInfo>> listMarkets();
+    CompletableFuture<List<MarketProductInfo>> listMarketProducts(String marketId, String category);
+    CompletableFuture<MarketPurchaseReceipt> buyMarketProduct(org.bukkit.entity.Player buyer, long productId,
+                                                               int quantity, String operationId);
+    CompletableFuture<List<AuctionInfo>> listAuctions(String category, String type, String sort, int limit);
+    CompletableFuture<AuctionBidReceipt> bidAuction(org.bukkit.entity.Player bidder, long auctionId,
+                                                     BigDecimal amount, String operationId);
+    CompletableFuture<AuctionBidReceipt> buyAuctionNow(org.bukkit.entity.Player buyer, long auctionId, String operationId);
+    CompletableFuture<Void> cancelAuction(org.bukkit.entity.Player actor, long auctionId, boolean admin, String operationId);
+    CompletableFuture<List<BazaarProductInfo>> listBazaarProducts();
+    CompletableFuture<BazaarBookInfo> bazaarBook(String productId);
+    CompletableFuture<BazaarOrderReceipt> placeBazaarOrder(org.bukkit.entity.Player owner, String productId,
+                                                            String side, BigDecimal price, int quantity, String operationId);
+    CompletableFuture<Void> cancelBazaarOrder(org.bukkit.entity.Player owner, long orderId,
+                                               boolean admin, String operationId);
+    CompletableFuture<List<CompanyInfo>> listCompanies();
+    CompletableFuture<List<CompanyProductInfo>> listCompanyProducts(String companyId);
+    CompletableFuture<CompanyPurchaseReceipt> buyCompanyProduct(org.bukkit.entity.Player buyer, long productId,
+                                                                  int quantity, String operationId);
+    CompletableFuture<java.util.Map<String, BigDecimal>> treasuryBalances();
+    CompletableFuture<List<TreasuryBudgetInfo>> treasuryBudgets();
+    CompletableFuture<Void> depositTreasury(org.bukkit.entity.Player depositor, String currency,
+                                             BigDecimal amount, String operationId);
+    CompletableFuture<BigDecimal> quoteTax(String kind, UUID subject, String currency, BigDecimal gross);
+    CompletableFuture<List<PendingDelivery>> pendingDeliveries(UUID player, int limit);
+
     /** Move funds into a namespaced escrow bucket; no funds are created or destroyed. */
     CompletableFuture<OperationReceipt> reserve(UUID player, EscrowRef escrow, String currency,
                                                  BigDecimal amount, String reason, String operationId);
