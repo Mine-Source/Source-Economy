@@ -335,6 +335,7 @@ public final class Currencies {
             Sql.exec(tx, "DELETE FROM currencies WHERE id=?", from);
             Audit.log(tx, actor, "currency.delete", from, "to=" + to + " rate=" + r.toPlainString() + " holders=" + holders + " total=" + total.toPlainString() + " rows=" + config);
             ClusterEvents.publish(tx, plugin, "CURRENCY_RELOAD", "");
+            ClusterEvents.publish(tx, plugin, "BALANCE_CURRENCY_INVALIDATE", from);
             final BigDecimal fTotal = total;
             final long fConfig = config;
             return new Impact(holders, fTotal, 0, 0, fConfig);
