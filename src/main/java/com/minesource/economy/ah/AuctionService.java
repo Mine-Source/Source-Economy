@@ -1,6 +1,7 @@
 package com.minesource.economy.ah;
 
 import com.minesource.economy.core.Acct;
+import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
 import com.minesource.economy.core.SourceEconomyPlugin;
@@ -407,6 +408,9 @@ public final class AuctionService {
     /** Settles finished listings. Runs every few seconds; every listing has a deterministic settlement key. */
     public void settleExpired() {
         pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "auction:settlement");
+            if (guard == null) return null;
+            try (guard) {
             long now = Sql.now(tx);
             List<Auction> list = Sql.list(tx,
                     "SELECT * FROM auctions WHERE state='ACTIVE' AND ends<=? ORDER BY ends,id LIMIT 100",
@@ -441,6 +445,7 @@ public final class AuctionService {
                 }
             }
             return null;
+            }
         });
     }
 }
