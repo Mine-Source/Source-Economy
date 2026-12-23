@@ -174,17 +174,17 @@ public final class EconomyService {
     public CompletableFuture<List<TxRow>> history(UUID id, int limit) {
         limit = safeLimit(limit);
         final int bounded = limit;
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT t.*, pf.name AS fname, pt.name AS tname FROM transactions t LEFT JOIN players pf ON pf.uuid=t.from_id LEFT JOIN players pt ON pt.uuid=t.to_id WHERE t.from_id=? OR t.to_id=? ORDER BY t.id DESC LIMIT ?", EconomyService::row, id.toString(), id.toString(), bounded));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT t.*, pf.name AS fname, pt.name AS tname FROM transactions t LEFT JOIN players pf ON pf.uuid=t.from_id LEFT JOIN players pt ON pt.uuid=t.to_id WHERE t.from_id=? OR t.to_id=? ORDER BY t.id DESC LIMIT ?", EconomyService::row, id.toString(), id.toString(), bounded));
     }
 
     public CompletableFuture<List<TxRow>> recent(int limit) {
         int bounded = safeLimit(limit);
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT t.*, pf.name AS fname, pt.name AS tname FROM transactions t LEFT JOIN players pf ON pf.uuid=t.from_id LEFT JOIN players pt ON pt.uuid=t.to_id ORDER BY t.id DESC LIMIT ?", EconomyService::row, bounded));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT t.*, pf.name AS fname, pt.name AS tname FROM transactions t LEFT JOIN players pf ON pf.uuid=t.from_id LEFT JOIN players pt ON pt.uuid=t.to_id ORDER BY t.id DESC LIMIT ?", EconomyService::row, bounded));
     }
 
     public CompletableFuture<List<AuditRow>> audit(int limit) {
         int bounded = safeLimit(limit);
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM audit ORDER BY id DESC LIMIT ?",
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM audit ORDER BY id DESC LIMIT ?",
                 rs -> new AuditRow(rs.getLong("id"), rs.getLong("ts"), rs.getString("actor"), rs.getString("action"), rs.getString("target"), rs.getString("detail")), bounded));
     }
 
