@@ -66,7 +66,7 @@ public final class VaultService {
 
     public CompletableFuture<PageData> load(UUID owner, int page) {
         String o = owner.toString();
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             String[] raw = new String[SLOTS];
             for (String[] r : Sql.list(tx, "SELECT slot, item_data FROM vault_items WHERE owner=? AND page=?", rs -> new String[]{rs.getString(1), rs.getString(2)}, o, page)) {
                 int slot = Integer.parseInt(r[0]);
@@ -121,7 +121,7 @@ public final class VaultService {
 
     /** Players who left items behind can be removed from the vault by admins through the database; counts for stats. */
     CompletableFuture<Long> countItems(UUID owner) {
-        return pl.db().tx(tx -> Sql.count(tx, "SELECT COUNT(*) FROM vault_items WHERE owner=?", owner.toString()));
+        return pl.db().read(tx -> Sql.count(tx, "SELECT COUNT(*) FROM vault_items WHERE owner=?", owner.toString()));
     }
 
     static String encode(ItemStack it) { return Inv.encodeFull(it); }
