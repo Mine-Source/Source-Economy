@@ -101,9 +101,9 @@ public final class IntegrityAuditor {
             boolean notify = prior == null || prior.active() == 0
                     || new BigDecimal(prior.expected()).compareTo(reserved) != 0
                     || new BigDecimal(prior.actual()).compareTo(balance) != 0;
-            Sql.exec(tx, "INSERT INTO escrow_audit_findings(account,currency,expected,actual,delta,first_seen,last_seen,active) "
-                            + "VALUES(?,?,?,?,?,?,?,1) ON CONFLICT(account,currency) DO UPDATE SET "
-                            + "expected=excluded.expected,actual=excluded.actual,delta=excluded.delta,last_seen=excluded.last_seen,active=1",
+            Sql.execUpsert(tx, "INSERT INTO escrow_audit_findings(account,currency,expected,actual,delta,first_seen,last_seen,active) "
+                            + "VALUES(?,?,?,?,?,?,?,1)", "account,currency",
+                    new String[]{"expected","actual","delta","last_seen","active"},
                     key.account(), key.currency(), reserved.toPlainString(), balance.toPlainString(),
                     balance.subtract(reserved).toPlainString(), now, now);
             if (notify) {
@@ -602,9 +602,9 @@ public final class IntegrityAuditor {
                 "SELECT detail,COALESCE(resolved_at,0) FROM economy_integrity_findings WHERE finding_key=?",
                 rs -> new IntegrityFinding(rs.getString(1), rs.getLong(2)), key);
         boolean notify = prior == null || prior.resolvedAt() > 0 || !detail.equals(prior.detail());
-        Sql.exec(tx, "INSERT INTO economy_integrity_findings(finding_key,relationship,detail,first_seen,last_seen,resolved_at) "
-                        + "VALUES(?,?,?,?,?,NULL) ON CONFLICT(finding_key) DO UPDATE SET "
-                        + "relationship=excluded.relationship,detail=excluded.detail,last_seen=excluded.last_seen,resolved_at=NULL",
+        Sql.execUpsert(tx, "INSERT INTO economy_integrity_findings(finding_key,relationship,detail,first_seen,last_seen,resolved_at) "
+                        + "VALUES(?,?,?,?,?,NULL)", "finding_key",
+                new String[]{"relationship","detail","last_seen","resolved_at"},
                 key, relationship, detail, now, now);
         if (notify) Alerts.raise(tx, "WARN", "data-integrity", detail);
     }
