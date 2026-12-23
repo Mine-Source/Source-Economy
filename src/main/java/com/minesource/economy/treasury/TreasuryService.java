@@ -80,10 +80,10 @@ public final class TreasuryService {
     public CompletableFuture<Map<String, BigDecimal>> collection(String cur, long since) {
         return pl.db().read(tx -> {
             Map<String, BigDecimal> m = new LinkedHashMap<>();
-            for (String[] r : Sql.list(tx, "SELECT type, fee, tax, amount, to_type FROM transactions WHERE ts>=? AND currency=? AND (to_type='TREASURY' OR from_type='TREASURY' OR CAST(fee AS REAL)>0 OR CAST(tax AS REAL)>0)",
+            for (String[] r : Sql.list(tx, "SELECT type, fee, tax, amount, to_type FROM transactions WHERE ts>=? AND currency=?",
                     rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)}, since, cur)) {
                 BigDecimal fee = Money.dec(r[1], BigDecimal.ZERO).add(Money.dec(r[2], BigDecimal.ZERO));
-                if (r[4].equals("TREASURY")) m.merge(r[0] + " (directo)", Money.dec(r[3], BigDecimal.ZERO), BigDecimal::add);
+                if ("TREASURY".equals(r[4])) m.merge(r[0] + " (directo)", Money.dec(r[3], BigDecimal.ZERO), BigDecimal::add);
                 else if (fee.signum() > 0) m.merge(r[0], fee, BigDecimal::add);
             }
             return m;
