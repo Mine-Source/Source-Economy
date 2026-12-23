@@ -150,6 +150,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE table_schema=DATABASE()");
             verifyRequiredIndexes(connection, "SELECT DISTINCT table_name,index_name FROM information_schema.statistics "
                     + "WHERE table_schema=DATABASE()");
+            verifyRequiredUniqueIndexes(connection, "SELECT DISTINCT table_name,index_name FROM information_schema.statistics "
+                    + "WHERE table_schema=DATABASE() AND non_unique=0");
             verifyTransactionalStorageEngines(connection);
             verifyCaseSensitiveTextCollation(connection);
             verifyIndexedTextColumns(connection);
@@ -161,6 +163,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
                     + "WHERE table_schema=current_schema()");
             verifyRequiredIndexes(connection, "SELECT tablename,indexname FROM pg_indexes WHERE schemaname=current_schema()");
+            verifyRequiredUniqueIndexes(connection, "SELECT tablename,indexname FROM pg_indexes "
+                    + "WHERE schemaname=current_schema() AND indexdef ILIKE 'CREATE UNIQUE INDEX%'");
             verifyPostgreSqlConstraints(connection);
         }
     }
@@ -217,6 +221,21 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             if (!expected.getValue().equals(table)) {
                 throw new SQLException(id() + " is missing required index '" + expected.getKey()
                         + "' on table '" + expected.getValue() + "'; refusing to start with an incomplete schema.");
+            }
+        }
+    }
+
+    private void verifyRequiredUniqueIndexes(Connection connection, String query) throws SQLException {
+        java.util.Map<String, String> actual = new java.util.HashMap<>();
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) actual.put(rs.getString(2).toLowerCase(java.util.Locale.ROOT),
+                    rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+        }
+        for (java.util.Map.Entry<String, String> expected : Migrations.expectedUniqueIndexTables().entrySet()) {
+            if (!expected.getValue().equals(actual.get(expected.getKey()))) {
+                throw new SQLException(id() + " is missing required UNIQUE index '"
+                        + expected.getKey() + "' on table '" + expected.getValue() + "'.");
             }
         }
     }
