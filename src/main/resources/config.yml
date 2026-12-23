@@ -18,6 +18,14 @@ modules:
   showcase: true   # vitrinas físicas con subastas / tienda (/showcase)
 
 database:
+  # SQLite es local a una sola instancia. Nunca compartas su archivo entre servidores.
+  # MySQL/MariaDB/PostgreSQL se habilitarán cuando su dialecto y migraciones estén completos.
+  provider: sqlite
+  cluster:
+    enabled: false
+    # Debe ser único y estable por servidor cuando se habilite con un backend SQL compartido.
+    server-id: ""
+    heartbeat-seconds: 15
   # SQLite: una sola cola de escritura; las consultas analíticas usan conexiones WAL de solo lectura.
   read-threads: 2
   read-queue-capacity: 256
