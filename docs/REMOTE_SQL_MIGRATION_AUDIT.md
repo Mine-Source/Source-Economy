@@ -139,7 +139,7 @@ No se identificó en estos call sites una segunda clave UNIQUE capaz de producir
 
 Conteo textual de las sentencias de `Migrations.java` observadas en esta rama (sirve para dimensionar el port; no sustituye un parser SQL):
 
-- 68 declaraciones `CREATE TABLE IF NOT EXISTS`.
+- 68 declaraciones `CREATE TABLE IF NOT EXISTS` y 2 `CREATE TABLE` sin esa cláusula.
 - 70 declaraciones `CREATE [UNIQUE] INDEX`.
 - 32 patrones `ALTER TABLE ... ADD COLUMN`.
 - 14 referencias `REFERENCES` declaradas.
