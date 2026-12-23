@@ -93,7 +93,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 - **Menú propio** para los tratos con dinero o comandos de recompensa, que la ventana de aldeano no puede mostrar. Cada coste indica con ✔/✖ si lo cumples.
 - Interfaz por comerciante: **Automático** (aldeano si todas las ofertas son de objetos, menú si no), **Ventana de aldeano** (solo objetos) o **Menú** (todo). Se cambia en el editor y se puede forzar con `/trader open <id> [jugador] <villager|menu>`.
 - **Editor visual de ofertas** (`/eco` → Comerciantes → clic derecho → Ofertas): toma un objeto con el cursor y haz clic en la ranura de costo 1, costo 2 o resultado. Clic izq/der cambia la cantidad (shift: 16) y shift + clic der la quita.
-- Opciones por oferta: costo y pago en dinero, moneda, usos por jugador, stock global, espera entre usos, permiso, comandos de recompensa (consola, `%player%`, varios separados por `||`) y activar/desactivar.
+- Opciones por oferta: costo y pago en dinero, moneda, usos por jugador, stock global, espera entre usos, permiso, comandos de recompensa (consola, `%player%`, `%operation%`, varios separados por `||`) y activar/desactivar. Los comandos se guardan en una cola durable y se reintentan; la entrega es *al menos una vez*, así que usa `%operation%` para deduplicar en el plugin destino cuando sea posible.
 - Lista de ofertas: clic izq editar, clic der duplicar, shift izq / der subir / bajar.
 - Se vinculan a **NPCs de otros plugins** mediante un identificador. No crea NPCs ni depende de Citizens. Ver [Integración con NPCs](#integración-con-npcs).
 
