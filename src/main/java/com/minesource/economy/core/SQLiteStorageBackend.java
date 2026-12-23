@@ -109,29 +109,27 @@ final class SQLiteStorageBackend implements StorageBackend {
             }
         }
         java.util.Map<String, String> indexes = new java.util.HashMap<>();
+        java.util.Map<String, Boolean> uniqueIndexes = new java.util.HashMap<>();
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(
-                     "SELECT name,tbl_name FROM sqlite_master WHERE type='index'")) {
-            while (rs.next()) indexes.put(rs.getString(1).toLowerCase(java.util.Locale.ROOT),
-                    rs.getString(2).toLowerCase(java.util.Locale.ROOT));
-        }
-        for (java.util.Map.Entry<String, String> expected : Migrations.expectedIndexTables().entrySet()) {
-            if (!expected.getValue().equals(indexes.get(expected.getKey()))) {
-                throw new SQLException("SQLite is missing required Source Economy index '"
-                        + expected.getKey() + "' on table '" + expected.getValue() + "'.");
+                     "SELECT name,tbl_name,sql FROM sqlite_master WHERE type='index'")) {
+            while (rs.next()) {
+                String name = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                indexes.put(name, rs.getString(2).toLowerCase(java.util.Locale.ROOT));
+                String definition = rs.getString(3);
+                uniqueIndexes.put(name, definition != null
+                        && definition.toUpperCase(java.util.Locale.ROOT).startsWith("CREATE UNIQUE INDEX"));
             }
         }
-        java.util.Map<String, String> uniqueIndexes = new java.util.HashMap<>();
-        try (Statement statement = connection.createStatement();
-             java.sql.ResultSet rs = statement.executeQuery(
-                     "SELECT name,tbl_name FROM sqlite_master WHERE type='index' AND sql LIKE 'CREATE UNIQUE INDEX%'")) {
-            while (rs.next()) uniqueIndexes.put(rs.getString(1).toLowerCase(java.util.Locale.ROOT),
-                    rs.getString(2).toLowerCase(java.util.Locale.ROOT));
-        }
-        for (java.util.Map.Entry<String, String> expected : Migrations.expectedUniqueIndexTables().entrySet()) {
-            if (!expected.getValue().equals(uniqueIndexes.get(expected.getKey()))) {
-                throw new SQLException("SQLite is missing required UNIQUE index '"
-                        + expected.getKey() + "' on table '" + expected.getValue() + "'.");
+        java.util.Map<String, String> expectedIndexes = Migrations.expectedIndexTables();
+        java.util.Set<String> expectedUnique = Migrations.expectedUniqueIndexTables().keySet();
+        for (java.util.Map.Entry<String, String> expected : expectedIndexes.entrySet()) {
+            boolean actualUnique = Boolean.TRUE.equals(uniqueIndexes.get(expected.getKey()));
+            boolean shouldBeUnique = expectedUnique.contains(expected.getKey());
+            if (!expected.getValue().equals(indexes.get(expected.getKey())) || actualUnique != shouldBeUnique) {
+                throw new SQLException("SQLite has a missing or incompatible index '"
+                        + expected.getKey() + "' on table '" + expected.getValue()
+                        + "' (unique=" + shouldBeUnique + ").");
             }
         }
         for (java.util.Map.Entry<String, java.util.List<String>> expected : Migrations.expectedColumns().entrySet()) {
