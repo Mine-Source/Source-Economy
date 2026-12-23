@@ -175,6 +175,9 @@ public final class Currencies {
         EcoException bad = validate(cur);
         if (bad != null) return CompletableFuture.failedFuture(bad);
         return plugin.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, plugin, "currencies:mutate");
+            if (guard == null) throw new IllegalStateException("Currency changes are already running on another server");
+            try (guard) {
             if (Sql.count(tx, "SELECT COUNT(*) FROM currencies WHERE id<>? AND LOWER(symbol)=LOWER(?)", cur.id(), cur.symbol()) > 0) {
                 throw new EcoException("currency-symbol-used", cur.symbol());
             }
@@ -297,6 +300,9 @@ public final class Currencies {
     public CompletableFuture<Impact> delete(String id, String actor, String target, BigDecimal rate) {
         final String from = id == null ? "" : id.toLowerCase();
         return plugin.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, plugin, "currencies:mutate");
+            if (guard == null) throw new IllegalStateException("Currency changes are already running on another server");
+            try (guard) {
             Currency cur = get(from);
             if (cur == null) throw new EcoException("unknown-currency", id);
             if (from.equalsIgnoreCase(defaultId)) throw new EcoException("currency-default-delete");
@@ -326,9 +332,11 @@ public final class Currencies {
             for (String[] tc : currencyColumns(tx)) config += Sql.exec(tx, "UPDATE " + tc[0] + " SET " + tc[1] + "=? WHERE " + tc[1] + "=?", to, from);
             Sql.exec(tx, "DELETE FROM currencies WHERE id=?", from);
             Audit.log(tx, actor, "currency.delete", from, "to=" + to + " rate=" + r.toPlainString() + " holders=" + holders + " total=" + total.toPlainString() + " rows=" + config);
+            ClusterEvents.publish(tx, plugin, "CURRENCY_RELOAD", "");
             final BigDecimal fTotal = total;
             final long fConfig = config;
             return new Impact(holders, fTotal, 0, 0, fConfig);
+            }
         }).thenApply(im -> {
             map.remove(from);
             String suffix = ":" + from;
