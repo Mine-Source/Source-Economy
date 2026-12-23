@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Read-only financial and referential-integrity reconciliation.
@@ -36,15 +37,16 @@ public final class IntegrityAuditor {
 
     private static void audit(SourceEconomyPlugin plugin) {
         if (!plugin.isEnabled() || !RUNNING.compareAndSet(false, true)) return;
-        plugin.db().tx(tx -> {
-            long now = System.currentTimeMillis();
-            auditEscrow(tx, now);
-            auditBalances(tx, now);
-            auditCompanyLedger(tx, now);
-            auditCompanyInventory(tx, now);
-            auditOrphans(tx, now);
-            return null;
-        }).whenComplete((ignored, error) -> {
+        long now = System.currentTimeMillis();
+        // Each reconciliation family is a separate low-priority transaction. Economic
+        // writes can run between audit batches instead of waiting behind one long scan.
+        CompletableFuture<Void> work = CompletableFuture.completedFuture(null)
+                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditEscrow(tx, now); return null; }))
+                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditBalances(tx, now); return null; }))
+                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditCompanyLedger(tx, now); return null; }))
+                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditCompanyInventory(tx, now); return null; }))
+                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditOrphans(tx, now); return null; }));
+        work.whenComplete((ignored, error) -> {
             RUNNING.set(false);
             if (error != null && plugin.isEnabled()) {
                 plugin.getLogger().log(java.util.logging.Level.WARNING,
