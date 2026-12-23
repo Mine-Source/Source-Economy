@@ -55,6 +55,8 @@ The inventory and database are not one physical transaction. Durable journals an
 | Personal vault | Up to eight pages, page permissions/prices, blacklist |
 | Showcase | Physical item/text displays for auction and shop products |
 
+Bank interest is opt-in and disabled by default. When enabled, payouts are funded by the treasury, never minted from SYSTEM; per-interval rates and account payout caps are configurable. See [Configuration](docs/CONFIGURATION.md).
+
 All 16 modules can be enabled or disabled through the modules section of config.yml.
 
 ## Commands
