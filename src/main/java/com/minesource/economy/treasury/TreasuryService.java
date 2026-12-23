@@ -167,7 +167,7 @@ public final class TreasuryService {
         if (scaledAllocation.signum() <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         return pl.db().tx(tx -> {
             if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_budgets WHERE LOWER(name)=LOWER(?)", safeName) > 0) throw new EcoException("budget-exists");
-            Sql.exec(tx, "INSERT INTO treasury_budgets(name,currency,allocated,spent,created) VALUES(?,?,?,'0',?)", safeName, cur, scaledAllocation, System.currentTimeMillis());
+            Sql.exec(tx, "INSERT INTO treasury_budgets(name,currency,allocated,spent,created) VALUES(?,?,?,'0',?)", safeName, cur, scaledAllocation, Sql.now(tx));
             Audit.log(tx, actor, "budget.create", safeName, Money.plain(cur, allocated));
             return null;
         });
