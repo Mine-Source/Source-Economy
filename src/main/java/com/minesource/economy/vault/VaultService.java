@@ -103,7 +103,7 @@ public final class VaultService {
                 BigDecimal price = price(page);
                 if (price.signum() > 0) Ledger.transfer(tx, Acct.player(payer), Acct.TREASURY, cur, price, "VAULT_PAGE", "page " + page);
             }
-            Sql.exec(tx, "INSERT INTO vault_pages(owner,page,ts) VALUES(?,?,?)", o, page, System.currentTimeMillis());
+            Sql.exec(tx, "INSERT INTO vault_pages(owner,page,ts) VALUES(?,?,?)", o, page, Sql.now(tx));
             Audit.log(tx, actor, "personal-vault.unlock", o, "page=" + page + (free ? " free" : ""));
             return null;
         });
