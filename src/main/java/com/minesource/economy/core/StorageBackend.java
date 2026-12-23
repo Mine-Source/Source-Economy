@@ -19,6 +19,8 @@ interface StorageBackend {
     String jdbcUrl(File dataFile);
     Connection connect(String jdbcUrl) throws SQLException;
     void configure(Connection connection, boolean readOnly) throws SQLException;
+    void initialize(Connection connection, String synchronousMode) throws SQLException;
+    void backup(Connection connection, File destination) throws SQLException;
     void checkpoint(Connection connection) throws SQLException;
     boolean supportsFileBackup();
     boolean supportsSharedTransactions();
