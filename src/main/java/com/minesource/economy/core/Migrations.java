@@ -476,8 +476,8 @@ final class Migrations {
         }
     };
 
-    static List<String> expectedTriggerNames() throws SQLException {
-        return List.copyOf(PostgreSqlMigrationDialect.collectTriggerTables(STEPS).keySet());
+    static Map<String, String> expectedTriggerTables() throws SQLException {
+        return PostgreSqlMigrationDialect.collectTriggerTables(STEPS);
     }
 
     static int currentVersion() { return STEPS.length; }
