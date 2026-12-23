@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Tiny JDBC helpers. Always used from inside a Tx (DB thread). */
+/** Tiny JDBC helpers. Always used inside a Tx on a dedicated database worker thread. */
 public final class Sql {
     private Sql() {}
 
