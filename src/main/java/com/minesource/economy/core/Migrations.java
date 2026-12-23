@@ -476,6 +476,10 @@ final class Migrations {
         }
     };
 
+    static List<String> expectedTriggerNames() throws SQLException {
+        return List.copyOf(PostgreSqlMigrationDialect.collectTriggerTables(STEPS).keySet());
+    }
+
     static int currentVersion() { return STEPS.length; }
 
     /** Legacy SQLite entry point retained for existing migration callers. */
