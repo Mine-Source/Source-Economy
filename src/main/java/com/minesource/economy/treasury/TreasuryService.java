@@ -236,7 +236,7 @@ public final class TreasuryService {
                 default -> throw new EcoException("invalid-number");
             }
             Sql.exec(tx, "INSERT INTO subsidies(name,target_type,target_id,currency,amount,interval_min,last_paid,active,budget_id) VALUES(?,?,?,?,?,?,?,1,?)",
-                    safeType + ":" + label, safeType, tid, cur, scaledAmount, intervalMin, System.currentTimeMillis(), budgetId);
+                    safeType + ":" + label, safeType, tid, cur, scaledAmount, intervalMin, Sql.now(tx), budgetId);
             Audit.log(tx, actor, "subsidy.create", label, Money.plain(cur, amount) + "/" + intervalMin + "min");
             return null;
         });
@@ -415,7 +415,7 @@ public final class TreasuryService {
                 if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_projects WHERE creator=? AND status='VOTING'", u.toString()) >= pl.getConfig().getInt("treasury.max-open-proposals", 2)) throw new EcoException("project-limit");
             }
             Players.Ref payee = admin && payeeName != null && !payeeName.isBlank() ? Players.require(tx, payeeName) : new Players.Ref(u, playerName);
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             Sql.exec(tx, "INSERT INTO treasury_projects(name,description,currency,cost,payee_type,payee_id,creator,created,voting_ends,status) VALUES(?,?,?,?,'PLAYER',?,?,?,?,'VOTING')",
                     name, desc, cur, Money.scale(cur, cost), payee.uuid().toString(), u.toString(), now, now + votingHours * 3_600_000L);
             return null;
@@ -427,8 +427,9 @@ public final class TreasuryService {
         return pl.db().tx(tx -> {
             Project pr = Sql.one(tx, "SELECT * FROM treasury_projects WHERE id=?", TreasuryService::project, id);
             if (pr == null) throw new EcoException("project-gone");
-            if (!pr.status().equals("VOTING") || pr.votingEnds() < System.currentTimeMillis()) throw new EcoException("project-closed");
-            Sql.execUpsert(tx, "INSERT INTO treasury_votes(project_id,voter,vote,ts) VALUES(?,?,?,?)", "project_id,voter", new String[]{"vote","ts"}, id, u.toString(), yes ? 1 : 0, System.currentTimeMillis());
+            long now = Sql.now(tx);
+            if (!pr.status().equals("VOTING") || pr.votingEnds() < now) throw new EcoException("project-closed");
+            Sql.execUpsert(tx, "INSERT INTO treasury_votes(project_id,voter,vote,ts) VALUES(?,?,?,?)", "project_id,voter", new String[]{"vote","ts"}, id, u.toString(), yes ? 1 : 0, now);
             Sql.exec(tx, "UPDATE treasury_projects SET yes_votes=(SELECT COUNT(*) FROM treasury_votes WHERE project_id=? AND vote=1), no_votes=(SELECT COUNT(*) FROM treasury_votes WHERE project_id=? AND vote=0) WHERE id=?", id, id, id);
             return null;
         });
