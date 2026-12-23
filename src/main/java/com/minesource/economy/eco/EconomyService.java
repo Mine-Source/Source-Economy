@@ -10,6 +10,7 @@ import com.minesource.economy.core.Money;
 import com.minesource.economy.core.OperationStore;
 import com.minesource.economy.core.Players;
 import com.minesource.economy.core.Sql;
+import com.minesource.economy.core.SqlDialect;
 import com.minesource.economy.core.Taxes;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
@@ -189,21 +190,43 @@ public final class EconomyService {
     }
 
     /** Exact ordering for canonical positive decimal balances; never round through SQLite REAL. */
-    private static String exactBalanceOrder() {
+    /** Exact ordering for canonical positive decimal balances without floating-point conversion. */
+    private static String exactBalanceOrder(SqlDialect dialect) {
         String value = "b.amount";
-        String integer = "CASE WHEN instr(" + value + ",'.')>0 THEN substr(" + value
-                + ",1,instr(" + value + ",'.')-1) ELSE " + value + " END";
-        String fraction = "CASE WHEN instr(" + value + ",'.')>0 THEN rtrim(substr(" + value
-                + ",instr(" + value + ",'.')+1),'0') ELSE '' END";
-        String padded = "substr((" + fraction + ") || '000000000000000000000000000000',1,30)";
-        return "length(" + integer + ") DESC, " + integer + " DESC, " + padded + " DESC";
+        String position;
+        String substring;
+        if (dialect == SqlDialect.POSTGRESQL) {
+            position = "POSITION('.' IN " + value + ")";
+            substring = "SUBSTRING";
+        } else if (dialect == SqlDialect.MYSQL || dialect == SqlDialect.MARIADB) {
+            position = "LOCATE('.', " + value + ")";
+            substring = "SUBSTRING";
+        } else {
+            position = "INSTR(" + value + ",'.')";
+            substring = "SUBSTR";
+        }
+        String integerPart = dialect == SqlDialect.POSTGRESQL
+                ? substring + "(" + value + " FROM 1 FOR " + position + "-1)"
+                : substring + "(" + value + ",1," + position + "-1)";
+        String fractionPart = dialect == SqlDialect.POSTGRESQL
+                ? substring + "(" + value + " FROM " + position + "+1)"
+                : substring + "(" + value + "," + position + "+1)";
+        String integer = "CASE WHEN " + position + ">0 THEN " + integerPart + " ELSE " + value + " END";
+        String trimmedFraction = dialect == SqlDialect.MYSQL || dialect == SqlDialect.MARIADB
+                ? "TRIM(TRAILING '0' FROM " + fractionPart + ")"
+                : "RTRIM(" + fractionPart + ",'0')";
+        String fraction = "CASE WHEN " + position + ">0 THEN " + trimmedFraction + " ELSE '' END";
+        String padded = dialect == SqlDialect.MYSQL || dialect == SqlDialect.MARIADB
+                ? "SUBSTRING(CONCAT(" + fraction + ",'000000000000000000000000000000'),1,30)"
+                : "SUBSTR((" + fraction + " || '000000000000000000000000000000'),1,30)";
+        return "LENGTH(" + integer + ") DESC, " + integer + " DESC, " + padded + " DESC";
     }
 
     public CompletableFuture<List<Top>> top(String cur, int n) {
         int bounded = Math.max(1, Math.min(100, n));
         return pl.db().read(tx -> {
             if (!pl.currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
-            return Sql.list(tx, "SELECT b.owner_id, COALESCE(p.name, b.owner_id) AS name, b.amount FROM balances b LEFT JOIN players p ON p.uuid=b.owner_id WHERE b.owner_type='PLAYER' AND b.currency=? ORDER BY " + exactBalanceOrder() + " LIMIT ?",
+            return Sql.list(tx, "SELECT b.owner_id, COALESCE(p.name, b.owner_id) AS name, b.amount FROM balances b LEFT JOIN players p ON p.uuid=b.owner_id WHERE b.owner_type='PLAYER' AND b.currency=? ORDER BY " + exactBalanceOrder(tx.dialect()) + " LIMIT ?",
                 rs -> new Top(rs.getString(1), rs.getString(2), new BigDecimal(rs.getString(3))), cur, bounded);
         });
     }
