@@ -26,6 +26,7 @@ public interface SourceEconomyAPI {
     CompletableFuture<BigDecimal> getAccountBalance(AccountRef account, String currency);
     CompletableFuture<BigDecimal> getBankAccountBalance(org.bukkit.entity.Player viewer, String accountId);
     CompletableFuture<BigDecimal> getEscrowBalance(EscrowRef escrow, String currency);
+    CompletableFuture<BigDecimal> getTreasuryBalance(org.bukkit.entity.Player viewer, String currency);
     CompletableFuture<List<TransactionRecord>> getTransactions(org.bukkit.entity.Player viewer, UUID target, String currency, int limit);
 
     CompletableFuture<Boolean> has(UUID player, String currency, BigDecimal amount);
