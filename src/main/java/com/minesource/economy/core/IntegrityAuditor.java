@@ -447,6 +447,22 @@ public final class IntegrityAuditor {
                         + "WHERE s.budget_id>0 AND b.id IS NULL",
                 "SELECT CAST(s.id AS TEXT) FROM subsidies s LEFT JOIN treasury_budgets b ON b.id=s.budget_id "
                         + "WHERE s.budget_id>0 AND b.id IS NULL ORDER BY s.id LIMIT 8", now);
+        auditRelation(tx, "mailbox_quarantine_pending_state", "Mailbox quarantine receipts inconsistent with retained payload state",
+                "SELECT COUNT(*) FROM mailbox_quarantine q LEFT JOIN pending_items p ON p.id=q.pending_item_id "
+                        + "WHERE p.id IS NULL OR p.owner<>q.owner OR "
+                        + "(q.status IN ('OPEN','REPLACED') AND p.quarantined<>1) OR "
+                        + "(q.status='RELEASED' AND p.quarantined<>0) OR q.status NOT IN ('OPEN','RELEASED','REPLACED')",
+                "SELECT CAST(q.id AS TEXT) FROM mailbox_quarantine q LEFT JOIN pending_items p ON p.id=q.pending_item_id "
+                        + "WHERE p.id IS NULL OR p.owner<>q.owner OR "
+                        + "(q.status IN ('OPEN','REPLACED') AND p.quarantined<>1) OR "
+                        + "(q.status='RELEASED' AND p.quarantined<>0) OR q.status NOT IN ('OPEN','RELEASED','REPLACED') "
+                        + "ORDER BY q.id LIMIT 8", now);
+        auditRelation(tx, "pending_items_quarantine_receipt", "Quarantined mailbox rows without an open or replacement receipt",
+                "SELECT COUNT(*) FROM pending_items p LEFT JOIN mailbox_quarantine q ON q.pending_item_id=p.id "
+                        + "WHERE p.quarantined=1 AND (q.id IS NULL OR q.status NOT IN ('OPEN','REPLACED'))",
+                "SELECT CAST(p.id AS TEXT) FROM pending_items p LEFT JOIN mailbox_quarantine q ON q.pending_item_id=p.id "
+                        + "WHERE p.quarantined=1 AND (q.id IS NULL OR q.status NOT IN ('OPEN','REPLACED')) "
+                        + "ORDER BY p.id LIMIT 8", now);
         auditRelation(tx, "mailbox_quarantine_open", "Mailbox payloads awaiting manual recovery",
                 "SELECT COUNT(*) FROM mailbox_quarantine WHERE status='OPEN'",
                 "SELECT CAST(id AS TEXT) FROM mailbox_quarantine WHERE status='OPEN' ORDER BY detected_at LIMIT 8", now);
@@ -456,11 +472,18 @@ public final class IntegrityAuditor {
         auditRelation(tx, "economic_operations_invalid", "Economic operation receipts with invalid identity or state",
                 "SELECT COUNT(*) FROM economic_operations WHERE operation_id IS NULL OR trim(operation_id)='' "
                         + "OR length(operation_id)>128 OR kind IS NULL OR trim(kind)='' "
-                        + "OR fingerprint IS NULL OR length(fingerprint)<>64 OR state NOT IN ('PENDING','COMMITTED')",
+                        + "OR length(kind)>64 OR kind GLOB '*[^A-Z0-9_]*' "
+                        + "OR fingerprint IS NULL OR length(fingerprint)<>64 OR fingerprint GLOB '*[^0-9a-f]*' "
+                        + "OR state NOT IN ('PENDING','COMMITTED') "
+                        + "OR (state='PENDING' AND (completed_at<>0 OR result<>'')) "
+                        + "OR (state='COMMITTED' AND completed_at<=0)",
                 "SELECT operation_id FROM economic_operations WHERE operation_id IS NULL OR trim(operation_id)='' "
                         + "OR length(operation_id)>128 OR kind IS NULL OR trim(kind)='' "
-                        + "OR fingerprint IS NULL OR length(fingerprint)<>64 OR state NOT IN ('PENDING','COMMITTED') "
-                        + "ORDER BY created LIMIT 8", now);
+                        + "OR length(kind)>64 OR kind GLOB '*[^A-Z0-9_]*' "
+                        + "OR fingerprint IS NULL OR length(fingerprint)<>64 OR fingerprint GLOB '*[^0-9a-f]*' "
+                        + "OR state NOT IN ('PENDING','COMMITTED') "
+                        + "OR (state='PENDING' AND (completed_at<>0 OR result<>'')) "
+                        + "OR (state='COMMITTED' AND completed_at<=0) ORDER BY created LIMIT 8", now);
         auditRelation(tx, "transactions_operation_receipt", "Ledger transactions without a committed operation receipt",
                 "SELECT COUNT(*) FROM transactions t LEFT JOIN economic_operations o ON o.operation_id=t.operation_id "
                         + "WHERE t.operation_id IS NOT NULL AND (o.operation_id IS NULL OR o.state<>'COMMITTED')",
@@ -492,12 +515,13 @@ public final class IntegrityAuditor {
         auditRelation(tx, "item_operations_invalid", "Item operation receipts with invalid inventory markers",
                 "SELECT COUNT(*) FROM item_operations WHERE operation_id IS NULL OR trim(operation_id)='' "
                         + "OR owner IS NULL OR trim(owner)='' OR payload_hash IS NULL OR length(payload_hash)<>64 "
-                        + "OR amount<=0 OR baseline<amount OR source IS NULL OR trim(source)='' "
-                        + "OR state NOT IN ('COMMITTED','REFUNDED')",
+                        + "OR payload_hash GLOB '*[^0-9a-f]*' OR amount<=0 OR baseline<amount "
+                        + "OR source IS NULL OR trim(source)='' OR state NOT IN ('COMMITTED','REFUNDED')",
                 "SELECT operation_id FROM item_operations WHERE operation_id IS NULL OR trim(operation_id)='' "
                         + "OR owner IS NULL OR trim(owner)='' OR payload_hash IS NULL OR length(payload_hash)<>64 "
-                        + "OR amount<=0 OR baseline<amount OR source IS NULL OR trim(source)='' "
-                        + "OR state NOT IN ('COMMITTED','REFUNDED') ORDER BY created LIMIT 8", now);
+                        + "OR payload_hash GLOB '*[^0-9a-f]*' OR amount<=0 OR baseline<amount "
+                        + "OR source IS NULL OR trim(source)='' OR state NOT IN ('COMMITTED','REFUNDED') "
+                        + "ORDER BY created LIMIT 8", now);
         auditShareSupply(tx, now);
         resolveFinding(tx, "orphan:stock_sell_reservations_invalid");
         auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with invalid quantities or prices",
