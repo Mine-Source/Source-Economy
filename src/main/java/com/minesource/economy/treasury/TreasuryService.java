@@ -365,14 +365,15 @@ public final class TreasuryService {
         if (rs.isEmpty()) return;
         long now = System.currentTimeMillis();
         UUID u = p.getUniqueId();
-        // The database remains authoritative; this cache is only a short-circuit optimization.
-        if (rewardCooldown.size() > 20_000) rewardCooldown.clear();
+        boolean clustered = pl.getConfig().getBoolean("database.cluster.enabled", false);
+        // A node-local cache cannot decide a shared cooldown; SQL is authoritative in cluster mode.
+        if (!clustered && rewardCooldown.size() > 20_000) rewardCooldown.clear();
         for (Reward r : rs) {
             if (!r.trigger().equals(trigger)) continue;
             if (!r.key().equals("*") && !r.key().equalsIgnoreCase(key)) continue;
             String ck = r.id() + ":" + u;
             long cooldownMs = Math.max(r.cooldown(), 1) * 1000L;
-            Long last = rewardCooldown.get(ck);
+            Long last = clustered ? null : rewardCooldown.get(ck);
             if (last != null) {
                 if (now - last < cooldownMs) continue;
                 rewardCooldown.remove(ck, last);
