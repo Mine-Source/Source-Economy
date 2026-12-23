@@ -120,7 +120,7 @@ public final class OperationStore {
         String eventId = "economic-op:" + fingerprint(operationId);
         String payload = "{\"operationId\":\"" + jsonEscape(operationId)
                 + "\",\"kind\":\"" + jsonEscape(kind)
-                + "\",\"fingerprint\":\"" + operationFingerprint + "\"}"
+                + "\",\"fingerprint\":\"" + operationFingerprint + "\"}";
         OutboxStore.enqueue(tx, eventId, "ECONOMIC_OPERATION", payload, completedAt, completedAt);
         tx.afterCommit(() -> {
             SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
