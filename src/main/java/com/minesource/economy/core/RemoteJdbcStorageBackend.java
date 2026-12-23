@@ -232,6 +232,20 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         + rs.getString(1));
             }
         }
+        java.util.Set<String> actualTriggers = new java.util.HashSet<>();
+        String triggerInventory = "SELECT t.tgname FROM pg_trigger t "
+                + "JOIN pg_class c ON c.oid=t.tgrelid "
+                + "JOIN pg_namespace n ON n.oid=c.relnamespace "
+                + "WHERE n.nspname=current_schema() AND NOT t.tgisinternal";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(triggerInventory)) {
+            while (rs.next()) actualTriggers.add(rs.getString(1));
+        }
+        for (String expected : Migrations.expectedTriggerNames()) {
+            if (!actualTriggers.contains(expected)) {
+                throw new SQLException("PostgreSQL is missing a required economy integrity trigger: " + expected);
+            }
+        }
     }
 
     @Override public void backup(Connection connection, File destination) throws SQLException {
