@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -79,8 +80,20 @@ public final class ShowcaseManager {
 
     /** Re-reads every showcase from the database and reconciles the runtime. */
     void reload() {
-        svc.all().whenComplete((list, t) -> Tasks.sync(() -> {
-            if (t != null || list == null) return;
+        reloadAsync();
+    }
+
+    CompletableFuture<Void> reloadAsync() {
+        CompletableFuture<Void> result = new CompletableFuture<>();
+        svc.all().whenComplete((list, failure) -> Tasks.sync(() -> {
+            if (failure != null) {
+                result.completeExceptionally(failure);
+                return;
+            }
+            if (list == null) {
+                result.completeExceptionally(new IllegalStateException("Showcase reload returned no rows"));
+                return;
+            }
             Set<Long> seen = new HashSet<>();
             for (Showcase sc : list) {
                 seen.add(sc.id());
@@ -104,7 +117,9 @@ public final class ShowcaseManager {
             for (Long id : new ArrayList<>(states.keySet())) {
                 if (!seen.contains(id)) remove(id);
             }
+            result.complete(null);
         }));
+        return result;
     }
 
     void remove(long id) {
