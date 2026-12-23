@@ -25,6 +25,7 @@ final class ClusterCoordinator {
     private final AtomicBoolean heartbeatHealthy = new AtomicBoolean();
     private final AtomicBoolean readyForDispatch = new AtomicBoolean();
     private final AtomicBoolean stopped = new AtomicBoolean();
+    private final AtomicBoolean wakeupPending = new AtomicBoolean();
     private final AtomicLong heartbeatGeneration = new AtomicLong();
     private final AtomicInteger immediateDrainCount = new AtomicInteger();
     private BukkitTask heartbeatTask;
@@ -78,11 +79,13 @@ final class ClusterCoordinator {
 
     void publishWakeup(String eventId) {
         RedisSignalBus bus = redisBus;
-        if (bus == null) return;
+        if (bus == null || stopped.get() || !wakeupPending.compareAndSet(false, true)) return;
         Tasks.async(() -> {
             try { bus.publish(eventId); }
             catch (Exception failure) {
                 plugin.getLogger().log(Level.FINE, "Redis wake-up publish failed; SQL polling will recover the event.", failure);
+            } finally {
+                wakeupPending.set(false);
             }
         });
     }
