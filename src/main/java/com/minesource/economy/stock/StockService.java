@@ -18,6 +18,7 @@ import com.minesource.economy.core.OrderBook.Level;
 import com.minesource.economy.core.OrderBook.Order;
 import com.minesource.economy.core.OrderBook.PlaceResult;
 import com.minesource.economy.core.Sql;
+import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.Tx;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -324,6 +325,9 @@ public final class StockService {
      */
     public void tick() {
         pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "stock:tick");
+            if (guard == null) return null;
+            try (guard) {
             int windowMinutes = Math.max(1, pl.getConfig().getInt("stocks.price-window-minutes", 60));
             int maxTrades = Math.max(10, Math.min(5000, pl.getConfig().getInt("stocks.price-max-trades", 500)));
             BigDecimal smoothing = Money.dec(pl.getConfig().getString("stocks.price-smoothing", "0.35"),
@@ -368,6 +372,7 @@ public final class StockService {
                 }
             }
             return null;
+            }
         });
     }
 
@@ -383,6 +388,9 @@ public final class StockService {
     /** Stores a history point per company and recomputes the market index (cap-weighted, continuous when the listing set changes). */
     public void snapshot() {
         pl.db().tx(tx -> {
+            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "stock:snapshot");
+            if (guard == null) return null;
+            try (guard) {
             long now = Sql.now(tx);
             long snapshotMinutes = Math.max(1L, Math.min(1_440L,
                     pl.getConfig().getLong("stocks.snapshot-minutes", 10L)));
@@ -413,6 +421,7 @@ public final class StockService {
             Sql.execUpsert(tx, "INSERT INTO stock_index(ts,value,volume) VALUES(?,?,?)", "ts", new String[]{"value","volume"}, now, idx, vol);
             Sql.exec(tx, "DELETE FROM stock_index WHERE ts<?", now - 30L * 86_400_000L);
             return null;
+            }
         });
     }
 
