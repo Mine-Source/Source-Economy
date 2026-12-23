@@ -71,6 +71,14 @@ public final class Sql {
         return exec(tx, sql, p);
     }
 
+    /** Executes a counter upsert using the active SQL dialect. */
+    public static int execUpsertIncrement(Tx tx, String insertSql, String conflictTarget,
+                                          String[] incrementColumns, String[] updateColumns,
+                                          Object... p) throws SQLException {
+        String sql = tx.dialect().upsertIncrement(insertSql, conflictTarget, incrementColumns, updateColumns);
+        return exec(tx, sql, p);
+    }
+
     /**
      * Executes an INSERT and returns its generated key through JDBC.
      *
