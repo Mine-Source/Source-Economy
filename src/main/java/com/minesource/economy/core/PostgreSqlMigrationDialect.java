@@ -1,7 +1,6 @@
 package com.minesource.economy.core;
 
 import java.sql.SQLException;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -144,7 +143,7 @@ final class PostgreSqlMigrationDialect {
                 else regex.append('[').append(characterClass).append(']');
                 i = end;
             } else {
-                if ("\\\\.^$|(){}+".indexOf(ch) >= 0) regex.append('\\\\');
+                if ("\\\\.^$|(){}+".indexOf(ch) >= 0) regex.append('\\');
                 regex.append(ch);
             }
         }
