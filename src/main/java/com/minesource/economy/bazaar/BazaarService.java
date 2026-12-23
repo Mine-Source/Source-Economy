@@ -88,7 +88,7 @@ public final class BazaarService {
     }
 
     public CompletableFuture<List<Info>> infos() {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             List<Info> out = new ArrayList<>();
             List<Product> ps = Sql.list(tx, "SELECT * FROM bazaar_products WHERE active=1 ORDER BY name",
                     rs -> new Product(rs.getString("id"), rs.getString("name"), rs.getString("material"), rs.getString("category"), rs.getString("currency"), true));
