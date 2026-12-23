@@ -131,47 +131,47 @@ final class ClusterCoordinator {
     private void recoverCaches(long generation) {
         try {
             Tasks.sync(() -> {
-            if (!plugin.isEnabled() || stopped.get()) return;
-            Ledger.CACHE.clear();
-            List<CompletableFuture<?>> recoveries = new ArrayList<>();
-            try {
-                CompletableFuture<Void> currencyReload = plugin.currencies().reload();
-                recoveries.add(currencyReload.whenComplete((ignored, failure) -> {
-                    if (failure != null) plugin.getLogger().log(Level.WARNING,
-                            "Currency cache recovery after cluster reconnect failed", Db.unwrap(failure));
-                }));
-            } catch (RuntimeException failure) {
-                recoveries.add(CompletableFuture.failedFuture(failure));
-            }
-            for (Module module : plugin.modules().values()) {
+                if (!plugin.isEnabled() || stopped.get()) return;
+                Ledger.CACHE.clear();
+                List<CompletableFuture<?>> recoveries = new ArrayList<>();
                 try {
-                    CompletableFuture<Void> reload = module.onClusterReconnect();
-                    if (reload == null) reload = CompletableFuture.completedFuture(null);
-                    recoveries.add(reload.whenComplete((ignored, failure) -> {
+                    CompletableFuture<Void> currencyReload = plugin.currencies().reload();
+                    recoveries.add(currencyReload.whenComplete((ignored, failure) -> {
                         if (failure != null) plugin.getLogger().log(Level.WARNING,
-                                "Module cache recovery failed after cluster reconnect: " + module.id(),
-                                Db.unwrap(failure));
+                                "Currency cache recovery after cluster reconnect failed", Db.unwrap(failure));
                     }));
-                } catch (Throwable failure) {
+                } catch (RuntimeException failure) {
                     recoveries.add(CompletableFuture.failedFuture(failure));
                 }
-            }
-            CompletableFuture.allOf(recoveries.toArray(CompletableFuture[]::new))
-                    .whenComplete((ignored, failure) -> {
-                        if (stopped.get() || heartbeatGeneration.get() != generation) return;
-                        if (failure != null) {
-                            heartbeatHealthy.set(false);
-                            readyForDispatch.set(false);
-                            plugin.getLogger().log(Level.SEVERE,
-                                    "Cluster cache recovery failed; outbox dispatch remains paused until recovery succeeds.",
+                for (Module module : plugin.modules().values()) {
+                    try {
+                        CompletableFuture<Void> reload = module.onClusterReconnect();
+                        if (reload == null) reload = CompletableFuture.completedFuture(null);
+                        recoveries.add(reload.whenComplete((ignored, failure) -> {
+                            if (failure != null) plugin.getLogger().log(Level.WARNING,
+                                    "Module cache recovery failed after cluster reconnect: " + module.id(),
                                     Db.unwrap(failure));
-                            return;
-                        }
-                        if (heartbeatHealthy.get() && plugin.isEnabled()) {
-                            readyForDispatch.set(true);
-                            poll();
-                        }
-                    });
+                        }));
+                    } catch (RuntimeException failure) {
+                        recoveries.add(CompletableFuture.failedFuture(failure));
+                    }
+                }
+                CompletableFuture.allOf(recoveries.toArray(CompletableFuture[]::new))
+                        .whenComplete((ignored, failure) -> {
+                            if (stopped.get() || heartbeatGeneration.get() != generation) return;
+                            if (failure != null) {
+                                heartbeatHealthy.set(false);
+                                readyForDispatch.set(false);
+                                plugin.getLogger().log(Level.SEVERE,
+                                        "Cluster cache recovery failed; outbox dispatch remains paused until recovery succeeds.",
+                                        Db.unwrap(failure));
+                                return;
+                            }
+                            if (heartbeatHealthy.get() && plugin.isEnabled()) {
+                                readyForDispatch.set(true);
+                                poll();
+                            }
+                        });
             });
         } catch (RuntimeException schedulingFailure) {
             heartbeatHealthy.set(false);
