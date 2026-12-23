@@ -1,6 +1,7 @@
 package com.minesource.economy.core;
 
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import org.bukkit.scheduler.BukkitTask;
@@ -99,38 +100,58 @@ final class ClusterCoordinator {
     }
 
     private void dispatch(OutboxStore.Delivery delivery) {
-        try {
-            if ("BALANCE_INVALIDATE".equals(delivery.event().eventType())) {
-                Ledger.CACHE.remove(delivery.event().payload());
+        if ("BALANCE_INVALIDATE".equals(delivery.event().eventType())) {
+            Ledger.CACHE.remove(delivery.event().payload());
+        }
+
+        CompletableFuture<Void> prepared = CompletableFuture.completedFuture(null);
+        if ("CURRENCY_RELOAD".equals(delivery.event().eventType())) {
+            prepared = plugin.currencies().reload();
+        }
+        for (Module module : plugin.modules().values()) {
+            prepared = prepared.thenCompose(ignored -> module.onClusterEvent(delivery.event()));
+        }
+        prepared.whenComplete((ignored, preparationFailure) -> {
+            if (preparationFailure != null) {
+                retry(delivery, Db.unwrap(preparationFailure));
+                return;
             }
-            plugin.getServer().getPluginManager().callEvent(
-                    new ClusterOutboxEvent(delivery.event(), delivery.consumerId()));
-            plugin.db().txCritical(tx -> OutboxStore.acknowledgeForConsumer(tx,
-                    delivery.event().eventId(), delivery.consumerId(), serverId, Sql.now(tx)))
-                    .whenComplete((acknowledged, failure) -> {
-                        polling.set(false);
-                        if (failure != null) {
-                            plugin.getLogger().log(Level.WARNING, "Cluster outbox acknowledgement failed",
-                                    Db.unwrap(failure));
-                        } else if (!Boolean.TRUE.equals(acknowledged)) {
-                            plugin.getLogger().warning("Cluster outbox lease was lost before acknowledgement: "
-                                    + delivery.event().eventId());
-                        }
-                    });
-        } catch (Throwable failure) {
-            long delay = Math.min(60_000L, 1_000L << Math.min(6, delivery.event().attempts()));
-            plugin.db().txCritical(tx -> OutboxStore.retryForConsumer(tx,
-                    delivery.event().eventId(), delivery.consumerId(), serverId,
-                    Math.addExact(Sql.now(tx), delay), failure.toString(), 8)).whenComplete((retried, retryFailure) -> {
-                polling.set(false);
-                if (retryFailure != null) {
-                    plugin.getLogger().log(Level.SEVERE, "Cluster outbox retry persistence failed",
-                            Db.unwrap(retryFailure));
+            Tasks.sync(() -> {
+                try {
+                    plugin.getServer().getPluginManager().callEvent(
+                            new ClusterOutboxEvent(delivery.event(), delivery.consumerId()));
+                    plugin.db().txCritical(tx -> OutboxStore.acknowledgeForConsumer(tx,
+                            delivery.event().eventId(), delivery.consumerId(), serverId, Sql.now(tx)))
+                            .whenComplete((acknowledged, failure) -> {
+                                polling.set(false);
+                                if (failure != null) {
+                                    plugin.getLogger().log(Level.WARNING, "Cluster outbox acknowledgement failed",
+                                            Db.unwrap(failure));
+                                } else if (!Boolean.TRUE.equals(acknowledged)) {
+                                    plugin.getLogger().warning("Cluster outbox lease was lost before acknowledgement: "
+                                            + delivery.event().eventId());
+                                }
+                            });
+                } catch (Throwable failure) {
+                    retry(delivery, failure);
                 }
             });
+        });
+    }
+
+    private void retry(OutboxStore.Delivery delivery, Throwable failure) {
+        long delay = Math.min(60_000L, 1_000L << Math.min(6, delivery.event().attempts()));
+        plugin.db().txCritical(tx -> OutboxStore.retryForConsumer(tx,
+                delivery.event().eventId(), delivery.consumerId(), serverId,
+                Math.addExact(Sql.now(tx), delay), failure.toString(), 8)).whenComplete((retried, retryFailure) -> {
+            polling.set(false);
+            if (retryFailure != null) {
+                plugin.getLogger().log(Level.SEVERE, "Cluster outbox retry persistence failed",
+                        Db.unwrap(retryFailure));
+            }
             plugin.getLogger().log(Level.WARNING, "Cluster outbox listener failed for "
                     + delivery.event().eventId(), failure);
-        }
+        });
     }
 
     void stop() {
