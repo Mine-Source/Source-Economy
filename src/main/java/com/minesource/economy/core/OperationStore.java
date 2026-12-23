@@ -121,8 +121,11 @@ public final class OperationStore {
         String payload = "{\"operationId\":\"" + jsonEscape(operationId)
                 + "\",\"kind\":\"" + jsonEscape(kind)
                 + "\",\"fingerprint\":\"" + operationFingerprint + "\"}";
-        OutboxStore.enqueue(tx, eventId, "ECONOMIC_OPERATION", payload, completedAt, completedAt);
-        OutboxStore.fanOutToOnlineNodes(tx, eventId, completedAt, 45_000L);
+        SourceEconomyPlugin activePlugin = SourceEconomyPlugin.get();
+        if (activePlugin != null && activePlugin.getConfig().getBoolean("database.cluster.enabled", false)) {
+            OutboxStore.enqueue(tx, eventId, "ECONOMIC_OPERATION", payload, completedAt, completedAt);
+            OutboxStore.fanOutToOnlineNodes(tx, eventId, completedAt, 45_000L);
+        }
         tx.afterCommit(() -> {
             SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
             if (plugin != null && plugin.isEnabled()) {
