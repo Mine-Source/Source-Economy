@@ -463,8 +463,8 @@ final class Migrations {
         },
         {
             // Trader command rewards are external side effects and need the same cross-node claim discipline.
-            "ALTER TABLE trader_command_deliveries ADD COLUMN lease_owner TEXT NOT NULL DEFAULT ''",
-            "ALTER TABLE trader_command_deliveries ADD COLUMN lease_until INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE trader_command_deliveries ADD COLUMN lease_owner TEXT NOT NULL DEFAULT '' CHECK(length(lease_owner)<=128)",
+            "ALTER TABLE trader_command_deliveries ADD COLUMN lease_until INTEGER NOT NULL DEFAULT 0 CHECK(lease_until>=0)",
             "CREATE INDEX IF NOT EXISTS idx_trader_command_delivery_lease ON trader_command_deliveries(state,next_attempt,lease_until,id)"
         }
     };
