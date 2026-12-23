@@ -108,7 +108,7 @@ Cada módulo se puede activar o desactivar en `config.yml` → `modules`.
 
 ### Banco (`/bank`)
 - Cuentas **personales y compartidas** (con miembros), depósitos, retiros y transferencias.
-- **Intereses** periódicos con tasas separadas para cuentas personales y compartidas, tope de saldo con interés y origen del dinero configurable (`bank.interest.source`).
+- **Intereses** periódicos opcionales con tasas separadas para cuentas personales y compartidas, topes de saldo y pago por cuenta. Están desactivados por defecto; al activarlos, los pagos se financian desde la tesorería (`bank.interest.source: TREASURY`) y no crean dinero desde `SYSTEM`.
 
 ### Bolsa de valores (`/stocks`)
 - Las empresas cotizan con su ticker. Compra y venta con **órdenes** (de mercado y límite) y libro de órdenes.
