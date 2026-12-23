@@ -115,7 +115,7 @@ final class PostgreSqlMigrationDialect {
         translated = translated.replaceAll("(?i)\\bAUTOINCREMENT\\b", "");
         translated = translated.replaceAll("(?i)\\bINTEGER\\b", "BIGINT");
         translated = translated.replaceAll("(?i)\\bREAL\\b", "DOUBLE PRECISION");
-        Matcher scalarMax = Pattern.compile("(?i)\\\\bMAX\\\\s*\\\\(([^(),]+),\\\\s*([^()]+)\\\\)").matcher(translated);
+        Matcher scalarMax = Pattern.compile("(?i)\\bMAX\\s*\\(([^(),]+),\\s*([^()]+)\\)").matcher(translated);
         StringBuffer maxTranslated = new StringBuffer();
         while (scalarMax.find()) {
             String left = scalarMax.group(1).trim();
