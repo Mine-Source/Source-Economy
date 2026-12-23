@@ -206,7 +206,7 @@ Esta auditoría es estática y por patrones; no demuestra que cada SQL dinámico
 Se inspeccionaron los 13 archivos `*Service.java` para llamadas a `System.currentTimeMillis()`, `Instant.now()`, `LocalDateTime.now()` y `new Date()`.
 
 Hallazgos:
-- `MarketService` usa `LocalDateTime.now(zone())` para evaluar el horario local de apertura/cierre del mercado. Es una regla de calendario de zona horaria, no un lease ni un timestamp de coordinación compartida; no debe sustituirse por UTC de SQL.
+- `MarketService.isOpen(...)` conserva el reloj local para presentación; la validación transaccional de compras/ventas convierte `Sql.now(tx)` a `markets.timezone`, evitando que dos nodos con relojes locales distintos acepten horarios diferentes.
 - `TreasuryService` toma `System.currentTimeMillis()` para una caché local de cooldowns de recompensas cuando el modo cluster está desactivado. En modo cluster omite esa caché y lee/compara `last` contra `Sql.now(tx)` bajo la fila bloqueada en SQL. El reloj autoritativo compartido permanece en la base de datos.
 - No aparecieron otras llamadas a esos relojes en los 13 servicios revisados.
 
