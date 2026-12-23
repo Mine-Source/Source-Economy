@@ -179,8 +179,11 @@ final class ClusterCoordinator {
         if (redisBus != null) redisBus.close();
         if (pollTask != null) pollTask.cancel();
         try {
-            plugin.db().txCritical(tx -> ClusterNodeStore.markOffline(
-                    tx, serverId, Sql.now(tx))).get(5, TimeUnit.SECONDS);
+            plugin.db().txCritical(tx -> {
+                ClusterNodeStore.markOffline(tx, serverId, Sql.now(tx));
+                Sql.exec(tx, "DELETE FROM cluster_player_presence WHERE server_id=?", serverId);
+                return null;
+            }).get(5, TimeUnit.SECONDS);
         } catch (Exception failure) {
             plugin.getLogger().log(Level.WARNING, "Could not mark cluster node offline cleanly", failure);
         }
