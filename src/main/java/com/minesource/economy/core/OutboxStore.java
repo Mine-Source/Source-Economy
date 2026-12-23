@@ -114,11 +114,16 @@ public final class OutboxStore {
                                               long availableAt) throws SQLException {
         if (eventId == null || eventId.isBlank() || consumerId == null || consumerId.isBlank()
                 || availableAt < 0) throw new IllegalArgumentException("Invalid dead-letter requeue");
-        return Sql.exec(tx,
+        int changed = Sql.exec(tx,
                 "UPDATE cluster_outbox_deliveries SET state='PENDING',attempts=0,available_at=?,"
                         + "lease_owner='',lease_until=0,delivered_at=0,last_error='' "
                         + "WHERE event_id=? AND consumer_id=? AND state='DEAD'",
-                availableAt, eventId, consumerId) == 1;
+                availableAt, eventId, consumerId);
+        if (changed == 1) {
+            Sql.exec(tx, "UPDATE cluster_outbox SET state='PENDING',delivered_at=0 "
+                            + "WHERE event_id=? AND state='DEAD'", eventId);
+        }
+        return changed == 1;
     }
 
     public record Delivery(Event event, String consumerId) {}
@@ -202,11 +207,32 @@ public final class OutboxStore {
                                            long nextAttempt, String error, int maxAttempts) throws SQLException {
         if (maxAttempts < 1 || maxAttempts > 100) throw new IllegalArgumentException("Invalid maxAttempts");
         String safeError = error == null ? "" : error.substring(0, Math.min(1000, error.length()));
-        return Sql.exec(tx,
+        int changed = Sql.exec(tx,
                 "UPDATE cluster_outbox_deliveries SET state=CASE WHEN attempts>=? THEN 'DEAD' ELSE 'PENDING' END,"
                         + "available_at=?,lease_owner='',lease_until=0,last_error=? "
                         + "WHERE event_id=? AND consumer_id=? AND state='LEASED' AND lease_owner=?",
-                maxAttempts, Math.max(0L, nextAttempt), safeError, eventId, consumerId, workerId) == 1;
+                maxAttempts, Math.max(0L, nextAttempt), safeError, eventId, consumerId, workerId);
+        if (changed == 1) {
+            Sql.exec(tx, "UPDATE cluster_outbox SET state='DEAD' "
+                            + "WHERE event_id=? AND EXISTS(SELECT 1 FROM cluster_outbox_deliveries "
+                            + "WHERE event_id=? AND state='DEAD')",
+                    eventId, eventId);
+        }
+        return changed == 1;
+    }
+
+    public record DeadDelivery(String eventId, String eventType, String consumerId,
+                               int attempts, String lastError, long createdAt) {}
+
+    /** Bounded dead-letter inspection for administrative recovery tooling. */
+    public static java.util.List<DeadDelivery> listDeadDeliveries(Tx tx, int limit) throws SQLException {
+        if (limit < 1 || limit > 500) throw new IllegalArgumentException("Invalid dead-letter limit");
+        return Sql.list(tx,
+                "SELECT o.event_id,o.event_type,d.consumer_id,d.attempts,d.last_error,o.created_at "
+                        + "FROM cluster_outbox_deliveries d JOIN cluster_outbox o ON o.event_id=d.event_id "
+                        + "WHERE d.state='DEAD' ORDER BY o.created_at,o.event_id,d.consumer_id LIMIT ?",
+                rs -> new DeadDelivery(rs.getString(1), rs.getString(2), rs.getString(3),
+                        rs.getInt(4), rs.getString(5), rs.getLong(6)), limit);
     }
 
 }
