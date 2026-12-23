@@ -573,6 +573,12 @@ final class Migrations {
                 }
             }
         }
+        for (String table : expectedTableNames()) {
+            if (!columns.containsKey(table.toLowerCase(java.util.Locale.ROOT))
+                    || columns.get(table.toLowerCase(java.util.Locale.ROOT)).isEmpty()) {
+                throw new IllegalStateException("Migration column inventory could not parse table '" + table + "'.");
+            }
+        }
         Map<String, List<String>> result = new java.util.LinkedHashMap<>();
         columns.forEach((table, names) -> result.put(table, List.copyOf(names)));
         return Map.copyOf(result);
