@@ -407,7 +407,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
     @Override public CompletableFuture<AuctionBidReceipt> buyAuctionNow(org.bukkit.entity.Player buyer, long auctionId, String operationId) {
         if (buyer == null || !buyer.isOnline() || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer and auction id are required"));
         final com.minesource.economy.ah.AuctionService service; final String key;
-        try { service = auctionService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        try { service = auctionService(); key = operationId(operationId, 80); } catch (RuntimeException e) { return failed(e); }
         return typed(service.buyNow(buyer, auctionId, key).thenApply(r -> new AuctionBidReceipt(r.amount(), r.bought(), r.endsAt())));
     }
 
@@ -454,7 +454,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
             String operationId) {
         if (owner == null || !owner.isOnline() || orderId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Owner and order id are required"));
         final com.minesource.economy.bazaar.BazaarService service; final String key;
-        try { service = bazaarService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
+        try { service = bazaarService(); key = operationId(operationId, 80); } catch (RuntimeException e) { return failed(e); }
         return typed(service.cancel(owner, orderId, owner.hasPermission("sourceeconomy.bazaar.admin"), key));
     }
 
