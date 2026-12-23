@@ -147,16 +147,22 @@ final class RedisSignalBus implements Closeable {
     }
 
     private static Object readResponse(InputStream in) throws IOException {
+        return readResponse(in, 0);
+    }
+
+    private static Object readResponse(InputStream in, int depth) throws IOException {
+        if (depth > 8) throw new IOException("Redis response nesting exceeds 8 levels");
         int marker = in.read();
         if (marker < 0) throw new IOException("Redis connection closed");
         String line = readLine(in);
         return switch (marker) {
             case '+' -> line;
             case '-' -> throw new IOException("Redis error: " + line);
-            case ':' -> Long.parseLong(line);
+            case ':' -> parseLong(line);
             case '$' -> {
-                int length = Integer.parseInt(line);
-                if (length < 0) yield null;
+                int length = parseInt(line);
+                if (length == -1) yield null;
+                if (length < -1) throw new IOException("Invalid Redis bulk response length");
                 if (length > 1_048_576) throw new IOException("Redis bulk response exceeds 1 MiB");
                 byte[] bytes = in.readNBytes(length);
                 if (bytes.length != length || in.read() != '\r' || in.read() != '\n') {
@@ -165,15 +171,26 @@ final class RedisSignalBus implements Closeable {
                 yield new String(bytes, StandardCharsets.UTF_8);
             }
             case '*' -> {
-                int count = Integer.parseInt(line);
-                if (count < 0) yield null;
+                int count = parseInt(line);
+                if (count == -1) yield null;
+                if (count < -1) throw new IOException("Invalid Redis array response length");
                 if (count > 1024) throw new IOException("Redis array response exceeds 1024 elements");
                 List<Object> values = new ArrayList<>(count);
-                for (int i = 0; i < count; i++) values.add(readResponse(in));
+                for (int i = 0; i < count; i++) values.add(readResponse(in, depth + 1));
                 yield values;
             }
             default -> throw new IOException("Unsupported Redis response marker: " + marker);
         };
+    }
+
+    private static int parseInt(String value) throws IOException {
+        try { return Integer.parseInt(value); }
+        catch (NumberFormatException invalid) { throw new IOException("Invalid Redis integer response", invalid); }
+    }
+
+    private static long parseLong(String value) throws IOException {
+        try { return Long.parseLong(value); }
+        catch (NumberFormatException invalid) { throw new IOException("Invalid Redis integer response", invalid); }
     }
 
     private static String readLine(InputStream in) throws IOException {
