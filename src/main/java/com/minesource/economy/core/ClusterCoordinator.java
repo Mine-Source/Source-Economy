@@ -102,6 +102,9 @@ final class ClusterCoordinator {
     private void dispatch(OutboxStore.Delivery delivery) {
         if ("BALANCE_INVALIDATE".equals(delivery.event().eventType())) {
             Ledger.CACHE.remove(delivery.event().payload());
+        } else if ("BALANCE_CURRENCY_INVALIDATE".equals(delivery.event().eventType())) {
+            String suffix = ":" + delivery.event().payload();
+            Ledger.CACHE.keySet().removeIf(key -> key.endsWith(suffix));
         }
 
         CompletableFuture<Void> prepared = CompletableFuture.completedFuture(null);
