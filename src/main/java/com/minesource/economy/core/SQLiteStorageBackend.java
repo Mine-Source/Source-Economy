@@ -44,4 +44,5 @@ final class SQLiteStorageBackend implements StorageBackend {
     }
 
     @Override public boolean supportsFileBackup() { return true; }
+    @Override public boolean supportsSharedTransactions() { return false; }
 }
