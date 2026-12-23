@@ -418,10 +418,11 @@ public final class StockService {
 
     public CompletableFuture<IndexInfo> index() {
         return pl.db().tx(tx -> {
+            long now = Sql.now(tx);
             List<BigDecimal> h = Sql.list(tx, "SELECT value FROM stock_index ORDER BY ts DESC LIMIT 24", rs -> new BigDecimal(rs.getString(1)));
             Collections.reverse(h);
             BigDecimal cur = Money.dec(meta(tx, "stock_index_last"), BigDecimal.valueOf(1000));
-            BigDecimal old = Sql.one(tx, "SELECT value FROM stock_index WHERE ts<=? ORDER BY ts DESC LIMIT 1", rs -> new BigDecimal(rs.getString(1)), Sql.now(tx) - 86_400_000L);
+            BigDecimal old = Sql.one(tx, "SELECT value FROM stock_index WHERE ts<=? ORDER BY ts DESC LIMIT 1", rs -> new BigDecimal(rs.getString(1)), now - 86_400_000L);
             if (old == null && !h.isEmpty()) old = h.get(0);
             BigDecimal ch = old == null || old.signum() == 0 ? BigDecimal.ZERO : cur.subtract(old).multiply(BigDecimal.valueOf(100)).divide(old, 2, RoundingMode.HALF_UP);
             Long v = Sql.one(tx, "SELECT SUM(qty) FROM stock_trades WHERE seller<>'IPO' AND ts>?", rs -> rs.getLong(1), Sql.now(tx) - 86_400_000L);
