@@ -3,7 +3,12 @@ package com.minesource.economy.core;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
 
-/** Fired on the Bukkit main thread for a durable event addressed to this server. */
+/**
+ * Notification fired on the Bukkit main thread for a durable event addressed to this server.
+ * Dispatch acknowledgement means the Bukkit event was broadcast, not that every listener's
+ * external side effect succeeded. Consumers requiring durable processing must use a transactional
+ * outbox receipt in the same SQL transaction as their own database effect.
+ */
 public final class ClusterOutboxEvent extends Event {
     private static final HandlerList HANDLERS = new HandlerList();
     private final OutboxStore.Event outboxEvent;
