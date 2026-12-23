@@ -115,8 +115,17 @@ final class PostgreSqlMigrationDialect {
         translated = translated.replaceAll("(?i)\\bAUTOINCREMENT\\b", "");
         translated = translated.replaceAll("(?i)\\bINTEGER\\b", "BIGINT");
         translated = translated.replaceAll("(?i)\\bREAL\\b", "DOUBLE PRECISION");
-        translated = translated.replaceAll("(?i)\\bMAX\\s*\\(([^(),]+),\\s*([^()]+)\\)",
-                "GREATEST($1,$2)");
+        Matcher scalarMax = Pattern.compile("(?i)\\\\bMAX\\\\s*\\\\(([^(),]+),\\\\s*([^()]+)\\\\)").matcher(translated);
+        StringBuffer maxTranslated = new StringBuffer();
+        while (scalarMax.find()) {
+            String left = scalarMax.group(1).trim();
+            String right = scalarMax.group(2).trim();
+            String replacement = "CASE WHEN (" + left + ") IS NULL OR (" + right
+                    + ") IS NULL THEN NULL ELSE GREATEST(" + left + "," + right + ") END";
+            scalarMax.appendReplacement(maxTranslated, Matcher.quoteReplacement(replacement));
+        }
+        scalarMax.appendTail(maxTranslated);
+        translated = maxTranslated.toString();
         translated = translated.replaceAll("(?i)printf\\s*\\(\\s*'%064d'\\s*,\\s*0\\s*\\)",
                 "'" + ZERO_64 + "'");
         translated = translated.replaceAll("(?i)([A-Za-z_][A-Za-z0-9_]*)\\s+COLLATE\\s+NOCASE",
