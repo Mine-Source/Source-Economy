@@ -264,7 +264,7 @@ final class ClusterCoordinator {
         for (Module module : plugin.modules().values()) {
             prepared = prepared.thenCompose(ignored -> module.onClusterEvent(delivery.event()));
         }
-        prepared.whenComplete((ignored, preparationFailure) -> {
+        prepared.orTimeout(30, TimeUnit.SECONDS).whenComplete((ignored, preparationFailure) -> {
             if (preparationFailure != null) {
                 retry(delivery, Db.unwrap(preparationFailure));
                 return;
