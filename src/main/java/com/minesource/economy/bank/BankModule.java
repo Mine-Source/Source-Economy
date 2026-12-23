@@ -7,6 +7,9 @@ import org.bukkit.entity.Player;
 
 public final class BankModule extends Module {
     private BankMenus menus;
+    private BankService svc;
+
+    public BankService service() { return svc; }
 
     @Override public String id() { return "bank"; }
     @Override public String title() { return "&6Banco"; }
@@ -15,7 +18,7 @@ public final class BankModule extends Module {
 
     @Override
     public void enable() {
-        BankService svc = new BankService(pl);
+        svc = new BankService(pl);
         menus = new BankMenus(pl, svc);
         long min = Math.max(1440L, Math.min(525600L,
                 pl.getConfig().getLong("bank.interest.interval-minutes", 1440L)));
