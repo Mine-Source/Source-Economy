@@ -414,6 +414,18 @@ final class Migrations {
                     + "BEGIN SELECT RAISE(ABORT,'bank_interest_receipts_are_immutable'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_bank_interest_runs_no_delete BEFORE DELETE ON bank_interest_runs "
                     + "BEGIN SELECT RAISE(ABORT,'bank_interest_receipts_are_permanent'); END"
+        },
+        {
+            // Workload-specific indexes: report scans should not walk the economic
+            // journal or balances while the single writer is processing player actions.
+            "CREATE INDEX IF NOT EXISTS idx_tx_currency_ts_type ON transactions(currency,ts,type)",
+            "CREATE INDEX IF NOT EXISTS idx_bal_currency_owner_id ON balances(currency,owner_type,owner_id)",
+            "CREATE INDEX IF NOT EXISTS idx_analytics_currency_ts ON analytics(currency,ts DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_alerts_ack_id ON alerts(ack,id DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_alerts_kind_ts ON alerts(kind,ts)",
+            "CREATE INDEX IF NOT EXISTS idx_stock_trades_ts_company ON stock_trades(ts DESC,company)",
+            "CREATE INDEX IF NOT EXISTS idx_bank_accounts_owner_currency ON bank_accounts(owner,currency)",
+            "CREATE INDEX IF NOT EXISTS idx_holdings_owner_company ON holdings(owner,company)"
         }
     };
 
