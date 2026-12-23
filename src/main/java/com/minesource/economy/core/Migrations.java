@@ -542,6 +542,7 @@ final class Migrations {
 
     static Map<String, List<String>> expectedColumns() {
         Map<String, java.util.Set<String>> columns = new java.util.LinkedHashMap<>();
+        java.util.Set<String> createdTables = new java.util.HashSet<>();
         columns.put("meta", new java.util.LinkedHashSet<>(List.of("key", "value")));
         java.util.regex.Pattern create = java.util.regex.Pattern.compile(
                 "(?is)^\\s*CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)\\s*$");
@@ -552,6 +553,7 @@ final class Migrations {
                 java.util.regex.Matcher createMatch = create.matcher(sql);
                 if (createMatch.matches()) {
                     String table = createMatch.group(1).toLowerCase(java.util.Locale.ROOT);
+                    createdTables.add(table);
                     java.util.Set<String> names = columns.computeIfAbsent(table, ignored -> new java.util.LinkedHashSet<>());
                     for (String definition : splitColumnDefinitions(createMatch.group(2))) {
                         String trimmed = definition.trim();
@@ -574,8 +576,9 @@ final class Migrations {
             }
         }
         for (String table : expectedTableNames()) {
-            if (!columns.containsKey(table.toLowerCase(java.util.Locale.ROOT))
-                    || columns.get(table.toLowerCase(java.util.Locale.ROOT)).isEmpty()) {
+            String normalized = table.toLowerCase(java.util.Locale.ROOT);
+            if (!"meta".equals(normalized) && !createdTables.contains(normalized)
+                    || !columns.containsKey(normalized) || columns.get(normalized).isEmpty()) {
                 throw new IllegalStateException("Migration column inventory could not parse table '" + table + "'.");
             }
         }
