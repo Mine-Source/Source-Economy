@@ -40,6 +40,23 @@ All 16 modules default to enabled:
 
 Backups are also created at startup and before migrations/restores. The database is local to one server process; do not share it between servers.
 
+### Provider, cluster, and Redis
+
+| Key | Default | Meaning |
+|---|---:|---|
+| database.provider | sqlite | Only supported provider today. Remote MySQL/MariaDB/PostgreSQL providers are intentionally disabled until their migrations and runtime SQL are complete. |
+| database.cluster.enabled | false | Must remain false with SQLite; cluster mode requires a shared transactional SQL backend. |
+| database.cluster.server-id | empty | Unique, stable ID per Minecraft server; required when cluster mode is enabled with a supported shared backend. |
+| database.cluster.heartbeat-seconds | 15 | Node heartbeat interval, clamped to 5–30 seconds. |
+| database.redis.enabled | false | Optional Pub/Sub wake-up signal. SQL outbox remains authoritative; Redis does not store balances or provide a distributed cache. |
+| database.redis.host / port | 127.0.0.1 / 6379 | Redis endpoint. |
+| database.redis.username / password | empty | Optional Redis ACL credentials. |
+| database.redis.database | 0 | Redis logical database. |
+| database.redis.tls | false | Enables TLS with certificate and hostname verification. |
+| database.redis.channel | sourceeconomy:cluster | Pub/Sub channel. |
+
+Do not enable database.cluster with SQLite or point multiple Minecraft servers at the same SQLite file. Redis alone does not make the economy multi-server; remote SQL providers remain unavailable until the full dialect, migration recovery, and runtime compatibility work is complete.
+
 ## Economy and currencies
 
 | Key | Default |
