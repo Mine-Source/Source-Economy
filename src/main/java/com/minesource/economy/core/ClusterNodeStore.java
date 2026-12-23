@@ -16,17 +16,10 @@ public final class ClusterNodeStore {
                 || metadata == null || metadata.length() > 2048) {
             throw new IllegalArgumentException("Invalid cluster node heartbeat");
         }
-        Node prior = Sql.one(tx,
-                "SELECT server_id,started_at,heartbeat_at,state,metadata FROM cluster_nodes WHERE server_id=?",
-                rs -> new Node(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getString(4), rs.getString(5)),
-                serverId);
-        if (prior == null) {
-            Sql.exec(tx, "INSERT INTO cluster_nodes(server_id,started_at,heartbeat_at,state,metadata) VALUES(?,?,?,?,?)",
-                    serverId, startedAt, now, state, metadata);
-        } else {
-            Sql.exec(tx, "UPDATE cluster_nodes SET started_at=?,heartbeat_at=?,state=?,metadata=? WHERE server_id=?",
-                    startedAt, now, state, metadata, serverId);
-        }
+        Sql.execUpsert(tx,
+                "INSERT INTO cluster_nodes(server_id,started_at,heartbeat_at,state,metadata) VALUES(?,?,?,?,?)",
+                "server_id", new String[]{"started_at","heartbeat_at","state","metadata"},
+                serverId, startedAt, now, state, metadata);
     }
 
     /** Ensures the producer itself is included in an outbox fan-out, even before its first scheduled heartbeat. */
