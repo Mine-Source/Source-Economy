@@ -120,7 +120,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     @Override public void initialize(Connection connection, String ignored) throws SQLException {
         java.sql.DatabaseMetaData metadata = connection.getMetaData();
         verifyServerCapabilities(metadata);
-        if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
+        if (dialect() == SqlDialect.MARIADB) {
             verifyCheckConstraintEnforcement(connection);
         }
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
