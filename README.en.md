@@ -57,6 +57,8 @@ The inventory and database are not one physical transaction. Durable journals an
 
 Bank interest is opt-in and disabled by default. When enabled, payouts are funded by the treasury, never minted from SYSTEM; per-interval rates and account payout caps are configurable. See [Configuration](docs/CONFIGURATION.md).
 
+Money sinks are globally disabled by default. An administrator must explicitly set `sinks.enabled: true` before anvil fees, upkeep, or inactivity decay can charge players. See [Configuration](docs/CONFIGURATION.md).
+
 All 16 modules can be enabled or disabled through the modules section of config.yml.
 
 ## Commands
