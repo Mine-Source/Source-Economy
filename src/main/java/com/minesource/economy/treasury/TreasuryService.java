@@ -165,7 +165,7 @@ public final class TreasuryService {
         BigDecimal scaledAllocation = Money.scale(cur, allocated);
         if (scaledAllocation.signum() <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         return pl.db().tx(tx -> {
-            if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_budgets WHERE name=? COLLATE NOCASE", safeName) > 0) throw new EcoException("budget-exists");
+            if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_budgets WHERE LOWER(name)=LOWER(?)", safeName) > 0) throw new EcoException("budget-exists");
             Sql.exec(tx, "INSERT INTO treasury_budgets(name,currency,allocated,spent,created) VALUES(?,?,?,'0',?)", safeName, cur, scaledAllocation, System.currentTimeMillis());
             Audit.log(tx, actor, "budget.create", safeName, Money.plain(cur, allocated));
             return null;
@@ -384,7 +384,7 @@ public final class TreasuryService {
                     tx.rollbackTo(mk);
                     return false;
                 }
-                Sql.exec(tx, "INSERT INTO reward_cooldowns(reward_id,player,last) VALUES(?,?,?) ON CONFLICT(reward_id,player) DO UPDATE SET last=excluded.last", r.id(), u.toString(), now);
+                Sql.execUpsert(tx, "INSERT INTO reward_cooldowns(reward_id,player,last) VALUES(?,?,?)", "reward_id,player", new String[]{"last"}, r.id(), u.toString(), now);
                 tx.afterCommit(() -> { Player pp = Bukkit.getPlayer(u); if (pp != null) Msg.send(pp, "reward-received", r.name(), Money.fmt(r.currency(), r.amount())); });
                 return true;
             }).whenComplete((applied, error) -> {
@@ -427,7 +427,7 @@ public final class TreasuryService {
             Project pr = Sql.one(tx, "SELECT * FROM treasury_projects WHERE id=?", TreasuryService::project, id);
             if (pr == null) throw new EcoException("project-gone");
             if (!pr.status().equals("VOTING") || pr.votingEnds() < System.currentTimeMillis()) throw new EcoException("project-closed");
-            Sql.exec(tx, "INSERT INTO treasury_votes(project_id,voter,vote,ts) VALUES(?,?,?,?) ON CONFLICT(project_id,voter) DO UPDATE SET vote=excluded.vote, ts=excluded.ts", id, u.toString(), yes ? 1 : 0, System.currentTimeMillis());
+            Sql.execUpsert(tx, "INSERT INTO treasury_votes(project_id,voter,vote,ts) VALUES(?,?,?,?)", "project_id,voter", new String[]{"vote","ts"}, id, u.toString(), yes ? 1 : 0, System.currentTimeMillis());
             Sql.exec(tx, "UPDATE treasury_projects SET yes_votes=(SELECT COUNT(*) FROM treasury_votes WHERE project_id=? AND vote=1), no_votes=(SELECT COUNT(*) FROM treasury_votes WHERE project_id=? AND vote=0) WHERE id=?", id, id, id);
             return null;
         });
