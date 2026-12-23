@@ -112,6 +112,18 @@ final class SQLiteStorageBackend implements StorageBackend {
                 throw new SQLException("SQLite is missing required Source Economy table '" + expected + "'.");
             }
         }
+        java.util.Map<String, String> triggers = new java.util.HashMap<>();
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(
+                     "SELECT name,tbl_name FROM sqlite_master WHERE type='trigger'")) {
+            while (rs.next()) triggers.put(rs.getString(1), rs.getString(2));
+        }
+        for (java.util.Map.Entry<String, String> expected : Migrations.expectedTriggerTables().entrySet()) {
+            if (!expected.getValue().equals(triggers.get(expected.getKey()))) {
+                throw new SQLException("SQLite is missing required integrity trigger '"
+                        + expected.getKey() + "' on table '" + expected.getValue() + "'.");
+            }
+        }
         java.util.Map<String, String> indexes = new java.util.HashMap<>();
         java.util.Map<String, Boolean> uniqueIndexes = new java.util.HashMap<>();
         try (Statement statement = connection.createStatement();
