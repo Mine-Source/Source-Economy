@@ -446,6 +446,7 @@ final class Migrations {
             "CREATE INDEX IF NOT EXISTS idx_cluster_delivery_dispatch ON cluster_outbox_deliveries(consumer_id,state,available_at,lease_until,event_id)",
             "CREATE TABLE IF NOT EXISTS cluster_consumer_receipts(event_id TEXT NOT NULL, consumer_id TEXT NOT NULL, processed_at INTEGER NOT NULL, PRIMARY KEY(event_id,consumer_id), FOREIGN KEY(event_id) REFERENCES cluster_outbox(event_id))",
             "CREATE TABLE IF NOT EXISTS cluster_locks(lock_name TEXT PRIMARY KEY, owner_id TEXT NOT NULL, fencing_token INTEGER NOT NULL, expires_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)",
+            "CREATE TABLE IF NOT EXISTS cluster_fences(resource_key TEXT PRIMARY KEY, last_token INTEGER NOT NULL, owner_id TEXT NOT NULL, updated_at INTEGER NOT NULL)",
             "CREATE TABLE IF NOT EXISTS cluster_nodes(server_id TEXT PRIMARY KEY, started_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL, state TEXT NOT NULL, metadata TEXT NOT NULL DEFAULT '')",
             "CREATE INDEX IF NOT EXISTS idx_cluster_nodes_heartbeat ON cluster_nodes(state,heartbeat_at)"
         }
