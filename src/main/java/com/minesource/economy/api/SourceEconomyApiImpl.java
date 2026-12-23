@@ -370,7 +370,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
 
     @Override public CompletableFuture<MarketPurchaseReceipt> buyMarketProduct(org.bukkit.entity.Player buyer,
             long productId, int quantity, String operationId) {
-        if (buyer == null || productId <= 0 || quantity <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer, product and positive quantity are required"));
+        if (buyer == null || !buyer.isOnline() || productId <= 0 || quantity <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer, product and positive quantity are required"));
         final com.minesource.economy.market.MarketService service; final String key;
         try { service = marketService(); key = operationId(operationId, 96); }
         catch (RuntimeException e) { return failed(e); }
@@ -398,14 +398,14 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
 
     @Override public CompletableFuture<AuctionBidReceipt> bidAuction(org.bukkit.entity.Player bidder, long auctionId,
             BigDecimal bid, String operationId) {
-        if (bidder == null || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Bidder and auction id are required"));
+        if (bidder == null || !bidder.isOnline() || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Bidder and auction id are required"));
         final com.minesource.economy.ah.AuctionService service; final String key;
         try { service = auctionService(); key = operationId(operationId, 80); } catch (RuntimeException e) { return failed(e); }
         return typed(service.bid(bidder, auctionId, bid, key).thenApply(r -> new AuctionBidReceipt(r.amount(), r.bought(), r.endsAt())));
     }
 
     @Override public CompletableFuture<AuctionBidReceipt> buyAuctionNow(org.bukkit.entity.Player buyer, long auctionId, String operationId) {
-        if (buyer == null || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer and auction id are required"));
+        if (buyer == null || !buyer.isOnline() || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer and auction id are required"));
         final com.minesource.economy.ah.AuctionService service; final String key;
         try { service = auctionService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
         return typed(service.buyNow(buyer, auctionId, key).thenApply(r -> new AuctionBidReceipt(r.amount(), r.bought(), r.endsAt())));
@@ -413,7 +413,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
 
     @Override public CompletableFuture<Void> cancelAuction(org.bukkit.entity.Player actor, long auctionId,
             String operationId) {
-        if (actor == null || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Actor and auction id are required"));
+        if (actor == null || !actor.isOnline() || auctionId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Actor and auction id are required"));
         final com.minesource.economy.ah.AuctionService service; final String key;
         try { service = auctionService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
         return typed(service.cancel(actor, auctionId, actor.hasPermission("sourceeconomy.ah.admin"), key));
@@ -437,7 +437,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
 
     @Override public CompletableFuture<BazaarOrderReceipt> placeBazaarOrder(org.bukkit.entity.Player owner,
             String productId, String side, BigDecimal price, int quantity, String operationId) {
-        if (owner == null || productId == null || productId.isBlank() || quantity <= 0)
+        if (owner == null || !owner.isOnline() || productId == null || productId.isBlank() || quantity <= 0)
             return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Owner, product and positive quantity are required"));
         String safeSide = side == null ? "" : side.toUpperCase(java.util.Locale.ROOT);
         if (!java.util.Set.of("BUY", "SELL").contains(safeSide))
@@ -452,7 +452,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
 
     @Override public CompletableFuture<Void> cancelBazaarOrder(org.bukkit.entity.Player owner, long orderId,
             String operationId) {
-        if (owner == null || orderId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Owner and order id are required"));
+        if (owner == null || !owner.isOnline() || orderId <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Owner and order id are required"));
         final com.minesource.economy.bazaar.BazaarService service; final String key;
         try { service = bazaarService(); key = operationId(operationId); } catch (RuntimeException e) { return failed(e); }
         return typed(service.cancel(owner, orderId, owner.hasPermission("sourceeconomy.bazaar.admin"), key));
@@ -476,7 +476,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
 
     @Override public CompletableFuture<CompanyPurchaseReceipt> buyCompanyProduct(org.bukkit.entity.Player buyer,
             long productId, int quantity, String operationId) {
-        if (buyer == null || productId <= 0 || quantity <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer, product and positive quantity are required"));
+        if (buyer == null || !buyer.isOnline() || productId <= 0 || quantity <= 0) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Buyer, product and positive quantity are required"));
         final com.minesource.economy.company.CompanyService service; final String key;
         try { service = companyService(); key = operationId(operationId, 64); } catch (RuntimeException e) { return failed(e); }
         return typed(service.buy(buyer, productId, quantity, key).thenApply(r ->
@@ -494,7 +494,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
 
     @Override public CompletableFuture<String> createBankAccount(org.bukkit.entity.Player owner, String name,
             String type, String currency, String operationId) {
-        if (owner == null || name == null || name.isBlank())
+        if (owner == null || !owner.isOnline() || name == null || name.isBlank())
             return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Owner and account name are required"));
         if (!owner.hasPermission("sourceeconomy.bank.create"))
             return failed(new ApiException(ApiErrorCode.PERMISSION_DENIED, "sourceeconomy.bank.create"));
@@ -551,7 +551,7 @@ public final class SourceEconomyApiImpl implements SourceEconomyAPI {
 
     @Override public CompletableFuture<Void> depositTreasury(org.bukkit.entity.Player depositor,
             String currency, BigDecimal value, String operationId) {
-        if (depositor == null) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Depositor is required"));
+        if (depositor == null || !depositor.isOnline()) return failed(new ApiException(ApiErrorCode.INVALID_ARGUMENT, "Depositor is required"));
         final com.minesource.economy.treasury.TreasuryService service; final String key, resolved;
         try { service = treasuryService(); key = operationId(operationId, 80); resolved = cur(currency); }
         catch (RuntimeException e) { return failed(e); }
