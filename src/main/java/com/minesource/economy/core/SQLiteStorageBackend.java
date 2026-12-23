@@ -108,6 +108,17 @@ final class SQLiteStorageBackend implements StorageBackend {
                 throw new SQLException("SQLite is missing required Source Economy table '" + expected + "'.");
             }
         }
+        java.util.Set<String> indexes = new java.util.HashSet<>();
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(
+                     "SELECT name FROM sqlite_master WHERE type='index'")) {
+            while (rs.next()) indexes.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+        }
+        for (String expected : Migrations.expectedIndexNames()) {
+            if (!indexes.contains(expected)) {
+                throw new SQLException("SQLite is missing required Source Economy index '" + expected + "'.");
+            }
+        }
         for (java.util.Map.Entry<String, java.util.List<String>> expected : Migrations.expectedColumns().entrySet()) {
             java.util.Set<String> columns = new java.util.HashSet<>();
             String table = expected.getKey();
