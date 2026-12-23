@@ -156,17 +156,25 @@ public final class TreasuryService {
     }
 
     public CompletableFuture<Void> createBudget(Player p, String name, String cur, BigDecimal allocated) {
+        if (p == null || name == null || cur == null || allocated == null || !pl.currencies().exists(cur)
+                || name.trim().isEmpty() || name.trim().length() > 48 || allocated.signum() <= 0) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         String actor = p.getName();
+        String safeName = name.trim();
         return pl.db().tx(tx -> {
-            if (name.isBlank() || allocated.signum() <= 0) throw new EcoException("invalid-amount");
+            if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_budgets WHERE name=? COLLATE NOCASE", safeName) > 0) throw new EcoException("budget-exists");
             if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_budgets WHERE name=? COLLATE NOCASE", name) > 0) throw new EcoException("budget-exists");
-            Sql.exec(tx, "INSERT INTO treasury_budgets(name,currency,allocated,spent,created) VALUES(?,?,?,'0',?)", name, cur, Money.scale(cur, allocated), System.currentTimeMillis());
-            Audit.log(tx, actor, "budget.create", name, Money.plain(cur, allocated));
+            Sql.exec(tx, "INSERT INTO treasury_budgets(name,currency,allocated,spent,created) VALUES(?,?,?,'0',?)", safeName, cur, Money.scale(cur, allocated), System.currentTimeMillis());
+            Audit.log(tx, actor, "budget.create", safeName, Money.plain(cur, allocated));
             return null;
         });
     }
 
     public CompletableFuture<Void> setBudget(Player p, long id, BigDecimal allocated, boolean resetSpent) {
+        if (p == null || id <= 0 || allocated == null || allocated.signum() <= 0) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
         String actor = p.getName();
         return pl.db().tx(tx -> {
             Budget b = Sql.one(tx, "SELECT * FROM treasury_budgets WHERE id=?", TreasuryService::budget, id);
@@ -179,6 +187,7 @@ public final class TreasuryService {
     }
 
     public CompletableFuture<Void> deleteBudget(Player p, long id) {
+        if (p == null || id <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         String actor = p.getName();
         return pl.db().tx(tx -> {
             Sql.exec(tx, "UPDATE subsidies SET budget_id=0 WHERE budget_id=?", id);
@@ -194,24 +203,35 @@ public final class TreasuryService {
     }
 
     public CompletableFuture<Void> createSubsidy(Player p, String targetType, String target, String cur, BigDecimal amount, int intervalMin, long budgetId) {
+        if (p == null || targetType == null || target == null || target.isBlank() || cur == null || amount == null
+                || !pl.currencies().exists(cur) || amount.signum() <= 0 || intervalMin <= 0
+                || intervalMin > 525_600 || budgetId < 0) {
+            return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
+        }
+        String safeType = targetType.trim().toUpperCase(java.util.Locale.ROOT);
+        String safeTarget = target.trim();
         String actor = p.getName();
         return pl.db().tx(tx -> {
-            if (amount.signum() <= 0 || intervalMin <= 0) throw new EcoException("invalid-amount");
+            if (budgetId > 0) {
+                Budget budget = Sql.one(tx, "SELECT * FROM treasury_budgets WHERE id=?", TreasuryService::budget, budgetId);
+                if (budget == null) throw new EcoException("budget-gone");
+                if (!budget.currency().equals(cur)) throw new EcoException("budget-currency");
+            }
             String tid, label;
-            switch (targetType) {
-                case "PLAYER" -> { Players.Ref r = Players.require(tx, target); tid = r.uuid().toString(); label = r.name(); }
+            switch (safeType) {
+                case "PLAYER" -> { Players.Ref r = Players.require(tx, safeTarget); tid = r.uuid().toString(); label = r.name(); }
                 case "COMPANY" -> {
-                    if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE id=? AND active=1", target.toLowerCase()) == 0) throw new EcoException("company-gone");
-                    tid = target.toLowerCase(); label = tid;
+                    if (Sql.count(tx, "SELECT COUNT(*) FROM companies WHERE id=? AND active=1", safeTarget.toLowerCase()) == 0) throw new EcoException("company-gone");
+                    tid = safeTarget.toLowerCase(); label = tid;
                 }
                 case "BANK" -> {
-                    if (Sql.count(tx, "SELECT COUNT(*) FROM bank_accounts WHERE id=?", target) == 0) throw new EcoException("bank-gone");
-                    tid = target; label = tid;
+                    if (Sql.count(tx, "SELECT COUNT(*) FROM bank_accounts WHERE id=?", safeTarget.toUpperCase()) == 0) throw new EcoException("bank-gone");
+                    tid = safeTarget.toUpperCase(); label = tid;
                 }
                 default -> throw new EcoException("invalid-number");
             }
             Sql.exec(tx, "INSERT INTO subsidies(name,target_type,target_id,currency,amount,interval_min,last_paid,active,budget_id) VALUES(?,?,?,?,?,?,?,1,?)",
-                    targetType + ":" + label, targetType, tid, cur, Money.scale(cur, amount), intervalMin, System.currentTimeMillis(), budgetId);
+                    safeType + ":" + label, safeType, tid, cur, Money.scale(cur, amount), intervalMin, System.currentTimeMillis(), budgetId);
             Audit.log(tx, actor, "subsidy.create", label, Money.plain(cur, amount) + "/" + intervalMin + "min");
             return null;
         });
@@ -222,6 +242,7 @@ public final class TreasuryService {
     }
 
     public CompletableFuture<Void> deleteSubsidy(Player p, long id) {
+        if (p == null || id <= 0) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         String actor = p.getName();
         return pl.db().tx(tx -> { Sql.exec(tx, "DELETE FROM subsidies WHERE id=?", id); Audit.log(tx, actor, "subsidy.delete", String.valueOf(id), ""); return null; });
     }
