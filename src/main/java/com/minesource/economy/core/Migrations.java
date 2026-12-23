@@ -508,24 +508,39 @@ final class Migrations {
                 }
             }
         }
+        String installState = dialect == SqlDialect.POSTGRESQL
+                ? metaValue(c, "schema_install_state") : null;
         if (cur < 0) throw new SQLException("Negative database schema_version; refusing to modify the database.");
         if (cur > STEPS.length) throw new SQLException("Database schema version " + cur
                 + " is newer than this plugin supports (" + STEPS.length + "); upgrade the plugin before opening this database.");
-        if (cur == STEPS.length) return;
-        if (cur > 0 && dialect == SqlDialect.POSTGRESQL) {
-            throw new SQLException("PostgreSQL schema upgrades require a verified native database backup; migration aborted.");
+        if (dialect == SqlDialect.POSTGRESQL) {
+            if (installState != null && !installState.equals("IN_PROGRESS") && !installState.equals("COMPLETE")) {
+                throw new SQLException("Unknown PostgreSQL schema_install_state; refusing to continue migrations.");
+            }
+            if (cur == 0) {
+                if ("COMPLETE".equals(installState)) {
+                    throw new SQLException("PostgreSQL schema is marked complete but has no schema version; refusing to reset it.");
+                }
+                try (Statement s = c.createStatement();
+                     ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM information_schema.tables "
+                             + "WHERE table_schema=current_schema() AND table_type='BASE TABLE' AND table_name<>'meta'")) {
+                    if (!rs.next() || rs.getLong(1) != 0L) {
+                        throw new SQLException("PostgreSQL target schema is not empty but has no Source Economy schema version; refusing to adopt unknown tables.");
+                    }
+                }
+                if (installState == null) setMetaValue(c, "schema_install_state", "IN_PROGRESS");
+            } else if (cur < STEPS.length && !"IN_PROGRESS".equals(installState)) {
+                throw new SQLException("PostgreSQL schema upgrades require a verified native database backup; migration aborted.");
+            }
+            if (cur == STEPS.length) {
+                if ("IN_PROGRESS".equals(installState)) setMetaValue(c, "schema_install_state", "COMPLETE");
+                return;
+            }
+        } else if (cur == STEPS.length) {
+            return;
         }
         if (cur > 0 && dialect == SqlDialect.SQLITE && db != null) {
             db.backupNow("pre-migration-v" + cur);
-        }
-        if (cur == 0 && dialect == SqlDialect.POSTGRESQL) {
-            try (Statement s = c.createStatement();
-                 ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM information_schema.tables "
-                         + "WHERE table_schema=current_schema() AND table_type='BASE TABLE' AND table_name<>'meta'")) {
-                if (!rs.next() || rs.getLong(1) != 0L) {
-                    throw new SQLException("PostgreSQL target schema is not empty but has no Source Economy schema version; refusing to adopt unknown tables.");
-                }
-            }
         }
         for (int v = cur; v < STEPS.length; v++) {
             c.setAutoCommit(false);
@@ -555,6 +570,29 @@ final class Migrations {
             } finally {
                 c.setAutoCommit(true);
             }
+        }
+        if (dialect == SqlDialect.POSTGRESQL) setMetaValue(c, "schema_install_state", "COMPLETE");
+    }
+
+    private static String metaValue(Connection c, String key) throws SQLException {
+        try (java.sql.PreparedStatement query = c.prepareStatement("SELECT value FROM meta WHERE key=?")) {
+            query.setString(1, key);
+            try (ResultSet rs = query.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        }
+    }
+
+    private static void setMetaValue(Connection c, String key, String value) throws SQLException {
+        try (java.sql.PreparedStatement update = c.prepareStatement("UPDATE meta SET value=? WHERE key=?")) {
+            update.setString(1, value);
+            update.setString(2, key);
+            if (update.executeUpdate() != 0) return;
+        }
+        try (java.sql.PreparedStatement insert = c.prepareStatement("INSERT INTO meta(key,value) VALUES(?,?)")) {
+            insert.setString(1, key);
+            insert.setString(2, value);
+            if (insert.executeUpdate() != 1) throw new SQLException("Could not persist migration metadata key " + key);
         }
     }
 }
