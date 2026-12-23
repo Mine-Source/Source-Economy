@@ -3,6 +3,7 @@ package com.minesource.economy.core;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -18,6 +19,7 @@ final class ClusterCoordinator {
     private final long leaseMillis;
     private final AtomicBoolean polling = new AtomicBoolean();
     private final AtomicBoolean heartbeatHealthy = new AtomicBoolean();
+    private final AtomicInteger immediateDrainCount = new AtomicInteger();
     private BukkitTask heartbeatTask;
     private BukkitTask pollTask;
     private BukkitTask cleanupTask;
@@ -121,6 +123,14 @@ final class ClusterCoordinator {
         });
     }
 
+    private void continueDrain() {
+        if (!plugin.isEnabled() || immediateDrainCount.incrementAndGet() >= 8) {
+            immediateDrainCount.set(0);
+            return;
+        }
+        poll();
+    }
+
     private void poll() {
         if (!polling.compareAndSet(false, true)) return;
         plugin.db().txCritical(tx ->
@@ -128,11 +138,13 @@ final class ClusterCoordinator {
                 .whenComplete((delivery, failure) -> {
                     if (failure != null) {
                         polling.set(false);
+                        immediateDrainCount.set(0);
                         plugin.getLogger().log(Level.WARNING, "Cluster outbox claim failed", Db.unwrap(failure));
                         return;
                     }
                     if (delivery == null) {
                         polling.set(false);
+                        immediateDrainCount.set(0);
                         return;
                     }
                     Tasks.sync(() -> dispatch(delivery));
@@ -175,9 +187,9 @@ final class ClusterCoordinator {
                                         plugin.getLogger().warning("Cluster outbox lease was lost before acknowledgement: "
                                                 + delivery.event().eventId());
                                     }
-                                    // Drain an existing backlog immediately instead of waiting
-                                    // for the next one-second timer tick after every delivery.
-                                    if (plugin.isEnabled()) poll();
+                                    // Drain a bounded burst; then yield to economic writes and
+                                    // let the one-second timer resume any remaining backlog.
+                                    continueDrain();
                                 }
                             });
                 } catch (Throwable failure) {
@@ -196,9 +208,9 @@ final class ClusterCoordinator {
             if (retryFailure != null) {
                 plugin.getLogger().log(Level.SEVERE, "Cluster outbox retry persistence failed",
                         Db.unwrap(retryFailure));
-            } else if (plugin.isEnabled()) {
-                // The failed delivery is delayed or dead-lettered; continue with other due events.
-                poll();
+            } else {
+                // The failed delivery is delayed or dead-lettered; continue with a bounded burst.
+                continueDrain();
             }
             plugin.getLogger().log(Level.WARNING, "Cluster outbox listener failed for "
                     + delivery.event().eventId(), failure);
