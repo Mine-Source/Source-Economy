@@ -131,7 +131,12 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     @Override public void configure(Connection connection, boolean readOnly) throws SQLException {
+        // Every physical connection (including per-thread readers) must use the same
+        // isolation contract; initialize() only configures the startup writer connection.
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
+        if (connection.getTransactionIsolation() != Connection.TRANSACTION_READ_COMMITTED) {
+            throw new SQLException(id() + " did not apply READ_COMMITTED transaction isolation to a new connection.");
+        }
         connection.setReadOnly(readOnly);
     }
 
