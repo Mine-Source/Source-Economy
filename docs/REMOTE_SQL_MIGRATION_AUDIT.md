@@ -187,3 +187,16 @@ Estrategia de port preservando semántica:
 - Los triggers sólo deben marcarse aplicados después de consultar el catálogo y verificar nombre, tabla, evento y definición esperada. No basta con omitirlos ante un error de sintaxis.
 
 El inventario hace el port abordable, pero no equivale a implementarlo. Los 93 triggers siguen siendo un bloqueo de habilitación remota hasta que existan las definiciones y migraciones reanudables de cada dialecto.
+
+## Auditoría ampliada de los 138 archivos Java de producción
+
+Se completó la pasada de patrones sobre los 138 archivos Java bajo `src/main/java` (82 del núcleo/servicios/módulos y 56 de API, GUI, menús y componentes). Esta pasada encontró un SQL SQLite-only fuera de los servicios que se habían priorizado inicialmente:
+
+- `eco/EconomyMenus.java`: `INSERT OR IGNORE INTO tax_exemptions` en la creación de exenciones fiscales.
+
+Corrección aplicada en el código:
+- Sustituido por `Sql.execIgnore(..., "INSERT INTO tax_exemptions(...)", "subject,kind", ...)`, usando el helper dialect-aware y el índice único compuesto real de `tax_exemptions`.
+
+Tras la corrección, el patrón `INSERT OR IGNORE` debe desaparecer de los call sites de producción. La búsqueda cubrió también `INSERT OR REPLACE`, `ON CONFLICT` directo, `PRAGMA`, `sqlite_master`, `GLOB`, `COLLATE NOCASE`, `AUTOINCREMENT`, `REPLACE INTO`, `IFNULL`, `printf`, `last_insert_rowid`, `datetime()` y `julianday()`. Los resultados restantes conocidos están limitados a ramas/implementaciones SQLite o expresiones explícitas del dialecto, según se detalla arriba.
+
+Esta auditoría es estática y por patrones; no demuestra que cada SQL dinámico o cada diferencia de tipos, collation, locking y DDL sea equivalente. Los 138 archivos están cubiertos por esta pasada de búsqueda, pero la revisión semántica de todos los SQL generados y de todas las transacciones continúa siendo una condición para habilitar los motores remotos.
