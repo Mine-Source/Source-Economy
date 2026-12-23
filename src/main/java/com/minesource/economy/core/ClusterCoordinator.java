@@ -16,6 +16,7 @@ final class ClusterCoordinator {
     private final long heartbeatMillis;
     private final long leaseMillis;
     private final AtomicBoolean polling = new AtomicBoolean();
+    private final AtomicBoolean heartbeatHealthy = new AtomicBoolean();
     private BukkitTask heartbeatTask;
     private BukkitTask pollTask;
     private RedisSignalBus redisBus;
@@ -66,9 +67,15 @@ final class ClusterCoordinator {
         plugin.db().txCritical(tx -> {
             ClusterNodeStore.heartbeat(tx, serverId, startedAt, now, "ONLINE", "");
             return null;
-        }).exceptionally(failure -> {
-            plugin.getLogger().log(Level.WARNING, "Cluster heartbeat failed", Db.unwrap(failure));
-            return null;
+        }).whenComplete((ignored, failure) -> {
+            if (failure != null) {
+                heartbeatHealthy.set(false);
+                plugin.getLogger().log(Level.WARNING, "Cluster heartbeat failed", Db.unwrap(failure));
+                return;
+            }
+            // A node may have missed invalidations while its shared database was unreachable.
+            // Drop all local balance views when it first becomes healthy or recovers.
+            if (heartbeatHealthy.compareAndSet(false, true)) Ledger.CACHE.clear();
         });
     }
 
