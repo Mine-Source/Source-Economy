@@ -14,6 +14,9 @@ public final class MarketHub {
         menus = new MarketMenus(pl, service);
     }
 
+    /** Clears plugin-owned singleton state when the owning plugin is disabled. */
+    public static synchronized void reset() { instance = null; }
+
     public static synchronized MarketHub of(SourceEconomyPlugin pl) {
         if (instance == null) {
             instance = new MarketHub(pl);
