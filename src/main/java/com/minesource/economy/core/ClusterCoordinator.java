@@ -80,14 +80,20 @@ final class ClusterCoordinator {
     void publishWakeup(String eventId) {
         RedisSignalBus bus = redisBus;
         if (bus == null || stopped.get() || !wakeupPending.compareAndSet(false, true)) return;
-        Tasks.async(() -> {
-            try { bus.publish(eventId); }
-            catch (Exception failure) {
-                plugin.getLogger().log(Level.FINE, "Redis wake-up publish failed; SQL polling will recover the event.", failure);
-            } finally {
-                wakeupPending.set(false);
-            }
-        });
+        try {
+            Tasks.async(() -> {
+                try { bus.publish(eventId); }
+                catch (Exception failure) {
+                    plugin.getLogger().log(Level.FINE, "Redis wake-up publish failed; SQL polling will recover the event.", failure);
+                } finally {
+                    wakeupPending.set(false);
+                }
+            });
+        } catch (RuntimeException schedulingFailure) {
+            wakeupPending.set(false);
+            plugin.getLogger().log(Level.FINE, "Redis wake-up could not be scheduled; SQL polling remains active.",
+                    schedulingFailure);
+        }
     }
 
     private CompletableFuture<Void> heartbeat() {
