@@ -4,6 +4,8 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
+import java.util.Map;
 
 /** Versioned schema. Append new arrays to STEPS; never edit shipped ones. */
 final class Migrations {
@@ -486,10 +488,12 @@ final class Migrations {
      * Never let a newly registered remote backend accidentally run SQLite DDL.
      */
     static void run(Db db, Connection c, SqlDialect dialect) throws SQLException {
-        if (dialect != SqlDialect.SQLITE) {
+        if (dialect != SqlDialect.SQLITE && dialect != SqlDialect.POSTGRESQL) {
             throw new SQLException("No complete migration set exists for SQL dialect '"
                     + (dialect == null ? "null" : dialect.id()) + "'; refusing to modify the database.");
         }
+        Map<String, String> triggerTables = dialect == SqlDialect.POSTGRESQL
+                ? PostgreSqlMigrationDialect.collectTriggerTables(STEPS) : Map.of();
         try (Statement s = c.createStatement()) {
             s.execute("CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)");
         }
@@ -507,11 +511,30 @@ final class Migrations {
         if (cur > STEPS.length) throw new SQLException("Database schema version " + cur
                 + " is newer than this plugin supports (" + STEPS.length + "); upgrade the plugin before opening this database.");
         if (cur == STEPS.length) return;
-        if (cur > 0 && db != null) db.backupNow("pre-migration-v" + cur);
+        if (cur > 0 && db != null) {
+            if (dialect == SqlDialect.SQLITE) {
+                db.backupNow("pre-migration-v" + cur);
+            } else {
+                throw new SQLException("PostgreSQL schema upgrades require a verified native database backup; migration aborted.");
+            }
+        }
+        if (cur == 0 && dialect == SqlDialect.POSTGRESQL) {
+            try (Statement s = c.createStatement();
+                 ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM information_schema.tables "
+                         + "WHERE table_schema=current_schema() AND table_type='BASE TABLE' AND table_name<>'meta'")) {
+                if (!rs.next() || rs.getLong(1) != 0L) {
+                    throw new SQLException("PostgreSQL target schema is not empty but has no Source Economy schema version; refusing to adopt unknown tables.");
+                }
+            }
+        }
         for (int v = cur; v < STEPS.length; v++) {
             c.setAutoCommit(false);
             try (Statement s = c.createStatement()) {
-                for (String sql : STEPS[v]) s.execute(sql);
+                for (String sql : STEPS[v]) {
+                    List<String> statements = dialect == SqlDialect.POSTGRESQL
+                            ? PostgreSqlMigrationDialect.translate(sql, triggerTables) : List.of(sql);
+                    for (String statement : statements) s.execute(statement);
+                }
                 try (java.sql.PreparedStatement update = c.prepareStatement(
                         "UPDATE meta SET value=? WHERE key='schema_version'")) {
                     update.setString(1, Integer.toString(v + 1));
