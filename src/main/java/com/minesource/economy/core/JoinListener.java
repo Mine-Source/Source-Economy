@@ -42,7 +42,7 @@ public final class JoinListener implements Listener {
         String prefix = "PLAYER:" + e.getPlayer().getUniqueId() + ":";
         Ledger.CACHE.keySet().removeIf(k -> k.startsWith(prefix));
         String uid = e.getPlayer().getUniqueId().toString();
-        pl.db().tx(tx -> { Sql.exec(tx, "UPDATE players SET last_seen=? WHERE uuid=?", System.currentTimeMillis(), uid); return null; });
+        pl.db().tx(tx -> { Sql.exec(tx, "UPDATE players SET last_seen=? WHERE uuid=?", Sql.now(tx), uid); return null; });
     }
 
     public void prepareAll() { for (Player p : Bukkit.getOnlinePlayers()) prepare(p); }
