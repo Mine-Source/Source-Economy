@@ -311,9 +311,9 @@ public final class BankService {
                         Long.toString(periodKey), account.currency(), paid.stripTrailingZeros().toPlainString());
                 if (!OperationStore.begin(tx, operationId, "BANK_INTEREST", fingerprint)) continue;
 
-                int claimed = Sql.exec(tx,
+                int claimed = Sql.execIgnore(tx,
                         "INSERT INTO bank_interest_runs(account,period_key,currency,amount,ts,operation_id) VALUES(?,?,?,?,?,?)",
-                        account.id(), periodKey, account.currency(), paid, now, operationId);
+                        "account,period_key", account.id(), periodKey, account.currency(), paid, now, operationId);
                 if (claimed != 1) throw new SQLException("Bank interest period could not be claimed: " + account.id());
 
                 Ledger.transferLinked(tx, Acct.TREASURY, Acct.bank(account.id()), account.currency(),
