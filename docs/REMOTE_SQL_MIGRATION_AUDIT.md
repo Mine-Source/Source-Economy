@@ -134,3 +134,18 @@ Se revisaron también `AnalyticsService`, `MailboxStore`, `OperationStore` y `Ou
 - `cluster_outbox_deliveries(event_id,consumer_id)`: fanout insert-ignore contra PK compuesta.
 
 No se identificó en estos call sites una segunda clave UNIQUE capaz de producir una colisión alternativa a la clave declarada, según las definiciones de tabla revisadas. Se debe volver a comprobar esta condición si el esquema añade constraints únicos.
+
+## Inventario estructural del esquema
+
+Conteo textual de las sentencias de `Migrations.java` observadas en esta rama (sirve para dimensionar el port; no sustituye un parser SQL):
+
+- 68 declaraciones `CREATE TABLE IF NOT EXISTS`.
+- 69 declaraciones `CREATE [UNIQUE] INDEX`.
+- 32 patrones `ALTER TABLE ... ADD COLUMN`.
+- 14 referencias `REFERENCES` declaradas.
+- 10 restricciones `CHECK(...)`.
+- 7 sentencias de backfill/actualización.
+- 3 sentencias `INSERT` explícitas de migración.
+- 1 eliminación/recreación de trigger.
+
+El plan de migración no debe limitarse a traducir DDL. Las versiones históricas se ejecutan secuencialmente desde la versión guardada, por lo que un nuevo backend debe poder crear una base vacía y también actualizar bases existentes desde cada versión soportada. Para MySQL/MariaDB, donde los ALTER/CREATE pueden confirmar implícitamente, cada paso necesita estado durable por sentencia y reconciliación por introspección antes de reintentar. Un simple registro de versión por bloque no es suficiente si el proceso cae a mitad de un bloque no transaccional.
