@@ -51,13 +51,14 @@ public final class IntegrityAuditor {
         return switch (tx.dialect()) {
             case SQLITE -> expression + " GLOB '" + sqliteGlob + "'";
             case MYSQL, MARIADB -> "BINARY " + expression + " NOT REGEXP '" + regex + "'";
-            case POSTGRESQL -> expression + " !~ '" + regex + "'";
+            case POSTGRESQL -> "(" + expression + " COLLATE \"C\") !~ '" + regex + "'";
         };
     }
 
     /** Validates positive canonical decimal text without lossy REAL conversion. */
     private static String invalidPositiveDecimal(Tx tx, String expression) {
         String dotCount = "LENGTH(" + expression + ")-LENGTH(REPLACE(" + expression + ",'.',''))>1";
+        String postgresText = "(" + expression + " COLLATE \"C\")";
         return switch (tx.dialect()) {
             case SQLITE -> "(" + expression + " NOT GLOB '[0-9]*' OR "
                     + expression + " GLOB '*[^0-9.]*' OR " + dotCount + " OR "
@@ -65,8 +66,8 @@ public final class IntegrityAuditor {
             case MYSQL, MARIADB -> "(BINARY " + expression + " NOT REGEXP '^[0-9]+([.][0-9]+){0,1}' OR "
                     + "BINARY " + expression + " REGEXP '[^0-9.]' OR " + dotCount + " OR "
                     + "RIGHT(" + expression + ",1)='.' OR CAST(" + expression + " AS DECIMAL(65,30))<=0)";
-            case POSTGRESQL -> "CASE WHEN " + expression + " ~ '^[0-9]+([.][0-9]+){0,1}' "
-                    + "AND " + expression + " !~ '[^0-9.]' AND NOT (" + dotCount + ") "
+            case POSTGRESQL -> "CASE WHEN " + postgresText + " ~ '^[0-9]+([.][0-9]+){0,1}' "
+                    + "AND " + postgresText + " !~ '[^0-9.]' AND NOT (" + dotCount + ") "
                     + "AND RIGHT(" + expression + ",1)<>'.' "
                     + "THEN CAST(" + expression + " AS NUMERIC)<=0 ELSE TRUE END";
         };
