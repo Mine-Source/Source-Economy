@@ -1,5 +1,7 @@
 # Almacenamiento y coordinación
 
+La auditoría detallada de portabilidad y del esquema SQLite está en [REMOTE_SQL_MIGRATION_AUDIT.md](REMOTE_SQL_MIGRATION_AUDIT.md). Es un inventario de trabajo, no una declaración de soporte remoto.
+
 ## Estado de soporte
 
 - **SQLite:** soportado para una única instancia de Minecraft. El archivo `plugins/SourceEconomy/data/economy.db` pertenece exclusivamente a ese servidor.
