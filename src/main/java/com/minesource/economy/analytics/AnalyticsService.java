@@ -79,7 +79,9 @@ public final class AnalyticsService {
             }
             pl.db().txMaintenance(tx -> {
                 for (SnapshotRow row : rows {
-                    Sql.exec(tx, "INSERT OR REPLACE INTO analytics(ts,currency,supply,players,banks,companies,treasury,escrow,tx_count,tx_volume,accounts) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    Sql.execUpsert(tx,
+                            "INSERT INTO analytics(ts,currency,supply,players,banks,companies,treasury,escrow,tx_count,tx_volume,accounts) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                            "ts,currency", new String[]{"supply", "players", "banks", "companies", "treasury", "escrow", "tx_count", "tx_volume", "accounts"},
                             now, row.currency(), row.supply(), row.players(), row.banks(), row.companies(),
                             row.treasury(), row.escrow(), row.txCount(), row.txVolume(), row.accounts());
                     checkAlerts(tx, row.currency(), row.supply(), row.treasury(), row.topPlayerBalance(), now);
