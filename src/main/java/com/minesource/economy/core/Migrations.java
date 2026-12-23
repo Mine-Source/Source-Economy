@@ -454,6 +454,12 @@ final class Migrations {
             // Stable per-account mutex rows serialize read/modify/write balance operations
             // across independent server processes using a shared SQL database.
             "CREATE TABLE IF NOT EXISTS balance_locks(owner_type TEXT NOT NULL, owner_id TEXT NOT NULL, currency TEXT NOT NULL, PRIMARY KEY(owner_type,owner_id,currency))"
+        },
+        {
+            // Distributed leases prevent multiple servers from executing the same external company service command concurrently.
+            "ALTER TABLE company_service_deliveries ADD COLUMN lease_owner TEXT NOT NULL DEFAULT ''",
+            "ALTER TABLE company_service_deliveries ADD COLUMN lease_until INTEGER NOT NULL DEFAULT 0",
+            "CREATE INDEX IF NOT EXISTS idx_company_service_delivery_lease ON company_service_deliveries(state,next_attempt,lease_until,id)"
         }
     };
 
