@@ -50,6 +50,6 @@ enum SqlDialect {
         if (this == MYSQL || this == MARIADB) {
             return insertSql.replaceFirst("(?i)^\\s*INSERT\\s+", "INSERT IGNORE ");
         }
-        return insertSql.replaceFirst("(?i)^\\s*INSERT\\s+", "INSERT ");
+        throw new UnsupportedOperationException("PostgreSQL conflict handling requires an explicit ON CONFLICT target.");
     }
 }
