@@ -31,7 +31,7 @@ final class RedisSignalBus implements Closeable {
     private final Runnable onSignal;
     private final AtomicBoolean running = new AtomicBoolean();
     private volatile Socket subscriberSocket;
-    private Socket publisherSocket;
+    private volatile Socket publisherSocket;
     private InputStream publisherInput;
     private OutputStream publisherOutput;
     private Thread subscriberThread;
@@ -258,6 +258,10 @@ final class RedisSignalBus implements Closeable {
             try { socket.close(); } catch (IOException ignored) {}
         }
         if (subscriberThread != null) subscriberThread.interrupt();
+        Socket publisher = publisherSocket;
+        if (publisher != null) {
+            try { publisher.close(); } catch (IOException ignored) {}
+        }
         synchronized (this) { closePublisher(); }
     }
 }
