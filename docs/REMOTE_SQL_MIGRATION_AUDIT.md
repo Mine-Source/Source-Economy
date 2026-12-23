@@ -224,3 +224,15 @@ Por tanto, un port MySQL/MariaDB necesita un mapa de tipos explícito por column
 - Cualquier conversión de una base SQLite existente debe comprobar primero datos fuera de los nuevos límites y abortar sin truncar ni normalizar silenciosamente.
 
 Esto afecta tanto a DDL inicial como a migraciones de columnas `ALTER TABLE` añadidas en versiones posteriores. Es otro motivo por el que no se debe activar MySQL/MariaDB mediante una traducción automática de `Migrations.java`.
+
+## Requisitos de versión y capacidades del motor
+
+El soporte remoto no debe aceptar cualquier servidor que responda al handshake JDBC. Antes de migrar o habilitar operaciones económicas, el backend debe validar capacidades reales:
+- MySQL debe ser una versión que aplique realmente las restricciones `CHECK`; no basta con que el parser acepte la sintaxis.
+- MariaDB y PostgreSQL deben comprobar la aplicación efectiva de `CHECK`, foreign keys, savepoints, aislamiento `READ_COMMITTED`, locks de fila y claves generadas.
+- MySQL/MariaDB deben confirmar InnoDB para todas las tablas económicas, sin motores no transaccionales.
+- La codificación y collation de las columnas de claves/índices deben ser compatibles entre tablas padre e hija, deterministas y case-sensitivity consciente.
+- Debe verificarse el límite de tamaño de índices de InnoDB para la combinación de charset, row format y page size configurada.
+- La comprobación de capacidades debe fallar cerrada antes de aplicar la primera migración si alguna regla de integridad pudiera ser ignorada o degradada.
+
+No basta con `DatabaseMetaData.supportsTransactions()`: esa señal no confirma motor InnoDB por tabla, enforcement de CHECK, compatibilidad de collations ni equivalencia de triggers.
