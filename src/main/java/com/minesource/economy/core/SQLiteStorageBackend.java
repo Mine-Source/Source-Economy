@@ -121,6 +121,19 @@ final class SQLiteStorageBackend implements StorageBackend {
                         + expected.getKey() + "' on table '" + expected.getValue() + "'.");
             }
         }
+        java.util.Map<String, String> uniqueIndexes = new java.util.HashMap<>();
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(
+                     "SELECT name,tbl_name FROM sqlite_master WHERE type='index' AND sql LIKE 'CREATE UNIQUE INDEX%'")) {
+            while (rs.next()) uniqueIndexes.put(rs.getString(1).toLowerCase(java.util.Locale.ROOT),
+                    rs.getString(2).toLowerCase(java.util.Locale.ROOT));
+        }
+        for (java.util.Map.Entry<String, String> expected : Migrations.expectedUniqueIndexTables().entrySet()) {
+            if (!expected.getValue().equals(uniqueIndexes.get(expected.getKey()))) {
+                throw new SQLException("SQLite is missing required UNIQUE index '"
+                        + expected.getKey() + "' on table '" + expected.getValue() + "'.");
+            }
+        }
         for (java.util.Map.Entry<String, java.util.List<String>> expected : Migrations.expectedColumns().entrySet()) {
             java.util.Set<String> columns = new java.util.HashSet<>();
             String table = expected.getKey();
