@@ -577,7 +577,7 @@ final class Migrations {
         }
         for (String table : expectedTableNames()) {
             String normalized = table.toLowerCase(java.util.Locale.ROOT);
-            if ((! "meta".equals(normalized) && !createdTables.contains(normalized))
+            if ((!"meta".equals(normalized) && !createdTables.contains(normalized))
                     || !columns.containsKey(normalized) || columns.get(normalized).isEmpty()) {
                 throw new IllegalStateException("Migration column inventory could not parse table '" + table + "'.");
             }
