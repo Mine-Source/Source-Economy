@@ -85,9 +85,9 @@ enum SqlDialect {
             throw new IllegalArgumentException("A valid conflict target is required");
         }
         if (this == MYSQL || this == MARIADB) {
-            String firstColumn = conflictTarget.split(",")[0].trim();
-            return insertSql + " ON DUPLICATE KEY UPDATE " + firstColumn
-                    + "=VALUES(" + firstColumn + ")";
+            // These call sites use tables whose only application-visible unique key is
+            // the declared conflict target; IGNORE preserves a reliable 1/0 insert result.
+            return insertSql.replaceFirst("(?i)^\\s*INSERT\\s+", "INSERT IGNORE ");
         }
         return insertSql + " ON CONFLICT (" + conflictTarget + ") DO NOTHING";
     }
