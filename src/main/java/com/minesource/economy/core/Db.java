@@ -153,6 +153,12 @@ public final class Db {
         return d;
     }
 
+    SqlDialect dialect() {
+        StorageBackend current = backend;
+        if (current == null) throw new IllegalStateException("Storage backend is not initialized");
+        return current.dialect();
+    }
+
     public void open() throws Exception {
         String provider = plugin.getConfig().getString("database.provider", "sqlite");
         if (provider == null || !provider.trim().equalsIgnoreCase("sqlite")) {
