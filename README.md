@@ -226,8 +226,6 @@ Los textos están en `messages.yml` (español) y se pueden editar. `/eco reload`
 
 ---
 
-Los sumideros monetarios se mantienen desactivados hasta que el administrador establezca `sinks.enabled: true`; así no se cobran tarifas, mantenimiento ni decaimiento por inactividad sin consentimiento explícito.
-
 ## Integración con Vault y API
 
 **Vault (opcional).** Si Vault está instalado, Source Economy se registra como proveedor de economía. Otros plugins (tiendas, rangos, `/sell`…) leerán y cobrarán de Source Economy.
@@ -258,7 +256,7 @@ Si PlaceholderAPI está instalado se registran dos identificadores con los mismo
 | `%sourceeconomy_symbol%` | Símbolo de la moneda por defecto |
 
 ## Sumideros de dinero
-Módulo **Sumideros** (`/eco` → Sumideros, valores editables en el juego y por defecto en `config.yml` → `sinks`): tarifa de yunque por nivel, mantenimiento diario de tiendas de jugador y de empresas de jugador, y decaimiento por inactividad sobre saldos grandes. El dinero se destruye (`BURN`) o va a la tesorería (`TREASURY`). Permiso de exención del yunque: `sourceeconomy.sinks.bypass`.
+Módulo **Sumideros** (`/eco` → Sumideros, valores editables en el juego y por defecto en `config.yml` → `sinks`): tarifa de yunque por nivel, mantenimiento diario de tiendas de jugador y de empresas de jugador, y decaimiento por inactividad sobre saldos grandes. El dinero se destruye (`BURN`) o va a la tesorería (`TREASURY`). Permiso de exención del yunque: `sourceeconomy.sinks.bypass`. Los sumideros monetarios se mantienen desactivados hasta que el administrador establezca `sinks.enabled: true`; así no se cobran tarifas, mantenimiento ni decaimiento por inactividad sin consentimiento explícito.
 
 ## Notificaciones
 Los jugadores reciben aviso (mensaje y sonido) cuando se llena una orden del bazaar o de la bolsa, los superan en una subasta, venden o ganan una subasta, cobran salario o dividendos. Si están desconectados, el aviso queda guardado y se entrega al entrar.
