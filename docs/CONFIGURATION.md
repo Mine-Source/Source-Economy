@@ -188,7 +188,7 @@ The personal-vault blacklist defaults to BARRIER, command blocks, structure bloc
 | placeholders.enabled | true |
 | placeholders.refresh-seconds | 30 |
 
-BURN destroys removed money. TREASURY routes it to the treasury account. The anvil bypass permission is sourceeconomy.sinks.bypass.
+All money sinks are disabled unless `sinks.enabled: true` is explicitly set. This gate covers anvil fees, shop/company upkeep, and inactivity decay. BURN destroys removed money; TREASURY routes it to the treasury account. The anvil bypass permission is sourceeconomy.sinks.bypass. Changing the global gate requires a restart.
 
 ## GUI
 
