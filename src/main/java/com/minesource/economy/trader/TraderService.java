@@ -314,19 +314,26 @@ public final class TraderService {
         pl.db().tx(tx -> {
             long now = Sql.now(tx);
             long leaseUntil = now + 60_000L;
+            long presenceCutoff = now - 120_000L;
+            String serverId = pl.getConfig().getString("database.cluster.server-id", "local").trim();
             List<CommandDelivery> candidates = Sql.list(tx,
-                    "SELECT id,operation_id,ordinal,player,player_name,command,attempts FROM trader_command_deliveries "
-                            + "WHERE state='PENDING' AND next_attempt<=? AND (lease_until=0 OR lease_until<=?) "
-                            + "ORDER BY id LIMIT 20",
+                    "SELECT d.id,d.operation_id,d.ordinal,d.player,d.player_name,d.command,d.attempts "
+                            + "FROM trader_command_deliveries d WHERE d.state='PENDING' AND d.next_attempt<=? "
+                            + "AND (d.lease_until=0 OR d.lease_until<=?) "
+                            + "AND NOT EXISTS (SELECT 1 FROM cluster_player_presence p WHERE p.player_uuid=d.player "
+                            + "AND p.heartbeat_at>? AND p.server_id<>?) ORDER BY d.id LIMIT 20",
                     rs -> new CommandDelivery(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getString(4),
-                            rs.getString(5), rs.getString(6), rs.getInt(7)), now, now);
+                            rs.getString(5), rs.getString(6), rs.getInt(7)), now, now, presenceCutoff, serverId);
             List<CommandDelivery> claimed = new ArrayList<>();
             for (CommandDelivery candidate : candidates) {
                 int changed = Sql.exec(tx,
                         "UPDATE trader_command_deliveries SET lease_owner=?,lease_until=? "
                                 + "WHERE id=? AND state='PENDING' AND next_attempt<=? "
-                                + "AND (lease_until=0 OR lease_until<=?)",
-                        commandWorkerId, leaseUntil, candidate.id(), now, now);
+                                + "AND (lease_until=0 OR lease_until<=?) "
+                                + "AND NOT EXISTS (SELECT 1 FROM cluster_player_presence p "
+                                + "WHERE p.player_uuid=trader_command_deliveries.player "
+                                + "AND p.heartbeat_at>? AND p.server_id<>?)",
+                        commandWorkerId, leaseUntil, candidate.id(), now, now, presenceCutoff, serverId);
                 if (changed == 1) claimed.add(candidate);
             }
             return claimed;
