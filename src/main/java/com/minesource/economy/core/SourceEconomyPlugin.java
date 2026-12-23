@@ -151,6 +151,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
         com.minesource.economy.api.Placeholders.tryRegister(this);
         joinListener.prepareAll();
         IntegrityAuditor.start(this);
+        track(Tasks.timer(1200L, 1200L, db::logQueueHealth));
 
         if (getConfig().getBoolean("database.backup.enabled", true)) {
             long hours = Math.max(1, getConfig().getLong("database.backup.interval-hours", 6));
