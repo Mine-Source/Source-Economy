@@ -57,23 +57,23 @@ public final class TraderService {
 
     public void loadBindings() throws Exception {
         bindings.clear();
-        for (String[] b : pl.db().tx(tx -> Sql.list(tx, "SELECT npc_key, trader FROM trader_bindings", rs -> new String[]{rs.getString(1), rs.getString(2)})).get()) bindings.put(b[0], b[1]);
+        for (String[] b : pl.db().read(tx -> Sql.list(tx, "SELECT npc_key, trader FROM trader_bindings", rs -> new String[]{rs.getString(1), rs.getString(2)})).get()) bindings.put(b[0], b[1]);
     }
 
     public CompletableFuture<List<Trader>> traders() {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM traders ORDER BY name", TraderService::trader));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM traders ORDER BY name", TraderService::trader));
     }
 
     public CompletableFuture<Trader> get(String id) {
-        return pl.db().tx(tx -> Sql.one(tx, "SELECT * FROM traders WHERE id=?", TraderService::trader, id));
+        return pl.db().read(tx -> Sql.one(tx, "SELECT * FROM traders WHERE id=?", TraderService::trader, id));
     }
 
     public CompletableFuture<List<Offer>> offers(String trader) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM trader_offers WHERE trader=? ORDER BY sort, id", TraderService::offer, trader));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM trader_offers WHERE trader=? ORDER BY sort, id", TraderService::offer, trader));
     }
 
     public CompletableFuture<Offer> offer(long id) {
-        return pl.db().tx(tx -> Sql.one(tx, "SELECT * FROM trader_offers WHERE id=?", TraderService::offer, id));
+        return pl.db().read(tx -> Sql.one(tx, "SELECT * FROM trader_offers WHERE id=?", TraderService::offer, id));
     }
 
     public CompletableFuture<Map<Long, Integer>> uses(UUID p, String trader) {
