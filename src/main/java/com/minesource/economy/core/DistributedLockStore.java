@@ -43,6 +43,29 @@ public final class DistributedLockStore {
                 lease.fencingToken(), now) == 1;
     }
 
+    /**
+     * Advances the durable fencing watermark for a protected resource.
+     * Call this in the SAME Tx as the protected write. A stale lease token cannot
+     * overwrite a resource already advanced by a newer lease.
+     */
+    public static boolean fence(Tx tx, String resourceKey, Lease lease, long now) throws SQLException {
+        if (tx == null || resourceKey == null || !resourceKey.matches("[A-Za-z0-9_.:-]{1,160}")
+                || lease == null || now < 0 || lease.expiresAt() <= now) {
+            throw new IllegalArgumentException("Invalid fencing request");
+        }
+        Long valid = Sql.one(tx,
+                "SELECT fencing_token FROM cluster_locks WHERE lock_name=? AND owner_id=? "
+                        + "AND fencing_token=? AND expires_at>?",
+                rs -> rs.getLong(1), lease.name(), lease.ownerId(), lease.fencingToken(), now);
+        if (valid == null) return false;
+        return Sql.exec(tx,
+                "INSERT INTO cluster_fences(resource_key,last_token,owner_id,updated_at) VALUES(?,?,?,?) "
+                        + "ON CONFLICT(resource_key) DO UPDATE SET last_token=excluded.last_token,"
+                        + "owner_id=excluded.owner_id,updated_at=excluded.updated_at "
+                        + "WHERE excluded.last_token>=cluster_fences.last_token",
+                resourceKey, lease.fencingToken(), lease.ownerId(), now) == 1;
+    }
+
     public static boolean release(Tx tx, Lease lease, long now) throws SQLException {
         if (lease == null || now < 0) throw new IllegalArgumentException("Invalid lock lease");
         return Sql.exec(tx, "UPDATE cluster_locks SET expires_at=0,updated_at=? "
