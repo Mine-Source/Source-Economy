@@ -242,19 +242,18 @@ final class ClusterCoordinator {
         if (redisBus != null) redisBus.close();
         if (pollTask != null) pollTask.cancel();
         if (cleanupTask != null) cleanupTask.cancel();
-        // Never mark a node offline unless this process completed at least one
-        // successful heartbeat; a failed partial startup must not evict another
-        // live process that happens to have the same misconfigured server-id.
-        if (heartbeatHealthy.get()) {
-            try {
-                plugin.db().txCritical(tx -> {
-                    ClusterNodeStore.markOffline(tx, serverId, instanceId, Sql.now(tx));
+        // The process UUID predicate makes this safe even during partial startup:
+        // only this exact process can mark its row offline or remove its presence.
+        try {
+            plugin.db().txCritical(tx -> {
+                boolean markedOffline = ClusterNodeStore.markOffline(tx, serverId, instanceId, Sql.now(tx));
+                if (markedOffline) {
                     Sql.exec(tx, "DELETE FROM cluster_player_presence WHERE server_id=?", serverId);
-                    return null;
-                }).get(5, TimeUnit.SECONDS);
-            } catch (Exception failure) {
-                plugin.getLogger().log(Level.WARNING, "Could not mark cluster node offline cleanly", failure);
-            }
+                }
+                return null;
+            }).get(5, TimeUnit.SECONDS);
+        } catch (Exception failure) {
+            plugin.getLogger().log(Level.WARNING, "Could not mark cluster node offline cleanly", failure);
         }
     }
 }
