@@ -12,8 +12,8 @@ public final class Players {
     /** Captured player identity; safe to use from the database worker. */
     public static void touch(Tx tx, UUID uuid, String name) throws SQLException {
         long now = System.currentTimeMillis();
-        Sql.exec(tx, "INSERT INTO players(uuid,name,first_seen,last_seen) VALUES(?,?,?,?) ON CONFLICT(uuid) DO UPDATE SET name=excluded.name,last_seen=excluded.last_seen",
-                uuid.toString(), name, now, now);
+        Sql.execUpsert(tx, "INSERT INTO players(uuid,name,first_seen,last_seen) VALUES(?,?,?,?)",
+                "uuid", new String[]{"name", "last_seen"}, uuid.toString(), name, now, now);
     }
 
     /**
