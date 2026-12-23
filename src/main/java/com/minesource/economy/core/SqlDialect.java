@@ -52,4 +52,23 @@ enum SqlDialect {
         }
         throw new UnsupportedOperationException("PostgreSQL conflict handling requires an explicit ON CONFLICT target.");
     }
+
+    /**
+     * Explicit conflict-target variant for portable inserts. PostgreSQL and SQLite
+     * require the target to be named; MySQL-family engines use their unique indexes.
+     */
+    String insertIgnore(String insertSql, String conflictTarget) {
+        if (insertSql == null || !insertSql.stripLeading().regionMatches(true, 0, "INSERT", 0, 6)
+                || insertSql.indexOf(';') >= 0) {
+            throw new IllegalArgumentException("A single INSERT statement is required");
+        }
+        if (conflictTarget == null || !conflictTarget.matches(
+                "[A-Za-z_][A-Za-z0-9_]*(\\s*,\\s*[A-Za-z_][A-Za-z0-9_]*)*")) {
+            throw new IllegalArgumentException("A valid conflict target is required");
+        }
+        if (this == MYSQL || this == MARIADB) {
+            return insertSql.replaceFirst("(?i)^\\s*INSERT\\s+", "INSERT IGNORE ");
+        }
+        return insertSql + " ON CONFLICT (" + conflictTarget + ") DO NOTHING";
+    }
 }
