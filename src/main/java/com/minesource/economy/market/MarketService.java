@@ -110,7 +110,7 @@ public final class MarketService {
 
     private Product applyRestock(Tx tx, Product p) throws SQLException {
         if (p.restock() > 0 && p.maxStock() > 0 && p.stock() >= 0) {
-            long hours = (System.currentTimeMillis() - p.lastRestock()) / 3_600_000L;
+            long hours = (Sql.now(tx) - p.lastRestock()) / 3_600_000L;
             if (hours > 0) {
                 int ns = (int) Math.min(p.maxStock(), p.stock() + hours * p.restock());
                 Sql.exec(tx, "UPDATE market_products SET stock=?, last_restock=last_restock+? WHERE id=?", ns, hours * 3_600_000L, p.id());
@@ -164,7 +164,7 @@ public final class MarketService {
             pr = applyRestock(tx, pr);
             if (pr.stock() >= 0 && pr.stock() < qty) throw new EcoException("out-of-stock");
             if (pr.limit() > 0) {
-                long now = System.currentTimeMillis();
+                long now = Sql.now(tx);
                 long win = Math.max(1, pr.limitHours()) * 3_600_000L;
                 long[] row = Sql.one(tx, "SELECT window_start,count FROM market_limits WHERE product_id=? AND player=?", rs -> new long[]{rs.getLong(1), rs.getLong(2)}, pr.id(), id);
                 long ws = now, cnt = 0;
@@ -394,7 +394,7 @@ public final class MarketService {
             if (category != null && !category.isBlank()
                     && Sql.count(tx, "SELECT COUNT(*) FROM market_categories WHERE market=? AND id=?", market, category) == 0) throw new EcoException("invalid-number");
             long id = Sql.insert(tx, "INSERT INTO market_products(market,category,material,item_data,buy_price,sell_price,last_restock) VALUES(?,?,?,?,?,?,?)",
-                    market, category == null ? "" : category, material, data, buy, sell, System.currentTimeMillis());
+                    market, category == null ? "" : category, material, data, buy, sell, Sql.now(tx));
             Audit.log(tx, actor, "market.product.add", market, material);
             return id;
         });
@@ -413,7 +413,7 @@ public final class MarketService {
     public void rotate() {
         pl.db().tx(tx -> {
             List<Market> ms = Sql.list(tx, "SELECT * FROM markets WHERE rot_enabled=1", MarketModels::market);
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             for (Market m : ms) {
                 if (now - m.lastRot() < m.rotIntervalMin() * 60_000L) continue;
                 List<Long> ids = Sql.list(tx, "SELECT id FROM market_products WHERE market=? AND active=1", rs -> rs.getLong(1), m.id());
@@ -445,7 +445,7 @@ public final class MarketService {
                 {"redstone", "REDSTONE", 10, 3}, {"redstone", "PISTON", 60, 15}, {"redstone", "HOPPER", 100, 25}, {"redstone", "REPEATER", 25, 6}, {"redstone", "OBSERVER", 45, 10},
                 {"misc", "ENDER_PEARL", 60, 15}, {"misc", "BLAZE_ROD", 50, 12}, {"misc", "SLIME_BALL", 25, 6}, {"misc", "BONE", 8, 2}, {"misc", "STRING", 6, 1.5}, {"misc", "GUNPOWDER", 20, 5}
             };
-            long now = System.currentTimeMillis();
+            long now = Sql.now(tx);
             for (Object[] it : items) {
                 if (Material.matchMaterial((String) it[1]) == null) continue;
                 Sql.exec(tx, "INSERT INTO market_products(market,category,material,buy_price,sell_price,last_restock) VALUES('shop',?,?,?,?,?)",
