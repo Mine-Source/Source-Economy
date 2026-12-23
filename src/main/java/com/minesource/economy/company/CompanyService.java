@@ -52,31 +52,31 @@ public final class CompanyService {
 
     // ---------- queries ----------
     public CompletableFuture<List<Company>> list() {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM companies WHERE active=1 ORDER BY name", CompanyModels::company));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM companies WHERE active=1 ORDER BY name", CompanyModels::company));
     }
 
     public CompletableFuture<List<Company>> mine(UUID u) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT c.* FROM companies c JOIN company_members m ON m.company=c.id WHERE m.uuid=? AND c.active=1 ORDER BY c.name", CompanyModels::company, u.toString()));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT c.* FROM companies c JOIN company_members m ON m.company=c.id WHERE m.uuid=? AND c.active=1 ORDER BY c.name", CompanyModels::company, u.toString()));
     }
 
     public CompletableFuture<Company> get(String id) {
-        return pl.db().tx(tx -> Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, id));
+        return pl.db().read(tx -> Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, id));
     }
 
     public CompletableFuture<List<Member>> members(String id) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM company_members WHERE company=? ORDER BY CASE role WHEN 'CEO' THEN 0 WHEN 'DIRECTOR' THEN 1 ELSE 2 END, name", CompanyModels::member, id));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM company_members WHERE company=? ORDER BY CASE role WHEN 'CEO' THEN 0 WHEN 'DIRECTOR' THEN 1 ELSE 2 END, name", CompanyModels::member, id));
     }
 
     public CompletableFuture<Member> member(String id, UUID u) {
-        return pl.db().tx(tx -> Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, id, u.toString()));
+        return pl.db().read(tx -> Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member, id, u.toString()));
     }
 
     public CompletableFuture<List<Product>> products(String id, boolean all) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM company_products WHERE company=?" + (all ? "" : " AND active=1") + " ORDER BY kind, name", CompanyModels::product, id));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM company_products WHERE company=?" + (all ? "" : " AND active=1") + " ORDER BY kind, name", CompanyModels::product, id));
     }
 
     public CompletableFuture<Product> product(long id) {
-        return pl.db().tx(tx -> Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, id));
+        return pl.db().read(tx -> Sql.one(tx, "SELECT * FROM company_products WHERE id=?", CompanyModels::product, id));
     }
 
     public CompletableFuture<BigDecimal> balance(String id) {
@@ -107,12 +107,12 @@ public final class CompanyService {
                                      BigDecimal totalCost, String operationId) {}
 
     public CompletableFuture<List<LedgerRow>> ledger(String id) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT ts,kind,amount,note FROM company_ledger WHERE company=? ORDER BY id DESC LIMIT 300",
+        return pl.db().read(tx -> Sql.list(tx, "SELECT ts,kind,amount,note FROM company_ledger WHERE company=? ORDER BY id DESC LIMIT 300",
                 rs -> new LedgerRow(rs.getLong(1), rs.getString(2), new BigDecimal(rs.getString(3)), rs.getString(4)), id));
     }
 
     public CompletableFuture<List<InventoryLedgerRow>> inventoryLedger(String id) {
-        return pl.db().tx(tx -> Sql.list(tx,
+        return pl.db().read(tx -> Sql.list(tx,
                 "SELECT l.ts,p.name,l.kind,l.quantity,l.total_cost,COALESCE(l.operation_id,'') "
                         + "FROM company_inventory_ledger l JOIN company_products p ON p.id=l.product_id "
                         + "WHERE l.company=? ORDER BY l.id DESC LIMIT 300",
