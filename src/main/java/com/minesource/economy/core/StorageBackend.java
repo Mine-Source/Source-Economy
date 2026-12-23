@@ -15,6 +15,7 @@ import java.sql.SQLException;
  */
 interface StorageBackend {
     String id();
+    SqlDialect dialect();
     Driver driver();
     String jdbcUrl(File dataFile);
     Connection connect(String jdbcUrl) throws SQLException;
