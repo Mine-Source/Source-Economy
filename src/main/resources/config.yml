@@ -27,7 +27,7 @@ database:
     server-id: ""
     heartbeat-seconds: 15 # intervalo limitado a 5-30 segundos
   redis:
-    enabled: false # solo señales Pub/Sub; nunca almacena saldos ni sustituye el outbox SQL
+    enabled: false # solo se inicia con cluster.enabled; señales Pub/Sub, nunca almacena saldos ni sustituye el outbox SQL
     host: "127.0.0.1"
     port: 6379
     username: ""
