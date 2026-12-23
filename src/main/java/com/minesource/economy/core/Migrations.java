@@ -423,6 +423,7 @@ final class Migrations {
             "CREATE INDEX IF NOT EXISTS idx_analytics_currency_ts ON analytics(currency,ts DESC)",
             "CREATE INDEX IF NOT EXISTS idx_alerts_ack_id ON alerts(ack,id DESC)",
             "CREATE INDEX IF NOT EXISTS idx_alerts_kind_ts ON alerts(kind,ts)",
+            "CREATE INDEX IF NOT EXISTS idx_alerts_ts ON alerts(ts)",
             "CREATE INDEX IF NOT EXISTS idx_stock_trades_ts_company ON stock_trades(ts DESC,company)",
             "CREATE INDEX IF NOT EXISTS idx_bank_accounts_owner_currency ON bank_accounts(owner,currency)",
             "CREATE INDEX IF NOT EXISTS idx_holdings_owner_company ON holdings(owner,company)"
