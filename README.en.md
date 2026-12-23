@@ -59,6 +59,8 @@ Bank interest is opt-in and disabled by default. When enabled, payouts are funde
 
 Money sinks are globally disabled by default. An administrator must explicitly set `sinks.enabled: true` before anvil fees, upkeep, or inactivity decay can charge players. See [Configuration](docs/CONFIGURATION.md).
 
+Bazaar administrators can register a material or the full item held in hand; custom names, lore, enchantments, and serialized item data are preserved through order fills and refunds.
+
 All 16 modules can be enabled or disabled through the modules section of config.yml.
 
 ## Commands
