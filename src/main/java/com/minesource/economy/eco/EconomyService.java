@@ -148,7 +148,7 @@ public final class EconomyService {
     }
 
     public CompletableFuture<Map<String, BigDecimal>> balances(UUID id) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             Map<String, BigDecimal> m = new LinkedHashMap<>();
             for (Currency c : pl.currencies().all()) m.put(c.id(), Ledger.bal(tx, Acct.player(id), c.id()));
             return m;
@@ -156,7 +156,7 @@ public final class EconomyService {
     }
 
     public CompletableFuture<Map<String, BigDecimal>> balancesByName(String name) {
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             Players.Ref r = Players.require(tx, name);
             Map<String, BigDecimal> m = new LinkedHashMap<>();
             for (Currency c : pl.currencies().all()) m.put(c.id(), Ledger.bal(tx, Acct.player(r.uuid()), c.id()));
@@ -188,11 +188,22 @@ public final class EconomyService {
                 rs -> new AuditRow(rs.getLong("id"), rs.getLong("ts"), rs.getString("actor"), rs.getString("action"), rs.getString("target"), rs.getString("detail")), bounded));
     }
 
+    /** Exact ordering for canonical positive decimal balances; never round through SQLite REAL. */
+    private static String exactBalanceOrder() {
+        String value = "b.amount";
+        String integer = "CASE WHEN instr(" + value + ",'.')>0 THEN substr(" + value
+                + ",1,instr(" + value + ",'.')-1) ELSE " + value + " END";
+        String fraction = "CASE WHEN instr(" + value + ",'.')>0 THEN rtrim(substr(" + value
+                + ",instr(" + value + ",'.')+1),'0') ELSE '' END";
+        String padded = "substr((" + fraction + ") || '000000000000000000000000000000',1,30)";
+        return "length(" + integer + ") DESC, " + integer + " DESC, " + padded + " DESC";
+    }
+
     public CompletableFuture<List<Top>> top(String cur, int n) {
         int bounded = Math.max(1, Math.min(100, n));
-        return pl.db().tx(tx -> {
+        return pl.db().read(tx -> {
             if (!pl.currencies().exists(cur)) throw new EcoException("unknown-currency", cur);
-            return Sql.list(tx, "SELECT b.owner_id, COALESCE(p.name, b.owner_id) AS name, b.amount FROM balances b LEFT JOIN players p ON p.uuid=b.owner_id WHERE b.owner_type='PLAYER' AND b.currency=? ORDER BY CAST(b.amount AS REAL) DESC LIMIT ?",
+            return Sql.list(tx, "SELECT b.owner_id, COALESCE(p.name, b.owner_id) AS name, b.amount FROM balances b LEFT JOIN players p ON p.uuid=b.owner_id WHERE b.owner_type='PLAYER' AND b.currency=? ORDER BY " + exactBalanceOrder() + " LIMIT ?",
                 rs -> new Top(rs.getString(1), rs.getString(2), new BigDecimal(rs.getString(3))), cur, bounded);
         });
     }
