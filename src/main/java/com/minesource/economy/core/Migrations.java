@@ -427,6 +427,10 @@ final class Migrations {
             "CREATE INDEX IF NOT EXISTS idx_stock_trades_ts_company ON stock_trades(ts DESC,company)",
             "CREATE INDEX IF NOT EXISTS idx_bank_accounts_owner_currency ON bank_accounts(owner,currency)",
             "CREATE INDEX IF NOT EXISTS idx_holdings_owner_company ON holdings(owner,company)"
+        },
+        {
+            // Preserve complete item metadata for Bazaar products without changing legacy material products.
+            "ALTER TABLE bazaar_products ADD COLUMN item_data TEXT"
         }
     };
 
