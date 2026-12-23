@@ -46,6 +46,7 @@ public final class IntegrityAuditor {
                 .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditCompanyLedger(tx, now); return null; }))
                 .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditCompanyInventory(tx, now); return null; }))
                 .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditOrphansCore(tx, now); return null; }))
+                .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditCompanyMarketRelations(tx, now); return null; }))
                 .thenCompose(ignored -> plugin.db().txMaintenance(tx -> { auditMailboxAndOperations(tx, now); return null; }));
         work.whenComplete((ignored, error) -> {
             RUNNING.set(false);
@@ -384,6 +385,9 @@ public final class IntegrityAuditor {
                         + "ON o.operation_id=d.operation_id WHERE o.operation_id IS NULL",
                 "SELECT CAST(d.id AS TEXT) FROM company_service_deliveries d LEFT JOIN economic_operations o "
                         + "ON o.operation_id=d.operation_id WHERE o.operation_id IS NULL ORDER BY d.id LIMIT 8", now);
+    }
+
+    private static void auditCompanyMarketRelations(Tx tx, long now) throws SQLException {
         auditRelation(tx, "trader_bindings_trader", "NPC bindings without a trader",
                 "SELECT COUNT(*) FROM trader_bindings b LEFT JOIN traders t ON t.id=b.trader WHERE t.id IS NULL",
                 "SELECT b.npc_key FROM trader_bindings b LEFT JOIN traders t ON t.id=b.trader "
