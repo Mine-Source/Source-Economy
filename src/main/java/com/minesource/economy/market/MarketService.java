@@ -170,7 +170,7 @@ public final class MarketService {
                 long ws = now, cnt = 0;
                 if (row != null && now - row[0] < win) { ws = row[0]; cnt = row[1]; }
                 if (cnt + qty > pr.limit()) throw new EcoException("limit-reached", pr.limit(), pr.limitHours());
-                Sql.exec(tx, "INSERT INTO market_limits(product_id,player,window_start,count) VALUES(?,?,?,?) ON CONFLICT(product_id,player) DO UPDATE SET window_start=excluded.window_start,count=excluded.count", pr.id(), id, ws, cnt + qty);
+                Sql.execUpsert(tx, "INSERT INTO market_limits(product_id,player,window_start,count) VALUES(?,?,?,?)", "product_id,player", new String[]{"window_start","count"}, pr.id(), id, ws, cnt + qty);
             }
             String cur = m.currency();
             if (m.discountPct().signum() < 0 || m.discountPct().compareTo(BigDecimal.valueOf(100)) > 0
