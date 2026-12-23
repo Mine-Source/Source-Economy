@@ -431,6 +431,11 @@ final class Migrations {
         {
             // Preserve complete item metadata for Bazaar products without changing legacy material products.
             "ALTER TABLE bazaar_products ADD COLUMN item_data TEXT"
+        },
+        {
+            // Durable outbox for external commands awarded by trader offers.
+            "CREATE TABLE IF NOT EXISTS trader_command_deliveries(id INTEGER PRIMARY KEY AUTOINCREMENT, operation_id TEXT NOT NULL, ordinal INTEGER NOT NULL, player TEXT NOT NULL, player_name TEXT NOT NULL, command TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '', delivered_at INTEGER NOT NULL DEFAULT 0, UNIQUE(operation_id,ordinal))",
+            "CREATE INDEX IF NOT EXISTS idx_trader_command_pending ON trader_command_deliveries(state,next_attempt,id)"
         }
     };
 
