@@ -70,6 +70,7 @@ public final class SinksModule extends Module implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onAnvil(InventoryClickEvent e) {
+        if (!pl.getConfig().getBoolean("sinks.enabled", false)) return;
         if (!(e.getWhoClicked() instanceof Player p)) return;
         if (!(e.getClickedInventory() instanceof AnvilInventory ai) || e.getSlot() != 2) return;
         ItemStack res = ai.getItem(2);
@@ -92,6 +93,7 @@ public final class SinksModule extends Module implements Listener {
 
     /** Periodic job: prorated upkeep and inactivity decay. Runs on the main thread, writes on the DB thread. */
     private void run(long intervalMin) {
+        if (!pl.getConfig().getBoolean("sinks.enabled", false)) return;
         long now = System.currentTimeMillis();
         long periodKey = Math.floorDiv(now, Math.max(1L, intervalMin) * 60_000L);
         BigDecimal frac = BigDecimal.valueOf(intervalMin).divide(BigDecimal.valueOf(1440), 8, RoundingMode.HALF_UP);
