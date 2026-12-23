@@ -111,7 +111,7 @@ See [Configuration](docs/CONFIGURATION.md), [Permissions](docs/PERMISSIONS.md), 
 
 ## Public Bukkit API
 
-The public service interface is `com.minesource.economy.api.SourceEconomyAPI`, registered through Bukkit's ServicesManager. API reads and writes return CompletableFuture; do not block the main server thread. Use BigDecimal for all amounts.
+The public service interface is `com.minesource.economy.api.SourceEconomyAPI` (API SemVer 1.1.0), registered through Bukkit's ServicesManager. It exposes multi-currency balances, account history, idempotent transfers, namespaced escrow, permission-checked bank operations, markets, auctions, Bazaar, companies, treasury, tax quotes, mailbox delivery metadata, and post-commit Bukkit events. API reads and writes return CompletableFuture; do not block the main server thread. Use BigDecimal for all amounts.
 
 See [API documentation](docs/API.md).
 
