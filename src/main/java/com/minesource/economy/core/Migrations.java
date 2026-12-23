@@ -488,11 +488,46 @@ final class Migrations {
     }
 
     /**
+     * Serializes PostgreSQL startup/migrations across nodes. A session advisory lock
+     * remains held across the per-version commits and is released automatically if
+     * the JDBC session is lost.
+     */
+    static void run(Db db, Connection c, SqlDialect dialect) throws SQLException {
+        if (dialect != SqlDialect.POSTGRESQL) {
+            runMigrations(db, c, dialect);
+            return;
+        }
+        final int lockClass = 1397040466;
+        final int lockObject = 1162104656;
+        try (Statement statement = c.createStatement();
+             ResultSet rs = statement.executeQuery("SELECT pg_advisory_lock(" + lockClass + "," + lockObject + ")")) {
+            if (!rs.next()) throw new SQLException("Could not acquire PostgreSQL schema migration lock.");
+        }
+        Throwable primaryFailure = null;
+        try {
+            runMigrations(db, c, dialect);
+        } catch (SQLException | RuntimeException | Error failure) {
+            primaryFailure = failure;
+            throw failure;
+        } finally {
+            try (Statement statement = c.createStatement();
+                 ResultSet rs = statement.executeQuery("SELECT pg_advisory_unlock(" + lockClass + "," + lockObject + ")")) {
+                if (!rs.next() || !rs.getBoolean(1)) {
+                    throw new SQLException("PostgreSQL schema migration lock was not held at release time.");
+                }
+            } catch (SQLException releaseFailure) {
+                if (primaryFailure != null) primaryFailure.addSuppressed(releaseFailure);
+                else throw releaseFailure;
+            }
+        }
+    }
+
+    /**
      * Executes only a dialect with an explicit migration path. PostgreSQL receives
      * translated, fail-closed DDL; MySQL/MariaDB remain rejected until their
      * non-transactional migration journal and complete schema port are implemented.
      */
-    static void run(Db db, Connection c, SqlDialect dialect) throws SQLException {
+    private static void runMigrations(Db db, Connection c, SqlDialect dialect) throws SQLException {
         if (dialect != SqlDialect.SQLITE && dialect != SqlDialect.POSTGRESQL) {
             throw new SQLException("No complete migration set exists for SQL dialect '"
                     + (dialect == null ? "null" : dialect.id()) + "'; refusing to modify the database.");
