@@ -20,6 +20,7 @@ final class ClusterCoordinator {
     private final long leaseMillis;
     private final AtomicBoolean polling = new AtomicBoolean();
     private final AtomicBoolean heartbeatHealthy = new AtomicBoolean();
+    private final AtomicBoolean initialHeartbeat = new AtomicBoolean(true);
     private final AtomicInteger immediateDrainCount = new AtomicInteger();
     private BukkitTask heartbeatTask;
     private BukkitTask pollTask;
@@ -98,8 +99,12 @@ final class ClusterCoordinator {
                 }
                 return;
             }
-            // A node may have missed invalidations while its shared database was unreachable.
-            // Drop all local balance views when it first becomes healthy or recovers.
+            // Module startup loaded the current SQL state before the coordinator starts.
+            // Skip a redundant first-start reload; every later recovery must clear stale caches.
+            if (initialHeartbeat.compareAndSet(true, false)) {
+                heartbeatHealthy.set(true);
+                return;
+            }
             if (heartbeatHealthy.compareAndSet(false, true)) {
                 Tasks.sync(() -> {
                     if (!plugin.isEnabled()) return;
