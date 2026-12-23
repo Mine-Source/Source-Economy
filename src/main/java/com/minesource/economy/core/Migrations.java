@@ -511,6 +511,27 @@ final class Migrations {
         return List.copyOf(names);
     }
 
+    static Map<String, String> expectedIndexTables() {
+        Map<String, String> indexes = new java.util.LinkedHashMap<>();
+        java.util.regex.Pattern index = java.util.regex.Pattern.compile(
+                "(?i)^\\s*CREATE\\s+(?:UNIQUE\\s+)?INDEX\\s+IF\\s+NOT\\s+EXISTS\\s+"
+                        + "([A-Za-z_][A-Za-z0-9_]*)\\s+ON\\s+([A-Za-z_][A-Za-z0-9_]*)\\b");
+        for (String[] step : STEPS) {
+            for (String sql : step) {
+                java.util.regex.Matcher match = index.matcher(sql);
+                if (match.find()) {
+                    String name = match.group(1).toLowerCase(java.util.Locale.ROOT);
+                    String table = match.group(2).toLowerCase(java.util.Locale.ROOT);
+                    String previous = indexes.putIfAbsent(name, table);
+                    if (previous != null && !previous.equals(table)) {
+                        throw new IllegalStateException("Index name is reused on different tables: " + name);
+                    }
+                }
+            }
+        }
+        return Map.copyOf(indexes);
+    }
+
     static Map<String, List<String>> expectedColumns() {
         Map<String, java.util.Set<String>> columns = new java.util.LinkedHashMap<>();
         columns.put("meta", new java.util.LinkedHashSet<>(List.of("key", "value")));
