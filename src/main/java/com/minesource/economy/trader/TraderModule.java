@@ -79,6 +79,11 @@ public final class TraderModule extends Module implements Listener {
         return CompletableFuture.completedFuture(null);
     }
 
+    @Override
+    public CompletableFuture<Void> onClusterReconnect() {
+        return svc == null ? CompletableFuture.completedFuture(null) : svc.reloadBindings();
+    }
+
     private List<String> keys(Entity e) {
         List<String> k = new ArrayList<>();
         k.add("uuid:" + e.getUniqueId());
