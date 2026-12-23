@@ -54,17 +54,23 @@ final class ClusterCoordinator {
                     plugin.getLogger().log(Level.WARNING, "Redis configuration is invalid; continuing with SQL outbox polling.", invalidRedisConfig);
                 }
             }
+            // Claim the configured server-id before enabling command handling.
+            // A duplicate identity must fail startup, not run briefly as a split-brain node.
+            coordinator.heartbeat().get(10, TimeUnit.SECONDS);
             long heartbeatTicks = Math.max(100L, coordinator.heartbeatMillis / 50L);
-            coordinator.heartbeatTask = Tasks.timer(1L, heartbeatTicks, coordinator::heartbeat);
+            coordinator.heartbeatTask = Tasks.timer(heartbeatTicks, heartbeatTicks, coordinator::heartbeat);
             coordinator.pollTask = Tasks.timer(20L, 20L, coordinator::poll);
             coordinator.cleanupTask = Tasks.timer(1_200L, 1_200L, coordinator::cleanup);
             plugin.track(coordinator.heartbeatTask);
             plugin.track(coordinator.pollTask);
             plugin.track(coordinator.cleanupTask);
-            coordinator.heartbeat();
             coordinator.poll();
             return coordinator;
-        } catch (RuntimeException | Error failure) {
+        } catch (Exception failure) {
+            coordinator.stop();
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw new IllegalStateException("Could not claim the shared cluster node identity before startup.", failure);
+        } catch (Error failure) {
             coordinator.stop();
             throw failure;
         }
@@ -81,15 +87,17 @@ final class ClusterCoordinator {
         });
     }
 
-    private void heartbeat() {
-        if (stopped.get()) return;
-        plugin.db().txCritical(tx -> {
+    private CompletableFuture<Void> heartbeat() {
+        if (stopped.get()) return CompletableFuture.failedFuture(
+                new IllegalStateException("Cluster coordinator is stopped."));
+        CompletableFuture<Void> result = plugin.db().txCritical(tx -> {
             long now = Sql.now(tx);
             if (startedAt < 0) startedAt = now;
             ClusterNodeStore.heartbeat(tx, serverId, instanceId, startedAt, now,
                     heartbeatMillis * 3L, "ONLINE", "");
             return null;
-        }).whenComplete((ignored, failure) -> {
+        });
+        result.whenComplete((ignored, failure) -> {
             if (stopped.get()) return;
             if (failure != null) {
                 heartbeatGeneration.incrementAndGet();
@@ -114,6 +122,7 @@ final class ClusterCoordinator {
                 recoverCaches(generation);
             }
         });
+        return result;
     }
 
     private void recoverCaches(long generation) {
