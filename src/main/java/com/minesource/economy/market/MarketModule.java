@@ -8,6 +8,8 @@ import org.bukkit.entity.Player;
 public final class MarketModule extends Module {
     private MarketHub hub;
 
+    public MarketService service() { return hub == null ? null : hub.service; }
+
     @Override public String id() { return "markets"; }
     @Override public String title() { return "&bMercados"; }
     @Override public String icon() { return "BARREL"; }
