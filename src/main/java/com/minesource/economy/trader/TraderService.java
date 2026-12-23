@@ -34,7 +34,7 @@ public final class TraderService {
     public TraderService(SourceEconomyPlugin pl) { this.pl = pl; }
 
     public record Trader(String id, String name, String permission, boolean enabled, String icon, String ui) {}
-    private record CommandDelivery(long id, String operationId, String player, String playerName, String command, int attempts) {}
+    private record CommandDelivery(long id, String operationId, int ordinal, String player, String playerName, String command, int attempts) {}
     public record Offer(long id, String trader, String costItem, int costItemAmt, String costItem2, int costItem2Amt, BigDecimal costMoney, String costCur,
                         String resItem, int resItemAmt, BigDecimal resMoney, String resCur, int maxUses, int globalStock, boolean enabled, int sort,
                         int cooldownSec, String permission, String command) {
@@ -279,10 +279,10 @@ public final class TraderService {
     public void dispatchCommandDeliveries() {
         if (!pl.isEnabled()) return;
         pl.db().read(tx -> Sql.list(tx,
-                "SELECT id,operation_id,player,player_name,command,attempts FROM trader_command_deliveries "
+                "SELECT id,operation_id,ordinal,player,player_name,command,attempts FROM trader_command_deliveries "
                         + "WHERE state='PENDING' AND next_attempt<=? ORDER BY id LIMIT 20",
-                rs -> new CommandDelivery(rs.getLong(1), rs.getString(2), rs.getString(3),
-                        rs.getString(4), rs.getString(5), rs.getInt(6)), System.currentTimeMillis()))
+                rs -> new CommandDelivery(rs.getLong(1), rs.getString(2), rs.getInt(3), rs.getString(4),
+                        rs.getString(5), rs.getString(6), rs.getInt(7)), System.currentTimeMillis()))
                 .whenComplete((pending, error) -> {
                     if (error != null) {
                         pl.getLogger().log(java.util.logging.Level.WARNING,
@@ -303,7 +303,8 @@ public final class TraderService {
         try {
             String line = delivery.command().trim()
                     .replace("%player%", delivery.playerName()).replace("{player}", delivery.playerName())
-                    .replace("%operation%", delivery.operationId()).replace("{operation}", delivery.operationId())
+                    .replace("%operation%", delivery.operationId() + ":" + delivery.ordinal())
+                    .replace("{operation}", delivery.operationId() + ":" + delivery.ordinal())
                     .replace("%operation_id%", delivery.operationId());
             if (line.startsWith("/")) line = line.substring(1);
             if (line.isEmpty() || !org.bukkit.Bukkit.dispatchCommand(org.bukkit.Bukkit.getConsoleSender(), line)) {
