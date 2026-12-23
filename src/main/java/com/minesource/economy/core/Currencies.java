@@ -193,11 +193,13 @@ public final class Currencies {
         }
 
         String catalog = tx.c().getCatalog();
-        String schema;
-        try {
-            schema = tx.c().getSchema();
-        } catch (java.sql.SQLFeatureNotSupportedException unsupported) {
-            schema = null;
+        String schema = null;
+        if (tx.dialect() == SqlDialect.POSTGRESQL) {
+            try {
+                schema = tx.c().getSchema();
+            } catch (java.sql.SQLFeatureNotSupportedException unsupported) {
+                schema = "public";
+            }
         }
         try (ResultSet tables = metadata.getTables(catalog, schema, null, new String[]{"TABLE"})) {
             while (tables.next()) {
