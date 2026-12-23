@@ -500,8 +500,10 @@ final class Migrations {
         final int lockClass = 1397040466;
         final int lockObject = 1162104656;
         try (Statement statement = c.createStatement();
-             ResultSet rs = statement.executeQuery("SELECT pg_advisory_lock(" + lockClass + "," + lockObject + ")")) {
-            if (!rs.next()) throw new SQLException("Could not acquire PostgreSQL schema migration lock.");
+             ResultSet rs = statement.executeQuery("SELECT pg_try_advisory_lock(" + lockClass + "," + lockObject + ")")) {
+            if (!rs.next() || !rs.getBoolean(1)) {
+                throw new SQLException("Another Source Economy node is already migrating this PostgreSQL schema; retry startup after it finishes.");
+            }
         }
         Throwable primaryFailure = null;
         try {
