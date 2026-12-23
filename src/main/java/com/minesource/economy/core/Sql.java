@@ -58,6 +58,19 @@ public final class Sql {
         }
     }
 
+    /** Executes an idempotent insert with an explicit unique-key conflict target. */
+    public static int execIgnore(Tx tx, String insertSql, String conflictTarget, Object... p) throws SQLException {
+        String sql = tx.dialect().insertIgnore(insertSql, conflictTarget);
+        return exec(tx, sql, p);
+    }
+
+    /** Executes an upsert with explicit key and update columns, rendered for the active dialect. */
+    public static int execUpsert(Tx tx, String insertSql, String conflictTarget,
+                                 String[] updateColumns, Object... p) throws SQLException {
+        String sql = tx.dialect().upsert(insertSql, conflictTarget, updateColumns);
+        return exec(tx, sql, p);
+    }
+
     /**
      * Executes an INSERT and returns its generated key through JDBC.
      *
