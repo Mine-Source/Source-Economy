@@ -216,6 +216,7 @@ notifications:
 
 # Sumideros de dinero (valores por defecto; se pueden cambiar en el juego desde /eco -> Sumideros)
 sinks:
+  enabled: false             # Opt-in explícito: sin esto no se cobra ni se aplica decaimiento.
   interval-minutes: 60
   anvil:
     per-level: "5"
