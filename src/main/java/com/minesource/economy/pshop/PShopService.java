@@ -44,27 +44,27 @@ public final class PShopService {
     }
 
     public CompletableFuture<List<Shop>> openShops() {
-        return pl.db().tx(tx -> Sql.list(tx, SHOP_SQL + " WHERE s.open=1 ORDER BY cnt DESC, s.name", PShopService::shop));
+        return pl.db().read(tx -> Sql.list(tx, SHOP_SQL + " WHERE s.open=1 ORDER BY cnt DESC, s.name", PShopService::shop));
     }
 
     public CompletableFuture<List<Shop>> mine(UUID id) {
-        return pl.db().tx(tx -> Sql.list(tx, SHOP_SQL + " WHERE s.owner=? OR s.id IN (SELECT shop_id FROM pshop_managers WHERE uuid=?) ORDER BY s.name", PShopService::shop, id.toString(), id.toString()));
+        return pl.db().read(tx -> Sql.list(tx, SHOP_SQL + " WHERE s.owner=? OR s.id IN (SELECT shop_id FROM pshop_managers WHERE uuid=?) ORDER BY s.name", PShopService::shop, id.toString(), id.toString()));
     }
 
     public CompletableFuture<Shop> get(long id) {
-        return pl.db().tx(tx -> Sql.one(tx, SHOP_SQL + " WHERE s.id=?", PShopService::shop, id));
+        return pl.db().read(tx -> Sql.one(tx, SHOP_SQL + " WHERE s.id=?", PShopService::shop, id));
     }
 
     public CompletableFuture<List<Item>> items(long shopId, boolean all) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM pshop_items WHERE shop_id=?" + (all ? "" : " AND stock>0") + " ORDER BY material", PShopService::item, shopId));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT * FROM pshop_items WHERE shop_id=?" + (all ? "" : " AND stock>0") + " ORDER BY material", PShopService::item, shopId));
     }
 
     public CompletableFuture<Item> itemById(long id) {
-        return pl.db().tx(tx -> Sql.one(tx, "SELECT * FROM pshop_items WHERE id=?", PShopService::item, id));
+        return pl.db().read(tx -> Sql.one(tx, "SELECT * FROM pshop_items WHERE id=?", PShopService::item, id));
     }
 
     public CompletableFuture<List<String[]>> managers(long shopId) {
-        return pl.db().tx(tx -> Sql.list(tx, "SELECT uuid,name FROM pshop_managers WHERE shop_id=?", rs -> new String[]{rs.getString(1), rs.getString(2)}, shopId));
+        return pl.db().read(tx -> Sql.list(tx, "SELECT uuid,name FROM pshop_managers WHERE shop_id=?", rs -> new String[]{rs.getString(1), rs.getString(2)}, shopId));
     }
 
     public int maxShops(Player p) {
