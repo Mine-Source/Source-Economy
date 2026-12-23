@@ -473,6 +473,10 @@ final class Migrations {
             // Route player-bound command deliveries to the node where the player is online.
             "CREATE TABLE IF NOT EXISTS cluster_player_presence(player_uuid TEXT PRIMARY KEY,server_id TEXT NOT NULL,heartbeat_at INTEGER NOT NULL CHECK(heartbeat_at>=0))",
             "CREATE INDEX IF NOT EXISTS idx_cluster_player_presence_server_heartbeat ON cluster_player_presence(server_id,heartbeat_at)"
+        },
+        {
+            // Keep delivered-event retention bounded without scanning the entire outbox.
+            "CREATE INDEX IF NOT EXISTS idx_cluster_outbox_retention ON cluster_outbox(state,delivered_at,event_id)"
         }
     };
 
