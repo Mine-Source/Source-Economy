@@ -348,7 +348,7 @@ final class Migrations {
             // written while its receipt is pending, in the same SQLite transaction.
             "CREATE TRIGGER IF NOT EXISTS trg_economic_operations_valid_insert BEFORE INSERT ON economic_operations "
                     + "WHEN NEW.operation_id IS NULL OR trim(NEW.operation_id)='' OR length(NEW.operation_id)>128 "
-                    + "OR NEW.kind IS NULL OR trim(NEW.kind)='' OR length(NEW.kind)>64 "
+                    + "OR NEW.kind IS NULL OR trim(NEW.kind)='' OR length(NEW.kind)>64 OR NEW.kind GLOB '*[^A-Z0-9_]*' "
                     + "OR NEW.fingerprint IS NULL OR length(NEW.fingerprint)<>64 OR NEW.fingerprint GLOB '*[^0-9a-f]*' "
                     + "OR NEW.state<>'PENDING' OR NEW.result<>'' OR NEW.completed_at<>0 "
                     + "BEGIN SELECT RAISE(ABORT,'invalid_economic_operation_receipt'); END",
@@ -368,6 +368,10 @@ final class Migrations {
                     + "WHEN NEW.operation_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM economic_operations "
                     + "WHERE operation_id=NEW.operation_id AND state='PENDING') "
                     + "BEGIN SELECT RAISE(ABORT,'transaction_requires_pending_operation'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_transactions_no_update BEFORE UPDATE ON transactions "
+                    + "BEGIN SELECT RAISE(ABORT,'financial_transactions_are_immutable'); END",
+            "CREATE TRIGGER IF NOT EXISTS trg_transactions_no_delete BEFORE DELETE ON transactions "
+                    + "BEGIN SELECT RAISE(ABORT,'financial_transactions_are_permanent'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_mailbox_receipts_no_update BEFORE UPDATE ON mailbox_receipts "
                     + "BEGIN SELECT RAISE(ABORT,'mailbox_receipts_are_immutable'); END",
             "CREATE TRIGGER IF NOT EXISTS trg_mailbox_receipts_no_delete BEFORE DELETE ON mailbox_receipts "
