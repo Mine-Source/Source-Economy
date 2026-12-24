@@ -476,7 +476,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     private void verifyPostgreSqlForeignKeyActions(Connection connection) throws SQLException {
         java.util.Set<Migrations.ForeignKey> actual = new java.util.HashSet<>();
         String query = "SELECT src.relname,srcatt.attname,dst.relname,dstatt.attname,"
-                + "con.confdeltype::text,con.confupdtype::text "
+                + "con.confdeltype::text,con.confupdtype::text,con.confmatchtype::text "
                 + "FROM pg_constraint con "
                 + "JOIN pg_class src ON src.oid=con.conrelid "
                 + "JOIN pg_namespace n ON n.oid=src.relnamespace "
@@ -487,6 +487,10 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 + "WHERE n.nspname=current_schema() AND con.contype='f'";
         try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
             while (rs.next()) {
+                if (!"s".equals(rs.getString(7))) {
+                    throw new SQLException("PostgreSQL foreign key on " + rs.getString(1) + "."
+                            + rs.getString(2) + " must use MATCH SIMPLE to preserve SQLite semantics.");
+                }
                 actual.add(new Migrations.ForeignKey(
                         rs.getString(1).toLowerCase(java.util.Locale.ROOT),
                         rs.getString(2).toLowerCase(java.util.Locale.ROOT),
