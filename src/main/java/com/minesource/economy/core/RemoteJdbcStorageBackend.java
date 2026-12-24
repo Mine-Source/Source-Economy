@@ -759,7 +759,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         String expression = definition.trim();
         java.util.regex.Matcher check = java.util.regex.Pattern.compile("(?is)^CHECK\\s*\\((.*)\\)$").matcher(expression);
         if (check.matches()) expression = check.group(1);
-        expression = expression.replaceAll("(?i)::(?:text|bigint|integer|smallint|numeric|boolean)(?:\\[\\])?", "");
+        expression = expression.replaceAll("(?i)::(?:text|bigint|integer|smallint|numeric|boolean|double precision)(?:\\[\\])?", "");
         expression = expression.replaceAll("(?i)=\\s*ANY\\s*\\(\\s*ARRAY\\s*\\[", " IN (");
         expression = expression.replaceAll("\\]\\s*\\)", ")");
         return normalizeIndexPredicate(expression);
