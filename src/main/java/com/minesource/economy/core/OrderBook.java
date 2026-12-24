@@ -85,8 +85,9 @@ public final class OrderBook {
         BigDecimal money = BigDecimal.ZERO;
         BigDecimal comm = commission.get();
         long now = Sql.now(tx);
-        List<Order> book = Sql.list(tx, "SELECT * FROM " + table + " WHERE product=? AND state='OPEN' AND side=? AND owner<>? ORDER BY "
-                        + exactPriceOrder("price", buy) + ", id ASC LIMIT 501",
+        String matchingSql = "SELECT * FROM " + table + " WHERE product=? AND state='OPEN' AND side=? AND owner<>? ORDER BY "
+                + exactPriceOrder(tx.dialect(), "price", buy) + ", id ASC LIMIT 501";
+        List<Order> book = Sql.list(tx, tx.dialect().selectForUpdate(matchingSql),
                 OrderBook::map, product, buy ? "SELL" : "BUY", owner.toString());
         int processed = 0;
         boolean priceBlocked = false;
@@ -166,7 +167,7 @@ public final class OrderBook {
     }
 
     public void cancel(Tx tx, long id, UUID actor, boolean admin, String operationId) throws SQLException {
-        Order o = Sql.one(tx, "SELECT * FROM " + table + " WHERE id=?", OrderBook::map, id);
+        Order o = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM " + table + " WHERE id=?"), OrderBook::map, id);
         if (o == null || !o.state().equals("OPEN")) throw new EcoException("order-gone");
         if (!admin && !o.owner().equals(actor.toString())) throw new EcoException("no-permission");
         UUID owner = UUID.fromString(o.owner());
