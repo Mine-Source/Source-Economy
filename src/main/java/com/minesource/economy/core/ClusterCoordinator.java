@@ -259,12 +259,12 @@ final class ClusterCoordinator {
             Ledger.CACHE.keySet().removeIf(key -> key.endsWith(suffix));
         }
 
-        CompletableFuture<Void> prepared = CompletableFuture.completedFuture(null);
-        if ("CURRENCY_RELOAD".equals(delivery.event().eventType())) {
-            prepared = plugin.currencies().reload();
-        }
-        for (Module module : plugin.modules().values()) {
-            prepared = prepared.thenCompose(ignored -> module.onClusterEvent(delivery.event()));
+        CompletableFuture<Void> prepared;
+        try {
+            prepared = prepareEvent(delivery.event());
+        } catch (RuntimeException preparationFailure) {
+            retry(delivery, preparationFailure);
+            return;
         }
         prepared.orTimeout(30, TimeUnit.SECONDS).whenComplete((ignored, preparationFailure) -> {
             if (preparationFailure != null) {
@@ -302,6 +302,22 @@ final class ClusterCoordinator {
                 retry(delivery, schedulingFailure);
             }
         });
+    }
+
+    private CompletableFuture<Void> prepareEvent(OutboxStore.Event event) {
+        CompletableFuture<Void> prepared = CompletableFuture.completedFuture(null);
+        if ("CURRENCY_RELOAD".equals(event.eventType())) {
+            CompletableFuture<Void> reload = plugin.currencies().reload();
+            if (reload == null) throw new IllegalStateException("Currency reload returned no completion signal.");
+            prepared = reload;
+        }
+        for (Module module : plugin.modules().values()) {
+            prepared = prepared.thenCompose(ignored -> {
+                CompletableFuture<Void> next = module.onClusterEvent(event);
+                return next == null ? CompletableFuture.completedFuture(null) : next;
+            });
+        }
+        return prepared;
     }
 
     private void retry(OutboxStore.Delivery delivery, Throwable failure) {
