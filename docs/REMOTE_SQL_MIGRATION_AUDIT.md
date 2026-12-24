@@ -20,6 +20,7 @@ Tamaño observado: 73,258 caracteres; 34 bloques versionados.
 | Colaciones `NOCASE` | 1 |
 | Llamadas `printf(...)` | 1 |
 | `INSERT OR REPLACE` en migraciones | 0 |
+| Claves foráneas declaradas | 14 |
 
 Las cantidades son un inventario del archivo observado, no una prueba de portabilidad ni una garantía de que todas las consultas Java estén auditadas.
 
