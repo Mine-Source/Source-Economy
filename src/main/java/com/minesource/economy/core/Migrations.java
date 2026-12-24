@@ -1164,8 +1164,9 @@ final class Migrations {
      */
     private static void runMigrations(Db db, Connection c, SqlDialect dialect) throws SQLException {
         if (dialect != SqlDialect.SQLITE && dialect != SqlDialect.POSTGRESQL) {
-            throw new SQLException("No complete migration set exists for SQL dialect '"
-                    + (dialect == null ? "null" : dialect.id()) + "'; refusing to modify the database.");
+            throw new SQLException("MySQL/MariaDB providers are intentionally disabled: no complete migration "
+                    + "dialect or non-transactional DDL recovery journal exists, and trigger, CHECK, index, "
+                    + "foreign-key, and runtime upsert parity is not closed. Refusing to modify the database.");
         }
         Map<String, String> triggerTables = dialect == SqlDialect.POSTGRESQL
                 ? PostgreSqlMigrationDialect.collectTriggerTables(STEPS) : Map.of();
