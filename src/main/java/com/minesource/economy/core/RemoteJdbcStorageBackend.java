@@ -725,7 +725,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         + key + ": expected " + expectedExpression + " but found " + actualExpression + ".");
             }
         }
-        java.util.Set<String> pluginTables = Migrations.expectedColumns().keySet();
+        java.util.Set<String> pluginTables = Migrations.expectedPostgreSqlColumnDefinitions().keySet();
         for (String key : actual.keySet()) {
             String table = key.substring(0, key.indexOf('.'));
             if (pluginTables.contains(table) && !expectedKeys.contains(key)) {
