@@ -421,7 +421,7 @@ final class ClusterCoordinator {
         if (pollTask != null) pollTask.cancel();
         if (cleanupTask != null) cleanupTask.cancel();
         // The process UUID predicate makes this safe even during partial startup:
-        // only this exact process can mark its row offline or remove its presence.
+        // only this process, or an unclaimed placeholder, can be marked offline.
         try {
             plugin.db().txClusterControl(tx -> {
                 boolean markedOffline = ClusterNodeStore.markOffline(tx, serverId, instanceId, Sql.now(tx));
