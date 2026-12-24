@@ -739,7 +739,6 @@ public final class CompanyService {
             BigDecimal scaledPrice = Money.scale(company.currency(), price);
             if (scaledPrice.signum() <= 0) throw new EcoException("invalid-amount");
             Member manager = need(tx, id, u, "PRODUCTS", adminAllowed);
-            int maxProducts = Math.max(1, Math.min(500, pl.getConfig().getInt("companies.max-products", 100)));
             if (Sql.count(tx, "SELECT COUNT(*) FROM company_products WHERE company=? AND active=1", id) >= maxProducts) {
                 throw new EcoException("company-full");
             }
