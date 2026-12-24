@@ -415,7 +415,7 @@ public final class VaultBridge implements InvocationHandler {
         UUID ownerId = owner.getUniqueId();
         Out<String> o = confirmed(tx -> {
             if (Sql.count(tx, "SELECT COUNT(*) FROM bank_accounts WHERE LOWER(name)=LOWER(?)", name) > 0) throw new com.minesource.economy.core.EcoException("bank-exists");
-            Long mx = Sql.one(tx, "SELECT MAX(CAST(SUBSTR(id,2) AS INTEGER)) FROM bank_accounts", rs -> rs.getLong(1));
+            Long mx = Sql.one(tx, "SELECT MAX(" + tx.dialect().castInteger("SUBSTR(id,2)") + ") FROM bank_accounts", rs -> rs.getLong(1));
             String nid = "B" + ((mx == null || mx < 1000 ? 1000 : mx) + 1);
             Sql.exec(tx, "INSERT INTO bank_accounts(id,name,type,owner,currency,created) VALUES(?,?,'SHARED',?,?,?)", nid, name, ownerId.toString(), c, System.currentTimeMillis());
             Sql.exec(tx, "INSERT INTO bank_members(account,uuid,name,role) VALUES(?,?,?,'OWNER')", nid, ownerId.toString(), ownerName);
