@@ -335,43 +335,43 @@ public final class IntegrityAuditor {
                 "SELECT COUNT(*) FROM auctions WHERE state='ACTIVE' AND "
                         + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
                         + "(bidder IS NOT NULL AND (current_bid IS NULL OR " + invalidPositiveDecimal(tx, "current_bid") + ")))",
-                "SELECT CAST(id AS TEXT) FROM auctions WHERE state='ACTIVE' AND "
+                "SELECT " + tx.dialect().castText("id") + " FROM auctions WHERE state='ACTIVE' AND "
                         + "((bidder IS NULL AND current_bid IS NOT NULL) OR "
                         + "(bidder IS NOT NULL AND (current_bid IS NULL OR " + invalidPositiveDecimal(tx, "current_bid") + "))) "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_orders_product", "Open Bazaar orders without a product",
                 "SELECT COUNT(*) FROM bazaar_orders o LEFT JOIN bazaar_products p ON p.id=o.product "
                         + "WHERE p.id IS NULL AND o.state='OPEN'",
-                "SELECT CAST(o.id AS TEXT) FROM bazaar_orders o LEFT JOIN bazaar_products p ON p.id=o.product "
+                "SELECT " + tx.dialect().castText("o.id") + " FROM bazaar_orders o LEFT JOIN bazaar_products p ON p.id=o.product "
                         + "WHERE p.id IS NULL AND o.state='OPEN' ORDER BY o.id LIMIT 8", now);
         auditRelation(tx, "stock_orders_company", "Open stock orders without a company",
                 "SELECT COUNT(*) FROM stock_orders o LEFT JOIN companies c ON c.id=o.product "
                         + "WHERE c.id IS NULL AND o.state='OPEN'",
-                "SELECT CAST(o.id AS TEXT) FROM stock_orders o LEFT JOIN companies c ON c.id=o.product "
+                "SELECT " + tx.dialect().castText("o.id") + " FROM stock_orders o LEFT JOIN companies c ON c.id=o.product "
                         + "WHERE c.id IS NULL AND o.state='OPEN' ORDER BY o.id LIMIT 8", now);
         auditRelation(tx, "auction_bids_auction", "Auction bids without an auction",
                 "SELECT COUNT(*) FROM auction_bids b LEFT JOIN auctions a ON a.id=b.auction_id WHERE a.id IS NULL",
-                "SELECT CAST(b.id AS TEXT) FROM auction_bids b LEFT JOIN auctions a ON a.id=b.auction_id "
+                "SELECT " + tx.dialect().castText("b.id") + " FROM auction_bids b LEFT JOIN auctions a ON a.id=b.auction_id "
                         + "WHERE a.id IS NULL ORDER BY b.id LIMIT 8", now);
         auditRelation(tx, "auction_favorites_auction", "Auction favorites without an auction",
                 "SELECT COUNT(*) FROM auction_favorites f LEFT JOIN auctions a ON a.id=f.auction_id WHERE a.id IS NULL",
-                "SELECT CAST(f.auction_id AS TEXT) FROM auction_favorites f LEFT JOIN auctions a ON a.id=f.auction_id "
+                "SELECT " + tx.dialect().castText("f.auction_id") + " FROM auction_favorites f LEFT JOIN auctions a ON a.id=f.auction_id "
                         + "WHERE a.id IS NULL ORDER BY f.auction_id LIMIT 8", now);
         auditRelation(tx, "pshop_items_shop", "Personal-shop inventory without a shop",
                 "SELECT COUNT(*) FROM pshop_items i LEFT JOIN pshops s ON s.id=i.shop_id WHERE s.id IS NULL",
-                "SELECT CAST(i.id AS TEXT) FROM pshop_items i LEFT JOIN pshops s ON s.id=i.shop_id "
+                "SELECT " + tx.dialect().castText("i.id") + " FROM pshop_items i LEFT JOIN pshops s ON s.id=i.shop_id "
                         + "WHERE s.id IS NULL ORDER BY i.id LIMIT 8", now);
         auditRelation(tx, "pshop_managers_shop", "Personal-shop managers without a shop",
                 "SELECT COUNT(*) FROM pshop_managers m LEFT JOIN pshops s ON s.id=m.shop_id WHERE s.id IS NULL",
-                "SELECT CAST(m.shop_id AS TEXT) FROM pshop_managers m LEFT JOIN pshops s ON s.id=m.shop_id "
+                "SELECT " + tx.dialect().castText("m.shop_id") + " FROM pshop_managers m LEFT JOIN pshops s ON s.id=m.shop_id "
                         + "WHERE s.id IS NULL ORDER BY m.shop_id LIMIT 8", now);
         auditRelation(tx, "market_limits_product", "Market limits without a product",
                 "SELECT COUNT(*) FROM market_limits l LEFT JOIN market_products p ON p.id=l.product_id WHERE p.id IS NULL",
-                "SELECT CAST(l.product_id AS TEXT) FROM market_limits l LEFT JOIN market_products p ON p.id=l.product_id "
+                "SELECT " + tx.dialect().castText("l.product_id") + " FROM market_limits l LEFT JOIN market_products p ON p.id=l.product_id "
                         + "WHERE p.id IS NULL ORDER BY l.product_id LIMIT 8", now);
         auditRelation(tx, "market_products_market", "Market products without a market",
                 "SELECT COUNT(*) FROM market_products p LEFT JOIN markets m ON m.id=p.market WHERE m.id IS NULL",
-                "SELECT CAST(p.id AS TEXT) FROM market_products p LEFT JOIN markets m ON m.id=p.market "
+                "SELECT " + tx.dialect().castText("p.id") + " FROM market_products p LEFT JOIN markets m ON m.id=p.market "
                         + "WHERE m.id IS NULL ORDER BY p.id LIMIT 8", now);
         auditRelation(tx, "market_categories_market", "Market categories without a market",
                 "SELECT COUNT(*) FROM market_categories c LEFT JOIN markets m ON m.id=c.market WHERE m.id IS NULL",
@@ -379,7 +379,7 @@ public final class IntegrityAuditor {
                         + "WHERE m.id IS NULL ORDER BY c.market,c.id LIMIT 8", now);
         auditRelation(tx, "trader_uses_offer", "Trader usage records without an offer",
                 "SELECT COUNT(*) FROM trader_uses u LEFT JOIN trader_offers o ON o.id=u.offer_id WHERE o.id IS NULL",
-                "SELECT CAST(u.offer_id AS TEXT) FROM trader_uses u LEFT JOIN trader_offers o ON o.id=u.offer_id "
+                "SELECT " + tx.dialect().castText("u.offer_id") + " FROM trader_uses u LEFT JOIN trader_offers o ON o.id=u.offer_id "
                         + "WHERE o.id IS NULL ORDER BY u.offer_id LIMIT 8", now);
         auditRelation(tx, "balances_company_account", "Company balances without a company",
                 "SELECT COUNT(*) FROM balances b LEFT JOIN companies c ON c.id=b.owner_id "
@@ -418,13 +418,13 @@ public final class IntegrityAuditor {
         auditRelation(tx, "company_service_deliveries_invalid", "Invalid durable company service deliveries",
                 "SELECT COUNT(*) FROM company_service_deliveries WHERE sequence<=0 OR attempts<0 OR next_attempt<0 "
                         + "OR command IS NULL OR trim(command)='' OR state NOT IN ('PENDING','DELIVERED')",
-                "SELECT CAST(id AS TEXT) FROM company_service_deliveries WHERE sequence<=0 OR attempts<0 "
+                "SELECT " + tx.dialect().castText("id") + " FROM company_service_deliveries WHERE sequence<=0 OR attempts<0 "
                         + "OR next_attempt<0 OR command IS NULL OR trim(command)='' OR state NOT IN ('PENDING','DELIVERED') "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "company_service_deliveries_operation", "Company service deliveries without an operation receipt",
                 "SELECT COUNT(*) FROM company_service_deliveries d LEFT JOIN economic_operations o "
                         + "ON o.operation_id=d.operation_id WHERE o.operation_id IS NULL",
-                "SELECT CAST(d.id AS TEXT) FROM company_service_deliveries d LEFT JOIN economic_operations o "
+                "SELECT " + tx.dialect().castText("d.id") + " FROM company_service_deliveries d LEFT JOIN economic_operations o "
                         + "ON o.operation_id=d.operation_id WHERE o.operation_id IS NULL ORDER BY d.id LIMIT 8", now);
     }
 
@@ -435,7 +435,7 @@ public final class IntegrityAuditor {
                         + "WHERE t.id IS NULL ORDER BY b.npc_key LIMIT 8", now);
         auditRelation(tx, "trader_offers_trader", "Trader offers without a trader",
                 "SELECT COUNT(*) FROM trader_offers o LEFT JOIN traders t ON t.id=o.trader WHERE t.id IS NULL",
-                "SELECT CAST(o.id AS TEXT) FROM trader_offers o LEFT JOIN traders t ON t.id=o.trader "
+                "SELECT " + tx.dialect().castText("o.id") + " FROM trader_offers o LEFT JOIN traders t ON t.id=o.trader "
                         + "WHERE t.id IS NULL ORDER BY o.id LIMIT 8", now);
         auditRelation(tx, "company_members_company", "Company members without a company",
                 "SELECT COUNT(*) FROM company_members m LEFT JOIN companies c ON c.id=m.company WHERE c.id IS NULL",
@@ -443,24 +443,24 @@ public final class IntegrityAuditor {
                         + "WHERE c.id IS NULL ORDER BY m.company,m.uuid LIMIT 8", now);
         auditRelation(tx, "company_products_company", "Company products without a company",
                 "SELECT COUNT(*) FROM company_products p LEFT JOIN companies c ON c.id=p.company WHERE c.id IS NULL",
-                "SELECT CAST(p.id AS TEXT) FROM company_products p LEFT JOIN companies c ON c.id=p.company "
+                "SELECT " + tx.dialect().castText("p.id") + " FROM company_products p LEFT JOIN companies c ON c.id=p.company "
                         + "WHERE c.id IS NULL ORDER BY p.id LIMIT 8", now);
         auditRelation(tx, "company_products_negative_stock", "Company products with negative stock",
                 "SELECT COUNT(*) FROM company_products WHERE kind='PRODUCT' AND stock<0",
-                "SELECT CAST(id AS TEXT) FROM company_products WHERE kind='PRODUCT' AND stock<0 ORDER BY id LIMIT 8", now);
+                "SELECT " + tx.dialect().castText("id") + " FROM company_products WHERE kind='PRODUCT' AND stock<0 ORDER BY id LIMIT 8", now);
         auditRelation(tx, "company_products_stock_cost_known_invalid", "Company products with an invalid stock-cost certainty flag",
                 "SELECT COUNT(*) FROM company_products WHERE stock_cost_known NOT IN (0,1)",
-                "SELECT CAST(id AS TEXT) FROM company_products WHERE stock_cost_known NOT IN (0,1) ORDER BY id LIMIT 8", now);
+                "SELECT " + tx.dialect().castText("id") + " FROM company_products WHERE stock_cost_known NOT IN (0,1) ORDER BY id LIMIT 8", now);
         auditRelation(tx, "company_inventory_ledger_product", "Inventory movements without a product",
                 "SELECT COUNT(*) FROM company_inventory_ledger l LEFT JOIN company_products p ON p.id=l.product_id WHERE p.id IS NULL",
-                "SELECT CAST(l.id AS TEXT) FROM company_inventory_ledger l LEFT JOIN company_products p ON p.id=l.product_id "
+                "SELECT " + tx.dialect().castText("l.id") + " FROM company_inventory_ledger l LEFT JOIN company_products p ON p.id=l.product_id "
                         + "WHERE p.id IS NULL ORDER BY l.id LIMIT 8", now);
         auditRelation(tx, "company_inventory_ledger_negative_quantity", "Inventory movements with negative quantities",
                 "SELECT COUNT(*) FROM company_inventory_ledger WHERE quantity<0",
-                "SELECT CAST(id AS TEXT) FROM company_inventory_ledger WHERE quantity<0 ORDER BY id LIMIT 8", now);
+                "SELECT " + tx.dialect().castText("id") + " FROM company_inventory_ledger WHERE quantity<0 ORDER BY id LIMIT 8", now);
         auditRelation(tx, "company_ledger_company", "Company ledger rows without a company",
                 "SELECT COUNT(*) FROM company_ledger l LEFT JOIN companies c ON c.id=l.company WHERE c.id IS NULL",
-                "SELECT CAST(l.id AS TEXT) FROM company_ledger l LEFT JOIN companies c ON c.id=l.company "
+                "SELECT " + tx.dialect().castText("l.id") + " FROM company_ledger l LEFT JOIN companies c ON c.id=l.company "
                         + "WHERE c.id IS NULL ORDER BY l.id LIMIT 8", now);
         auditRelation(tx, "holdings_company", "Share holdings without a company",
                 "SELECT COUNT(*) FROM holdings h LEFT JOIN companies c ON c.id=h.company WHERE c.id IS NULL",
@@ -468,7 +468,7 @@ public final class IntegrityAuditor {
                         + "WHERE c.id IS NULL ORDER BY h.company,h.owner LIMIT 8", now);
         auditRelation(tx, "stock_trades_company", "Stock trades without a company",
                 "SELECT COUNT(*) FROM stock_trades t LEFT JOIN companies c ON c.id=t.company WHERE c.id IS NULL",
-                "SELECT CAST(t.id AS TEXT) FROM stock_trades t LEFT JOIN companies c ON c.id=t.company "
+                "SELECT " + tx.dialect().castText("t.id") + " FROM stock_trades t LEFT JOIN companies c ON c.id=t.company "
                         + "WHERE c.id IS NULL ORDER BY t.id LIMIT 8", now);
         auditRelation(tx, "stock_history_company", "Stock history without a company",
                 "SELECT COUNT(*) FROM stock_history h LEFT JOIN companies c ON c.id=h.company WHERE c.id IS NULL",
@@ -476,24 +476,24 @@ public final class IntegrityAuditor {
                         + "WHERE c.id IS NULL ORDER BY h.company LIMIT 8", now);
         auditRelation(tx, "dividends_company", "Dividend records without a company",
                 "SELECT COUNT(*) FROM dividends d LEFT JOIN companies c ON c.id=d.company WHERE c.id IS NULL",
-                "SELECT CAST(d.id AS TEXT) FROM dividends d LEFT JOIN companies c ON c.id=d.company "
+                "SELECT " + tx.dialect().castText("d.id") + " FROM dividends d LEFT JOIN companies c ON c.id=d.company "
                         + "WHERE c.id IS NULL ORDER BY d.id LIMIT 8", now);
         auditRelation(tx, "payroll_log_company", "Payroll records without a company",
                 "SELECT COUNT(*) FROM payroll_log p LEFT JOIN companies c ON c.id=p.company WHERE c.id IS NULL",
-                "SELECT CAST(p.id AS TEXT) FROM payroll_log p LEFT JOIN companies c ON c.id=p.company "
+                "SELECT " + tx.dialect().castText("p.id") + " FROM payroll_log p LEFT JOIN companies c ON c.id=p.company "
                         + "WHERE c.id IS NULL ORDER BY p.id LIMIT 8", now);
         auditRelation(tx, "reward_cooldowns_reward", "Reward cooldowns without a reward",
                 "SELECT COUNT(*) FROM reward_cooldowns c LEFT JOIN rewards r ON r.id=c.reward_id WHERE r.id IS NULL",
-                "SELECT CAST(c.reward_id AS TEXT) FROM reward_cooldowns c LEFT JOIN rewards r ON r.id=c.reward_id "
+                "SELECT " + tx.dialect().castText("c.reward_id") + " FROM reward_cooldowns c LEFT JOIN rewards r ON r.id=c.reward_id "
                         + "WHERE r.id IS NULL ORDER BY c.reward_id LIMIT 8", now);
         auditRelation(tx, "treasury_votes_project", "Treasury votes without a project",
                 "SELECT COUNT(*) FROM treasury_votes v LEFT JOIN treasury_projects p ON p.id=v.project_id WHERE p.id IS NULL",
-                "SELECT CAST(v.project_id AS TEXT) FROM treasury_votes v LEFT JOIN treasury_projects p ON p.id=v.project_id "
+                "SELECT " + tx.dialect().castText("v.project_id") + " FROM treasury_votes v LEFT JOIN treasury_projects p ON p.id=v.project_id "
                         + "WHERE p.id IS NULL ORDER BY v.project_id LIMIT 8", now);
         auditRelation(tx, "subsidies_budget", "Subsidies with missing budget references",
                 "SELECT COUNT(*) FROM subsidies s LEFT JOIN treasury_budgets b ON b.id=s.budget_id "
                         + "WHERE s.budget_id>0 AND b.id IS NULL",
-                "SELECT CAST(s.id AS TEXT) FROM subsidies s LEFT JOIN treasury_budgets b ON b.id=s.budget_id "
+                "SELECT " + tx.dialect().castText("s.id") + " FROM subsidies s LEFT JOIN treasury_budgets b ON b.id=s.budget_id "
                         + "WHERE s.budget_id>0 AND b.id IS NULL ORDER BY s.id LIMIT 8", now);
     }
 
@@ -503,7 +503,7 @@ public final class IntegrityAuditor {
                         + "WHERE (q.status IN ('OPEN','REPLACED') AND (p.id IS NULL OR p.owner<>q.owner OR p.quarantined<>1)) "
                         + "OR (q.status='RELEASED' AND p.id IS NOT NULL AND (p.owner<>q.owner OR p.quarantined<>0)) "
                         + "OR q.status NOT IN ('OPEN','RELEASED','REPLACED')",
-                "SELECT CAST(q.id AS TEXT) FROM mailbox_quarantine q LEFT JOIN pending_items p ON p.id=q.pending_item_id "
+                "SELECT " + tx.dialect().castText("q.id") + " FROM mailbox_quarantine q LEFT JOIN pending_items p ON p.id=q.pending_item_id "
                         + "WHERE (q.status IN ('OPEN','REPLACED') AND (p.id IS NULL OR p.owner<>q.owner OR p.quarantined<>1)) "
                         + "OR (q.status='RELEASED' AND p.id IS NOT NULL AND (p.owner<>q.owner OR p.quarantined<>0)) "
                         + "OR q.status NOT IN ('OPEN','RELEASED','REPLACED') "
@@ -511,12 +511,12 @@ public final class IntegrityAuditor {
         auditRelation(tx, "pending_items_quarantine_receipt", "Quarantined mailbox rows without an open or replacement receipt",
                 "SELECT COUNT(*) FROM pending_items p LEFT JOIN mailbox_quarantine q ON q.pending_item_id=p.id "
                         + "WHERE p.quarantined=1 AND (q.id IS NULL OR q.status NOT IN ('OPEN','REPLACED'))",
-                "SELECT CAST(p.id AS TEXT) FROM pending_items p LEFT JOIN mailbox_quarantine q ON q.pending_item_id=p.id "
+                "SELECT " + tx.dialect().castText("p.id") + " FROM pending_items p LEFT JOIN mailbox_quarantine q ON q.pending_item_id=p.id "
                         + "WHERE p.quarantined=1 AND (q.id IS NULL OR q.status NOT IN ('OPEN','REPLACED')) "
                         + "ORDER BY p.id LIMIT 8", now);
         auditRelation(tx, "mailbox_quarantine_open", "Mailbox payloads awaiting manual recovery",
                 "SELECT COUNT(*) FROM mailbox_quarantine WHERE status='OPEN'",
-                "SELECT CAST(id AS TEXT) FROM mailbox_quarantine WHERE status='OPEN' ORDER BY detected_at LIMIT 8", now);
+                "SELECT " + tx.dialect().castText("id") + " FROM mailbox_quarantine WHERE status='OPEN' ORDER BY detected_at LIMIT 8", now);
         auditRelation(tx, "economic_operations_pending", "Economic operation receipts left pending",
                 "SELECT COUNT(*) FROM economic_operations WHERE state='PENDING'",
                 "SELECT operation_id FROM economic_operations WHERE state='PENDING' ORDER BY created LIMIT 8", now);
@@ -538,7 +538,7 @@ public final class IntegrityAuditor {
         auditRelation(tx, "transactions_operation_receipt", "Ledger transactions without a committed operation receipt",
                 "SELECT COUNT(*) FROM transactions t LEFT JOIN economic_operations o ON o.operation_id=t.operation_id "
                         + "WHERE t.operation_id IS NOT NULL AND (o.operation_id IS NULL OR o.state<>'COMMITTED')",
-                "SELECT CAST(t.id AS TEXT) FROM transactions t LEFT JOIN economic_operations o ON o.operation_id=t.operation_id "
+                "SELECT " + tx.dialect().castText("t.id") + " FROM transactions t LEFT JOIN economic_operations o ON o.operation_id=t.operation_id "
                         + "WHERE t.operation_id IS NOT NULL AND (o.operation_id IS NULL OR o.state<>'COMMITTED') "
                         + "ORDER BY t.id LIMIT 8", now);
         auditRelation(tx, "bank_interest_operation_receipt", "Bank interest payouts without a committed operation receipt",
@@ -551,7 +551,7 @@ public final class IntegrityAuditor {
         auditRelation(tx, "company_service_deliveries_uncommitted_operation", "Company service deliveries linked to incomplete operations",
                 "SELECT COUNT(*) FROM company_service_deliveries d JOIN economic_operations o ON o.operation_id=d.operation_id "
                         + "WHERE o.state<>'COMMITTED'",
-                "SELECT CAST(d.id AS TEXT) FROM company_service_deliveries d "
+                "SELECT " + tx.dialect().castText("d.id") + " FROM company_service_deliveries d "
                         + "JOIN economic_operations o ON o.operation_id=d.operation_id "
                         + "WHERE o.state<>'COMMITTED' ORDER BY d.id LIMIT 8", now);
         auditRelation(tx, "pending_items_invalid_claim", "Mailbox rows with invalid delivery claim state",
@@ -559,7 +559,7 @@ public final class IntegrityAuditor {
                         + "OR (claim_token IS NULL AND (claim_amount<>0 OR claim_baseline<>0 OR claimed_at<>0)) "
                         + "OR (claim_token IS NOT NULL AND (trim(claim_token)='' OR claim_amount<=0 "
                         + "OR claim_amount>amount OR claim_baseline<0 OR claimed_at<=0))",
-                "SELECT CAST(id AS TEXT) FROM pending_items WHERE amount<=0 OR item_data IS NULL OR trim(item_data)='' "
+                "SELECT " + tx.dialect().castText("id") + " FROM pending_items WHERE amount<=0 OR item_data IS NULL OR trim(item_data)='' "
                         + "OR (claim_token IS NULL AND (claim_amount<>0 OR claim_baseline<>0 OR claimed_at<>0)) "
                         + "OR (claim_token IS NOT NULL AND (trim(claim_token)='' OR claim_amount<=0 "
                         + "OR claim_amount>amount OR claim_baseline<0 OR claimed_at<=0)) ORDER BY id LIMIT 8", now);
@@ -576,13 +576,13 @@ public final class IntegrityAuditor {
         auditRelation(tx, "company_service_delivery_lease_invalid", "Company service deliveries with inconsistent lease metadata",
                 "SELECT COUNT(*) FROM company_service_deliveries WHERE lease_owner IS NULL OR length(lease_owner)>128 "
                         + "OR lease_until<0 OR (lease_owner='' AND lease_until<>0) OR (lease_owner<>'' AND lease_until<=0)",
-                "SELECT CAST(id AS TEXT) FROM company_service_deliveries WHERE lease_owner IS NULL OR length(lease_owner)>128 "
+                "SELECT " + tx.dialect().castText("id") + " FROM company_service_deliveries WHERE lease_owner IS NULL OR length(lease_owner)>128 "
                         + "OR lease_until<0 OR (lease_owner='' AND lease_until<>0) OR (lease_owner<>'' AND lease_until<=0) "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "trader_command_delivery_lease_invalid", "Trader command deliveries with inconsistent lease metadata",
                 "SELECT COUNT(*) FROM trader_command_deliveries WHERE lease_owner IS NULL OR length(lease_owner)>128 "
                         + "OR lease_until<0 OR (lease_owner='' AND lease_until<>0) OR (lease_owner<>'' AND lease_until<=0)",
-                "SELECT CAST(id AS TEXT) FROM trader_command_deliveries WHERE lease_owner IS NULL OR length(lease_owner)>128 "
+                "SELECT " + tx.dialect().castText("id") + " FROM trader_command_deliveries WHERE lease_owner IS NULL OR length(lease_owner)>128 "
                         + "OR lease_until<0 OR (lease_owner='' AND lease_until<>0) OR (lease_owner<>'' AND lease_until<=0) "
                         + "ORDER BY id LIMIT 8", now);
         auditShareSupply(tx, now);
@@ -590,13 +590,13 @@ public final class IntegrityAuditor {
         auditRelation(tx, "stock_open_orders_invalid", "Open stock orders with invalid quantities or prices",
                 "SELECT COUNT(*) FROM stock_orders WHERE state='OPEN' "
                         + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ")",
-                "SELECT CAST(id AS TEXT) FROM stock_orders WHERE state='OPEN' "
+                "SELECT " + tx.dialect().castText("id") + " FROM stock_orders WHERE state='OPEN' "
                         + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ") "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "bazaar_open_orders_invalid", "Open Bazaar orders with invalid quantities or prices",
                 "SELECT COUNT(*) FROM bazaar_orders WHERE state='OPEN' "
                         + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ")",
-                "SELECT CAST(id AS TEXT) FROM bazaar_orders WHERE state='OPEN' "
+                "SELECT " + tx.dialect().castText("id") + " FROM bazaar_orders WHERE state='OPEN' "
                         + "AND (amount<=0 OR amount>10000000 OR filled<0 OR filled>=amount OR price IS NULL OR " + invalidPositiveDecimal(tx, "price") + ") "
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "stock_negative_holdings", "Negative share holdings",
