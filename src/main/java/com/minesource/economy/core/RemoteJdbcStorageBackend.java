@@ -312,15 +312,23 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private void verifyCaseSensitiveTextCollation(Connection connection) throws SQLException {
-        String sql = "SELECT table_name,column_name,collation_name FROM information_schema.columns "
-                + "WHERE table_schema=DATABASE() AND collation_name IS NOT NULL "
-                + "AND RIGHT(LOWER(collation_name),3)='_ci' LIMIT 1";
+        // SQLite's default TEXT equality is byte-sensitive and does not ignore
+        // trailing spaces. A merely case-sensitive SQL collation is insufficient:
+        // accent-insensitive and PAD SPACE collations still change key semantics.
+        String sql = "SELECT c.table_name,c.column_name,c.collation_name,co.pad_attribute "
+                + "FROM information_schema.columns c "
+                + "JOIN information_schema.collations co ON co.collation_name=c.collation_name "
+                + "WHERE c.table_schema=DATABASE() AND c.collation_name IS NOT NULL "
+                + "AND (RIGHT(LOWER(c.collation_name),4)<>'_bin' OR UPPER(co.pad_attribute)<>'NO PAD') LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(sql)) {
             if (rs.next()) {
-                throw new SQLException(id() + " requires case-sensitive text collations to preserve SQLite identifier semantics; "
-                        + rs.getString(1) + "." + rs.getString(2) + " uses " + rs.getString(3) + ".");
+                throw new SQLException(id() + " requires byte-exact NO PAD binary text collations to preserve SQLite key semantics; "
+                        + rs.getString(1) + "." + rs.getString(2) + " uses " + rs.getString(3)
+                        + " (" + rs.getString(4) + ").");
             }
+        } catch (SQLException failure) {
+            throw new SQLException(id() + " cannot confirm byte-exact NO PAD binary text collation; refusing startup.", failure);
         }
     }
 
