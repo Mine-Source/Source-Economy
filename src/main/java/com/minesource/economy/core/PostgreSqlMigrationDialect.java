@@ -145,6 +145,10 @@ final class PostgreSqlMigrationDialect {
             assertPortable(translatedCondition, sqlForTrigger(name));
             body.append("IF (").append(translatedCondition).append(") THEN ");
         }
+        // PostgreSQL marks the whole transaction failed after RAISE EXCEPTION, unlike
+        // SQLite RAISE(ABORT)'s statement boundary. Runtime transaction lambdas must let
+        // this SQLException escape so Db rolls back the whole transaction; catching it and
+        // continuing requires an explicit Tx savepoint rollback.
         body.append("RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = '")
                 .append(message.replace("'", "''")).append("';");
         if (condition != null && !condition.isBlank()) body.append(" END IF;");
