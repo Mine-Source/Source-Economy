@@ -25,6 +25,8 @@ public final class Sql {
             else if (o instanceof Boolean b) ps.setInt(idx, b ? 1 : 0);
             else if (o instanceof Integer n) ps.setLong(idx, n.longValue());
             else if (o instanceof Long n) ps.setLong(idx, n);
+            else if (o instanceof Double n) ps.setDouble(idx, n);
+            else if (o instanceof Float n) ps.setFloat(idx, n);
             else if (o instanceof UUID u) ps.setString(idx, u.toString());
             else if (o instanceof Enum<?> e) ps.setString(idx, e.name());
             else ps.setString(idx, String.valueOf(o));
