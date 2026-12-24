@@ -56,6 +56,17 @@ public final class BankService {
         return a;
     }
 
+    /** Locks the account row before any transaction reads and mutates account-scoped state. */
+    private Account loadForUpdate(Tx tx, String id, UUID viewer, boolean admin) throws SQLException {
+        Account a = Sql.one(tx, tx.dialect().selectForUpdate(
+                SEL + "COALESCE((SELECT role FROM bank_members m WHERE m.account=a.id AND m.uuid=?), '') AS role FROM bank_accounts a WHERE a.id=?"),
+                BankService::map, viewer.toString(), id);
+        if (a == null) throw new EcoException("bank-not-found", id);
+        if (admin && a.role().isEmpty()) return new Account(a.id(), a.name(), a.type(), a.owner(), a.currency(), a.created(), a.interest(), a.balance(), "ADMIN");
+        if (a.role().isEmpty()) throw new EcoException("no-permission");
+        return a;
+    }
+
     public CompletableFuture<String> create(UUID owner, String ownerName, String name, String type, String currency) {
         return create(owner, ownerName, name, type, currency, UUID.randomUUID().toString());
     }
@@ -107,7 +118,7 @@ public final class BankService {
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("BANK_DEPOSIT", u.toString(), id, amt.stripTrailingZeros().toPlainString());
             if (!OperationStore.begin(tx, operationId, "BANK_DEPOSIT", fingerprint)) return null;
-            Account a = load(tx, id, u, false);
+            Account a = loadForUpdate(tx, id, u, false);
             Ledger.transferLinked(tx, Acct.player(u), Acct.bank(id), a.currency(), amt,
                     "BANK_DEPOSIT", a.name(), operationId);
             OperationStore.complete(tx, operationId, "deposited");
@@ -127,7 +138,7 @@ public final class BankService {
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("BANK_WITHDRAW", u.toString(), id, amt.stripTrailingZeros().toPlainString());
             if (!OperationStore.begin(tx, operationId, "BANK_WITHDRAW", fingerprint)) return null;
-            Account a = load(tx, id, u, false);
+            Account a = loadForUpdate(tx, id, u, false);
             if (!a.canWithdraw()) throw new EcoException("bank-no-withdraw");
             Ledger.transferLinked(tx, Acct.bank(id), Acct.player(u), a.currency(), amt,
                     "BANK_WITHDRAW", a.name(), operationId);
@@ -154,9 +165,9 @@ public final class BankService {
                 if (previous == null) throw new EcoException("operation-incomplete");
                 return previous;
             }
-            Account a = load(tx, id, u, false);
+            Account a = loadForUpdate(tx, id, u, false);
             if (!a.canWithdraw()) throw new EcoException("no-permission");
-            Account other = target.matches("(?i)B\\d+") ? Sql.one(tx, SEL + "'' AS role FROM bank_accounts a WHERE a.id=?", BankService::map, target.toUpperCase()) : null;
+            Account other = target.matches("(?i)B\\d+") ? Sql.one(tx, tx.dialect().selectForUpdate(SEL + "'' AS role FROM bank_accounts a WHERE a.id=?"), BankService::map, target.toUpperCase()) : null;
             String recipientName;
             if (other != null) {
                 if (!other.currency().equals(a.currency())) throw new EcoException("bank-currency-mismatch");
@@ -181,7 +192,7 @@ public final class BankService {
 
     public CompletableFuture<Void> addMember(UUID actor, String id, String name) {
         return pl.db().tx(tx -> {
-            Account a = load(tx, id, actor, false);
+            Account a = loadForUpdate(tx, id, actor, false);
             if (!a.role().equals("OWNER")) throw new EcoException("no-permission");
             if (!a.type().equals("SHARED")) throw new EcoException("bank-not-shared");
             int maxMembers = Math.max(1, Math.min(100, pl.getConfig().getInt("bank.max-members", 20)));
@@ -195,7 +206,7 @@ public final class BankService {
 
     public CompletableFuture<Void> setRole(UUID actor, String id, String member, String role) {
         return pl.db().tx(tx -> {
-            Account a = load(tx, id, actor, false);
+            Account a = loadForUpdate(tx, id, actor, false);
             if (!a.role().equals("OWNER")) throw new EcoException("no-permission");
             if (member.equals(a.owner())) throw new EcoException("bank-owner-fixed");
             if (role == null) {
@@ -222,7 +233,7 @@ public final class BankService {
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("BANK_CLOSE", actor.toString(), id, Boolean.toString(admin));
             if (!OperationStore.begin(tx, operationId, "BANK_CLOSE", fingerprint)) return null;
-            Account a = load(tx, id, actor, admin);
+            Account a = loadForUpdate(tx, id, actor, admin);
             if (!a.role().equals("OWNER") && !admin) throw new EcoException("no-permission");
             if (a.balance().signum() > 0) {
                 Ledger.transferLinked(tx, Acct.bank(id), Acct.player(a.owner()), a.currency(), a.balance(),
@@ -281,7 +292,7 @@ public final class BankService {
             long now = Sql.now(tx);
             long periodKey = Math.floorDiv(now, intervalMillis);
             List<Account> accounts = new ArrayList<>(Sql.list(tx,
-                    SEL + "'' AS role FROM bank_accounts a WHERE a.interest_enabled=1 ORDER BY a.id",
+                    tx.dialect().selectForUpdate(SEL + "'' AS role FROM bank_accounts a WHERE a.interest_enabled=1 ORDER BY a.id"),
                     BankService::map));
             accounts.removeIf(account -> account.balance().signum() <= 0);
             if (!accounts.isEmpty()) {
