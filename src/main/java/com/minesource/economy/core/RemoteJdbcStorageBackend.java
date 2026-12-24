@@ -203,6 +203,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE table_schema=current_schema() AND table_type='BASE TABLE'");
             verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
                     + "WHERE table_schema=current_schema()");
+            verifyPostgreSqlColumnTypes(connection);
             verifyRequiredIndexes(connection, "SELECT tablename,indexname,CASE WHEN indexdef ILIKE 'CREATE UNIQUE INDEX%' THEN 0 ELSE 1 END "
                     + "FROM pg_indexes WHERE schemaname=current_schema()");
             verifyRequiredIndexColumns(connection, "SELECT t.relname,i.relname,k.ordinality,pg_get_indexdef(x.indexrelid,k.ordinality::integer,true) "
@@ -476,6 +477,31 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 throw new SQLException(id() + " found incompatible foreign-key column definitions: "
                         + rs.getString(1) + "." + rs.getString(2) + " references "
                         + rs.getString(3) + "." + rs.getString(4) + ".");
+            }
+        }
+    }
+
+    private void verifyPostgreSqlColumnTypes(Connection connection) throws SQLException {
+        java.util.Map<String, java.util.Map<String, String>> actual = new java.util.HashMap<>();
+        String query = "SELECT table_name,column_name,data_type FROM information_schema.columns "
+                + "WHERE table_schema=current_schema()";
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                String column = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
+                String type = rs.getString(3).toLowerCase(java.util.Locale.ROOT);
+                actual.computeIfAbsent(table, ignored -> new java.util.HashMap<>()).put(column, type);
+            }
+        }
+        for (java.util.Map.Entry<String, java.util.Map<String, String>> table
+                : Migrations.expectedPostgreSqlColumnTypes().entrySet()) {
+            java.util.Map<String, String> actualColumns = actual.getOrDefault(table.getKey(), java.util.Map.of());
+            for (java.util.Map.Entry<String, String> expected : table.getValue().entrySet()) {
+                String actualType = actualColumns.get(expected.getKey());
+                if (!expected.getValue().equals(actualType)) {
+                    throw new SQLException("PostgreSQL column type mismatch for " + table.getKey() + "."
+                            + expected.getKey() + ": expected " + expected.getValue() + " but found " + actualType + ".");
+                }
             }
         }
     }
