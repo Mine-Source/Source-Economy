@@ -354,6 +354,7 @@ Cambios aplicados:
 - El dispatcher renueva el lease antes de entregar el evento, comprueba la disponibilidad del clúster antes de ejecutarlo y espera a que se reconstruyan las cachés.
 - La preparación de jugadores, limpieza de presencia y recompensas de entrada se difieren hasta que la recuperación de cachés termina.
 - El heartbeat registra la versión exacta del plugin. Los nodos activos con versiones distintas se rechazan; los primeros claims se serializan mediante meta.cluster:plugin-version.
+- La limpieza de mantenimiento elimina presencia de jugadores cuyo nodo está OFFLINE, no ha reclamado una instancia o dejó de renovar el heartbeat; la tarea periódica de presencia no escribe mientras la recuperación del nodo está pausada.
 - Una actualización de esquema PostgreSQL se rechaza mientras exista cualquier nodo marcado ONLINE/DRAINING. Todos los nodos deben apagarse limpiamente antes de aplicar migraciones.
 - Se reforzaron bloqueos de fila en operaciones que compiten entre instancias: subastas y liquidaciones, matching/cancelación de órdenes, productos Bazaar y Market, inventario de tiendas de jugadores, ofertas de trader, cuentas bancarias, presupuestos/proyectos/subsidios de tesorería y empresas/bolsa.
 - Los bloqueos de transferencias entre cuentas bancarias siguen orden estable por ID; las tiendas de jugadores bloquean primero la tienda y después el artículo para mantener un orden padre-hijo consistente.
