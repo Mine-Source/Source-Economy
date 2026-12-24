@@ -667,15 +667,23 @@ final class Migrations {
                 }
                 quoted = !quoted;
             } else if (!quoted) {
-                if (ch == '(') depth++;
-                else if (ch == ')') depth--;
-                else if (ch == ',' && depth == 0) {
+                if (ch == '(') {
+                    depth++;
+                } else if (ch == ')') {
+                    if (depth == 0) {
+                        throw new IllegalStateException("Unbalanced closing parenthesis in migration table definition.");
+                    }
+                    depth--;
+                } else if (ch == ',' && depth == 0) {
                     definitions.add(current.toString());
                     current.setLength(0);
                     continue;
                 }
             }
             current.append(ch);
+        }
+        if (quoted || depth != 0) {
+            throw new IllegalStateException("Unterminated quote or unbalanced parentheses in migration table definition.");
         }
         if (current.length() > 0) definitions.add(current.toString());
         return definitions;
