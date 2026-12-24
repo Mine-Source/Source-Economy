@@ -518,9 +518,23 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
     }
 
+    private static String expectedPluginTableList() throws SQLException {
+        java.util.Set<String> tables = Migrations.expectedColumns().keySet();
+        if (tables.isEmpty()) throw new SQLException("Migration catalog contains no plugin tables.");
+        java.util.List<String> literals = new java.util.ArrayList<>();
+        for (String table : tables) {
+            if (table == null || !table.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                throw new SQLException("Migration catalog contains an unsafe table identifier.");
+            }
+            literals.add("'" + table + "'");
+        }
+        return "(" + String.join(",", literals) + ")";
+    }
+
     private void verifyTransactionalStorageEngines(Connection connection) throws SQLException {
         String sql = "SELECT table_name, engine FROM information_schema.tables "
                 + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE' "
+                + "AND table_name IN " + expectedPluginTableList() + " "
                 + "AND (engine IS NULL OR UPPER(engine)<>'INNODB') LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(sql)) {
@@ -538,7 +552,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         String sql = "SELECT c.table_name,c.column_name,c.collation_name,co.pad_attribute "
                 + "FROM information_schema.columns c "
                 + "JOIN information_schema.collations co ON co.collation_name=c.collation_name "
-                + "WHERE c.table_schema=DATABASE() AND c.collation_name IS NOT NULL "
+                + "WHERE c.table_schema=DATABASE() AND c.table_name IN " + expectedPluginTableList() + " "
+                + "AND c.collation_name IS NOT NULL "
                 + "AND (RIGHT(LOWER(c.collation_name),4)<>'_bin' OR UPPER(co.pad_attribute)<>'NO PAD') LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(sql)) {
@@ -557,7 +572,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 + "FROM information_schema.columns c "
                 + "JOIN information_schema.statistics s ON s.table_schema=c.table_schema "
                 + "AND s.table_name=c.table_name AND s.column_name=c.column_name "
-                + "WHERE c.table_schema=DATABASE() AND s.non_unique=0 "
+                + "WHERE c.table_schema=DATABASE() AND c.table_name IN " + expectedPluginTableList() + " "
+                + "AND s.non_unique=0 "
                 + "AND (c.data_type IN ('text','tinytext','mediumtext','longtext') OR s.sub_part IS NOT NULL) LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(sql)) {
@@ -575,7 +591,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 + "AND c.table_name=k.table_name AND c.column_name=k.column_name "
                 + "JOIN information_schema.columns r ON r.table_schema=k.referenced_table_schema "
                 + "AND r.table_name=k.referenced_table_name AND r.column_name=k.referenced_column_name "
-                + "WHERE k.constraint_schema=DATABASE() AND k.referenced_table_name IS NOT NULL "
+                + "WHERE k.constraint_schema=DATABASE() AND k.table_name IN " + expectedPluginTableList() + " "
+                + "AND k.referenced_table_name IS NOT NULL "
                 + "AND (c.column_type<>r.column_type OR NOT (c.collation_name <=> r.collation_name)) LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(sql)) {
