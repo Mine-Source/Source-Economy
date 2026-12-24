@@ -248,9 +248,18 @@ public final class Db {
     public <T> CompletableFuture<T> txMaintenance(SqlFn<T> fn) { return tx(fn, WritePriority.MAINTENANCE); }
 
     private <T> CompletableFuture<T> tx(SqlFn<T> fn, WritePriority priority) {
+        return tx(fn, priority, true);
+    }
+
+    /** Reserved for cluster heartbeat/identity shutdown control that must recover a stale node row. */
+    <T> CompletableFuture<T> txClusterControl(SqlFn<T> fn) {
+        return tx(fn, WritePriority.CRITICAL, false);
+    }
+
+    private <T> CompletableFuture<T> tx(SqlFn<T> fn, WritePriority priority, boolean enforceClusterIdentity) {
         CompletableFuture<T> f = new CompletableFuture<>();
         long queuedAt = System.nanoTime();
-        Runnable action = () -> runTx(fn, f, null, queuedAt);
+        Runnable action = () -> runTx(fn, f, null, queuedAt, enforceClusterIdentity);
         try {
             exec.execute(new PrioritizedTask(priority.weight, taskSequence.incrementAndGet(), action));
         } catch (RejectedExecutionException e) {
@@ -364,7 +373,7 @@ public final class Db {
         CancellableTransaction<T> operation = new CancellableTransaction<>();
         try {
             long queuedAt = System.nanoTime();
-            Runnable action = () -> runTx(fn, operation.future, operation.state, queuedAt);
+            Runnable action = () -> runTx(fn, operation.future, operation.state, queuedAt, true);
             exec.execute(new PrioritizedTask(WritePriority.CRITICAL.weight, taskSequence.incrementAndGet(), action));
         } catch (RejectedExecutionException e) {
             rejectedWrites.incrementAndGet();
@@ -374,7 +383,19 @@ public final class Db {
         return operation;
     }
 
-    private <T> void runTx(SqlFn<T> fn, CompletableFuture<T> f, AtomicInteger control, long queuedAt) {
+    private void enforceClusterWriteIdentity(Tx tx) throws SQLException {
+        if (!plugin.clusterEnabled()) return;
+        String instanceId = plugin.clusterInstanceId();
+        if (instanceId == null) return; // Startup writes before the coordinator claims its node row are idempotent seeds only.
+        long now = Sql.now(tx);
+        if (!ClusterNodeStore.lockCurrentInstance(tx, plugin.clusterServerId(), instanceId,
+                now, plugin.clusterOnlineWindowMillis())) {
+            throw new SQLException("This Source Economy process no longer owns a fresh ONLINE cluster identity; write rejected.");
+        }
+    }
+
+    private <T> void runTx(SqlFn<T> fn, CompletableFuture<T> f, AtomicInteger control, long queuedAt,
+                           boolean enforceClusterIdentity) {
         long startedAt = System.nanoTime();
         updateAverage(writeQueueWaitNanos, startedAt - queuedAt);
         try {
@@ -397,6 +418,7 @@ public final class Db {
         boolean commitAttempted = false;
         try {
             c.setAutoCommit(false);
+            if (enforceClusterIdentity) enforceClusterWriteIdentity(tx);
             r = fn.apply(tx);
             if (control != null && !control.compareAndSet(
                     CancellableTransaction.RUNNING, CancellableTransaction.COMMITTING)) {
