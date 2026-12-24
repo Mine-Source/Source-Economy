@@ -775,11 +775,10 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             }
         }
         java.util.Map<String, String> expectedIndexTables = Migrations.expectedIndexTables();
-        java.util.Map<String, List<String>> expectedIndexColumns = Migrations.expectedIndexColumns();
         java.util.Set<Migrations.KeyConstraint> expectedKeys = Migrations.expectedKeyConstraints();
         java.util.Set<String> acceptedKeySignatures = new java.util.HashSet<>();
         for (Migrations.KeyConstraint key : expectedKeys) {
-            acceptedKeySignatures.add(key.table() + "|" + String.join(",", key.columns()));
+            acceptedKeySignatures.add(key.kind() + "|" + key.table() + "|" + String.join(",", key.columns()));
         }
         java.util.Set<String> actualKeySignatures = new java.util.HashSet<>();
         for (java.util.Map.Entry<String, java.util.List<String>> entry : columnsByIndex.entrySet()) {
@@ -789,11 +788,11 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             boolean unique = Boolean.TRUE.equals(uniqueByIndex.get(key));
             List<String> columns = entry.getValue();
             if ("primary".equals(name)) {
-                String signature = table + "|" + String.join(",", columns);
+                String signature = "p|" + table + "|" + String.join(",", columns);
                 if (!acceptedKeySignatures.contains(signature)) {
                     throw new SQLException(id() + " has an unexpected PRIMARY index on " + table + columns + ".");
                 }
-                if (!actualKeySignatures.add("p|" + signature)) {
+                if (!actualKeySignatures.add(signature)) {
                     throw new SQLException(id() + " has duplicate primary-key index metadata for " + table + columns + ".");
                 }
                 continue;
@@ -806,11 +805,11 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 continue;
             }
             if (unique) {
-                String signature = table + "|" + String.join(",", columns);
+                String signature = "u|" + table + "|" + String.join(",", columns);
                 if (!acceptedKeySignatures.contains(signature)) {
                     throw new SQLException(id() + " contains an unexpected UNIQUE index on " + table + columns + ".");
                 }
-                if (!actualKeySignatures.add("u|" + signature)) {
+                if (!actualKeySignatures.add(signature)) {
                     throw new SQLException(id() + " contains duplicate UNIQUE indexes on " + table + columns + ".");
                 }
                 continue;
@@ -818,9 +817,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             throw new SQLException(id() + " contains an unexpected index on plugin table " + table + "." + name + ".");
         }
         for (Migrations.KeyConstraint expected : expectedKeys) {
-            String signature = expected.table() + "|" + String.join(",", expected.columns());
-            String kind = "p".equals(expected.kind()) ? "p|" : "u|";
-            if (!actualKeySignatures.contains(kind + signature)) {
+            String signature = expected.kind() + "|" + expected.table() + "|" + String.join(",", expected.columns());
+            if (!actualKeySignatures.contains(signature)) {
                 throw new SQLException(id() + " is missing required "
                         + ("p".equals(expected.kind()) ? "PRIMARY KEY " : "UNIQUE constraint ")
                         + expected.table() + expected.columns() + ".");
