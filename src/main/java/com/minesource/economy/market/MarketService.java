@@ -369,7 +369,11 @@ public final class MarketService {
 
     public CompletableFuture<Void> deleteMarket(String actor, String id) {
         return pl.db().tx(tx -> {
-            Market m = Sql.one(tx, "SELECT * FROM markets WHERE id=?", MarketModels::market, id);
+            Sql.list(tx, tx.dialect().selectForUpdate(
+                            "SELECT id FROM market_products WHERE market=? ORDER BY id"),
+                    rs -> rs.getLong(1), id);
+            Market m = Sql.one(tx, tx.dialect().selectForUpdate(
+                    "SELECT * FROM markets WHERE id=?"), MarketModels::market, id);
             if (m == null) return null;
             if (m.isShop()) throw new EcoException("shop-undeletable");
             Sql.exec(tx, "DELETE FROM market_limits WHERE product_id IN (SELECT id FROM market_products WHERE market=?)", id);
@@ -418,6 +422,8 @@ public final class MarketService {
 
     public CompletableFuture<Void> deleteProduct(String actor, long id) {
         return pl.db().tx(tx -> {
+            Sql.list(tx, tx.dialect().selectForUpdate("SELECT id FROM market_products WHERE id=?"),
+                    rs -> rs.getLong(1), id);
             Sql.exec(tx, "DELETE FROM market_limits WHERE product_id=?", id);
             Sql.exec(tx, "DELETE FROM market_products WHERE id=?", id);
             Audit.log(tx, actor, "market.product.delete", String.valueOf(id), "");
