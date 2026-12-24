@@ -263,7 +263,7 @@ public final class AuctionService {
             return CompletableFuture.failedFuture(new EcoException("invalid-number"));
         }
         return pl.db().tx(tx -> {
-            Auction a = Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, auctionId);
+            Auction a = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM auctions WHERE id=?"), AuctionService::map, auctionId);
             if (a == null) throw new EcoException("ah-gone");
             BigDecimal amt = Money.scale(a.currency(), amount);
             String fingerprint = OperationStore.fingerprint("AUCTION_BID", id.toString(),
@@ -355,7 +355,7 @@ public final class AuctionService {
             return CompletableFuture.failedFuture(new EcoException("invalid-number"));
         }
         return pl.db().tx(tx -> {
-            Auction a = Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, auctionId);
+            Auction a = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM auctions WHERE id=?"), AuctionService::map, auctionId);
             if (a == null) throw new EcoException("ah-gone");
             String fingerprint = OperationStore.fingerprint("AUCTION_BUY_NOW", id.toString(), Long.toString(auctionId));
             if (!OperationStore.begin(tx, operationId, "AUCTION_BUY_NOW", fingerprint)) {
@@ -383,7 +383,7 @@ public final class AuctionService {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
         return pl.db().tx(tx -> {
-            Auction a = Sql.one(tx, "SELECT * FROM auctions WHERE id=?", AuctionService::map, auctionId);
+            Auction a = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM auctions WHERE id=?"), AuctionService::map, auctionId);
             if (a == null) throw new EcoException("ah-gone");
             String fingerprint = OperationStore.fingerprint("AUCTION_CANCEL", id.toString(),
                     Long.toString(auctionId), Boolean.toString(admin));
@@ -414,7 +414,8 @@ public final class AuctionService {
             try (guard) {
             long now = Sql.now(tx);
             List<Auction> list = Sql.list(tx,
-                    "SELECT * FROM auctions WHERE state='ACTIVE' AND ends<=? ORDER BY ends,id LIMIT 100",
+                    tx.dialect().selectForUpdate(
+                            "SELECT * FROM auctions WHERE state='ACTIVE' AND ends<=? ORDER BY ends,id LIMIT 100"),
                     AuctionService::map, now);
             BigDecimal commission = Money.dec(pl.getConfig().getString("auction-house.commission-percent", "5"), BigDecimal.ZERO);
             for (Auction a : list) {
