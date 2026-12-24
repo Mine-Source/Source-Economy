@@ -442,7 +442,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             }
         }
         java.util.Map<String, String[]> actualTriggers = new java.util.HashMap<>();
-        String triggerInventory = "SELECT t.tgname,c.relname,p.proname FROM pg_trigger t "
+        String triggerInventory = "SELECT t.tgname,c.relname,p.proname,pg_get_triggerdef(t.oid) FROM pg_trigger t "
                 + "JOIN pg_class c ON c.oid=t.tgrelid "
                 + "JOIN pg_namespace n ON n.oid=c.relnamespace "
                 + "JOIN pg_proc p ON p.oid=t.tgfoid AND p.pronamespace=n.oid "
@@ -450,15 +450,21 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(triggerInventory)) {
             while (rs.next()) actualTriggers.put(rs.getString(1),
-                    new String[]{rs.getString(2), rs.getString(3)});
+                    new String[]{rs.getString(2), rs.getString(3), rs.getString(4)});
         }
-        for (java.util.Map.Entry<String, String> expected : Migrations.expectedTriggerTables().entrySet()) {
+        for (java.util.Map.Entry<String, PostgreSqlMigrationDialect.TriggerDefinition> expected
+                : Migrations.expectedTriggerDefinitions().entrySet()) {
             String[] actual = actualTriggers.get(expected.getKey());
             String expectedFunction = "source_economy_fn_" + expected.getKey();
-            if (actual == null || !expected.getValue().equals(actual[0])
-                    || !expectedFunction.equals(actual[1])) {
-                throw new SQLException("PostgreSQL integrity trigger is missing or does not match its expected table/function: "
-                        + expected.getKey());
+            PostgreSqlMigrationDialect.TriggerDefinition definition = expected.getValue();
+            String signature = (" " + definition.timing() + " " + definition.event()
+                    + " ON " + definition.table() + " FOR EACH ROW ").toUpperCase(java.util.Locale.ROOT);
+            String actualDefinition = actual == null || actual[2] == null ? ""
+                    : actual[2].toUpperCase(java.util.Locale.ROOT);
+            if (actual == null || !definition.table().equals(actual[0])
+                    || !expectedFunction.equals(actual[1]) || !actualDefinition.contains(signature)) {
+                throw new SQLException("PostgreSQL integrity trigger is missing or has an incompatible table, "
+                        + "timing, event, UPDATE OF column list or row scope: " + expected.getKey());
             }
         }
     }
