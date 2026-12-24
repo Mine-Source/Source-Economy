@@ -70,11 +70,11 @@ public final class ShowcaseService {
     }
 
     CompletableFuture<Long> create(String actor, String world, int x, int y, int z, String source, String market, int rotateSec) {
+        int max = Math.max(1, pl.getConfig().getInt("showcases.max", 50));
         return pl.db().tx(tx -> {
             ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "showcase:mutate");
             if (guard == null) throw new IllegalStateException("Showcase configuration is being changed on another server");
             try (guard) {
-            int max = Math.max(1, pl.getConfig().getInt("showcases.max", 50));
             if (Sql.count(tx, "SELECT COUNT(*) FROM showcases") >= max) throw new EcoException("showcase-max", max);
             if (Sql.count(tx, "SELECT COUNT(*) FROM showcases WHERE world=? AND x=? AND y=? AND z=?", world, x, y, z) > 0) throw new EcoException("showcase-pos-used");
             if (source.equals(SHOP) && Sql.count(tx, "SELECT COUNT(*) FROM markets WHERE id=?", market) == 0) throw new EcoException("market-not-found");
