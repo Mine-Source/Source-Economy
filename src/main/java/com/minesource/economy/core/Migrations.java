@@ -488,6 +488,60 @@ final class Migrations {
         return PostgreSqlMigrationDialect.collectTriggerTables(STEPS);
     }
 
+    record ForeignKey(String table, String column, String referencedTable, String referencedColumn) {}
+
+    static List<ForeignKey> expectedForeignKeys() {
+        java.util.Set<ForeignKey> keys = new java.util.LinkedHashSet<>();
+        java.util.regex.Pattern create = java.util.regex.Pattern.compile(
+                "(?is)^\\s*CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)\\s*$");
+        java.util.regex.Pattern alter = java.util.regex.Pattern.compile(
+                "(?i)^\\s*ALTER\\s+TABLE\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+ADD\\s+COLUMN\\s+([A-Za-z_][A-Za-z0-9_]*)\\b(.*)$");
+        java.util.regex.Pattern inlineReference = java.util.regex.Pattern.compile(
+                "(?i)\\bREFERENCES\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)");
+        java.util.regex.Pattern tableReference = java.util.regex.Pattern.compile(
+                "(?i)^\\s*FOREIGN\\s+KEY\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)\\s*REFERENCES\\s+"
+                        + "([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)");
+        for (String[] step : STEPS) {
+            for (String sql : step) {
+                java.util.regex.Matcher createMatch = create.matcher(sql);
+                if (createMatch.matches()) {
+                    String table = createMatch.group(1).toLowerCase(java.util.Locale.ROOT);
+                    for (String definition : splitColumnDefinitions(createMatch.group(2))) {
+                        String trimmed = definition.trim();
+                        java.util.regex.Matcher tableMatch = tableReference.matcher(trimmed);
+                        if (tableMatch.find()) {
+                            keys.add(new ForeignKey(table, tableMatch.group(1).toLowerCase(java.util.Locale.ROOT),
+                                    tableMatch.group(2).toLowerCase(java.util.Locale.ROOT),
+                                    tableMatch.group(3).toLowerCase(java.util.Locale.ROOT)));
+                            continue;
+                        }
+                        java.util.regex.Matcher column = java.util.regex.Pattern
+                                .compile("^([A-Za-z_][A-Za-z0-9_]*)\\s+").matcher(trimmed);
+                        if (!column.find()) continue;
+                        java.util.regex.Matcher reference = inlineReference.matcher(trimmed);
+                        if (reference.find()) {
+                            keys.add(new ForeignKey(table, column.group(1).toLowerCase(java.util.Locale.ROOT),
+                                    reference.group(1).toLowerCase(java.util.Locale.ROOT),
+                                    reference.group(2).toLowerCase(java.util.Locale.ROOT)));
+                        }
+                    }
+                    continue;
+                }
+                java.util.regex.Matcher alterMatch = alter.matcher(sql);
+                if (alterMatch.matches()) {
+                    java.util.regex.Matcher reference = inlineReference.matcher(alterMatch.group(3));
+                    if (reference.find()) {
+                        keys.add(new ForeignKey(alterMatch.group(1).toLowerCase(java.util.Locale.ROOT),
+                                alterMatch.group(2).toLowerCase(java.util.Locale.ROOT),
+                                reference.group(1).toLowerCase(java.util.Locale.ROOT),
+                                reference.group(2).toLowerCase(java.util.Locale.ROOT)));
+                    }
+                }
+            }
+        }
+        return List.copyOf(keys);
+    }
+
     static List<String> expectedTableNames() {
         java.util.Set<String> names = new java.util.LinkedHashSet<>();
         names.add("meta");
