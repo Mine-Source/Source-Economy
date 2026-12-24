@@ -25,7 +25,7 @@ public final class ClusterNodeStore {
         }
         long staleBefore = Math.max(0L, now - staleAfterMillis);
         String incompatibleNode = Sql.one(tx,
-                "SELECT server_id FROM cluster_nodes WHERE server_id<>? AND instance_id<>'' "
+                "SELECT server_id FROM cluster_nodes WHERE server_id<>? "
                         + "AND state IN ('ONLINE','DRAINING') AND heartbeat_at>=? AND metadata<>? "
                         + "ORDER BY server_id LIMIT 1",
                 rs -> rs.getString(1), serverId, staleBefore, version);
@@ -54,10 +54,10 @@ public final class ClusterNodeStore {
         }
         // Insert a placeholder only when the node row is absent; the subsequent
         // locked claim below remains the sole path that assigns a process identity.
-        Sql.execIgnore(tx,
+        boolean inserted = Sql.execIgnore(tx,
                 "INSERT INTO cluster_nodes(server_id,started_at,heartbeat_at,state,metadata,instance_id) "
                         + "VALUES(?,?,?,'ONLINE','','')",
-                "server_id", serverId, startedAt, now);
+                "server_id", serverId, startedAt, now) > 0;
         String select = tx.dialect().selectForUpdate(
                 "SELECT instance_id,heartbeat_at,state FROM cluster_nodes WHERE server_id=?");
         NodeSession previous = Sql.one(tx, select,
@@ -71,10 +71,10 @@ public final class ClusterNodeStore {
         if (effectiveNow < startedAt) throw new SQLException("Database clock moved backwards during cluster heartbeat.");
         long staleBefore = Math.max(0L, effectiveNow - staleAfterMillis);
         boolean previousOwnerActive = "ONLINE".equals(previous.state()) || "DRAINING".equals(previous.state());
-        if (!owner.isBlank() && !owner.equals(instanceId)
-                && previousOwnerActive && previous.heartbeatAt() >= staleBefore) {
-            throw new SQLException("Duplicate active database.cluster.server-id detected for node '"
-                    + serverId + "'; assign a unique server-id to each Minecraft instance.");
+        if (!owner.equals(instanceId) && previousOwnerActive && previous.heartbeatAt() >= staleBefore
+                && (!owner.isBlank() || !inserted)) {
+            throw new SQLException("Duplicate or unclaimed active database.cluster.server-id detected for node '"
+                    + serverId + "'; stop the previous process or assign a unique server-id to each Minecraft instance.");
         }
         if (!owner.equals(instanceId)) {
             // A stale previous process (or an unclaimed placeholder) may have left presence rows.
