@@ -103,9 +103,9 @@ public final class Ledger {
      */
     private static void enqueueClusterCacheInvalidation(Tx tx, Acct account, String currency) throws SQLException {
         SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
-        if (plugin == null || !plugin.getConfig().getBoolean("database.cluster.enabled", false)) return;
+        if (plugin == null || !plugin.clusterEnabled()) return;
         long now = Sql.now(tx);
-        String serverId = plugin.getConfig().getString("database.cluster.server-id", "").trim();
+        String serverId = plugin.clusterServerId();
         ClusterNodeStore.touchOnline(tx, serverId, now);
         String eventId = "balance-cache:" + UUID.randomUUID();
         OutboxStore.enqueue(tx, eventId, "BALANCE_INVALIDATE", account.key(currency), now, now);
