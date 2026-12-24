@@ -157,8 +157,13 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         // Every physical connection (including per-thread readers) must use the same
         // isolation and integrity-enforcement contract; initialize() only configures
         // the startup writer connection.
-        if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
+        if (dialect() == SqlDialect.MARIADB) {
+            // MariaDB exposes a session switch for CHECK enforcement.
             verifyCheckConstraintEnforcement(connection);
+        }
+        if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
+            // MySQL 8.0.16+ enforces CHECK constraints by server version; both
+            // MySQL-family engines still require FK checks and strict value handling.
             verifyForeignKeyEnforcement(connection);
             verifyStrictSqlMode(connection);
         } else if (dialect() == SqlDialect.POSTGRESQL) {
