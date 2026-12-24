@@ -78,6 +78,7 @@ final class ClusterCoordinator {
     }
 
     long onlineWindowMillis() { return heartbeatMillis * 3L; }
+    String instanceId() { return instanceId; }
 
     void publishWakeup(String eventId) {
         RedisSignalBus bus = redisBus;
