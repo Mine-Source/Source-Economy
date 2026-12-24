@@ -797,6 +797,46 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
     }
 
+    private static boolean isBytewiseLocale(String locale) {
+        if (locale == null) return false;
+        String normalized = locale.trim().toUpperCase(java.util.Locale.ROOT).replace('_', '-');
+        return normalized.equals("C") || normalized.equals("POSIX")
+                || normalized.equals("C.UTF-8") || normalized.equals("C.UTF8");
+    }
+
+    private void verifyPostgreSqlTextSemantics(Connection connection) throws SQLException {
+        String databaseSettings = "SELECT current_setting('server_encoding'),d.datcollate,d.datctype "
+                + "FROM pg_database d WHERE d.datname=current_database()";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(databaseSettings)) {
+            if (!rs.next()) throw new SQLException("Could not read PostgreSQL database text settings.");
+            if (!"UTF8".equalsIgnoreCase(rs.getString(1))
+                    || !isBytewiseLocale(rs.getString(2)) || !isBytewiseLocale(rs.getString(3))) {
+                throw new SQLException("PostgreSQL requires UTF8 encoding and bytewise C/POSIX locale semantics; "
+                        + "found encoding=" + rs.getString(1) + ", LC_COLLATE=" + rs.getString(2)
+                        + ", LC_CTYPE=" + rs.getString(3) + ".");
+            }
+        }
+        String columnCollation = "SELECT c.relname,a.attname,co.collname,co.collcollate,co.collctype "
+                + "FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid "
+                + "JOIN pg_namespace n ON n.oid=c.relnamespace "
+                + "JOIN pg_collation co ON co.oid=a.attcollation "
+                + "WHERE n.nspname=current_schema() AND a.attnum>0 AND NOT a.attisdropped "
+                + "AND (NOT co.collisdeterministic "
+                + "OR UPPER(REPLACE(COALESCE(co.collcollate,''),'_','-')) NOT IN ('C','POSIX','C.UTF-8','C.UTF8') "
+                + "OR UPPER(REPLACE(COALESCE(co.collctype,''),'_','-')) NOT IN ('C','POSIX','C.UTF-8','C.UTF8')) "
+                + "LIMIT 1";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(columnCollation)) {
+            if (rs.next()) {
+                throw new SQLException("PostgreSQL column " + rs.getString(1) + "." + rs.getString(2)
+                        + " uses non-bytewise collation " + rs.getString(3) + " ("
+                        + rs.getString(4) + "/" + rs.getString(5)
+                        + "); SQLite-compatible bytewise text semantics are required.");
+            }
+        }
+    }
+
     private void verifyPostgreSqlConstraints(Connection connection) throws SQLException {
         verifyNoUnexpectedUniqueIndexes(connection);
         String invalidIndex = "SELECT i.relname FROM pg_index x "
@@ -808,20 +848,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
              java.sql.ResultSet rs = statement.executeQuery(invalidIndex)) {
             if (rs.next()) throw new SQLException("PostgreSQL contains an invalid or not-ready index: " + rs.getString(1));
         }
-        String nondeterministicCollation = "SELECT c.relname,a.attname,co.collname FROM pg_attribute a "
-                + "JOIN pg_class c ON c.oid=a.attrelid "
-                + "JOIN pg_namespace n ON n.oid=c.relnamespace "
-                + "JOIN pg_collation co ON co.oid=a.attcollation "
-                + "WHERE n.nspname=current_schema() AND a.attnum>0 AND NOT a.attisdropped "
-                + "AND NOT co.collisdeterministic LIMIT 1";
-        try (Statement statement = connection.createStatement();
-             java.sql.ResultSet rs = statement.executeQuery(nondeterministicCollation)) {
-            if (rs.next()) {
-                throw new SQLException("PostgreSQL column " + rs.getString(1) + "." + rs.getString(2)
-                        + " uses nondeterministic collation " + rs.getString(3)
-                        + "; case-sensitive deterministic equality is required.");
-            }
-        }
+        verifyPostgreSqlTextSemantics(connection);
         String sql = "SELECT conname FROM pg_constraint "
                 + "WHERE connamespace = current_schema()::regnamespace "
                 + "AND NOT convalidated LIMIT 1";
