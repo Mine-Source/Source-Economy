@@ -33,10 +33,16 @@ public final class JoinListener implements Listener {
                 Sql.exec(tx, "UPDATE players SET last_seen=? WHERE uuid=? AND last_seen<?",
                         now, uuid, now - 30_000L);
                 if (clustered) {
-                    // A periodic heartbeat may refresh only the server that currently owns
-                    // the player's presence row; it must never steal a newer join on another node.
-                    Sql.exec(tx, "UPDATE cluster_player_presence SET heartbeat_at=? WHERE player_uuid=? AND server_id=?",
+                    // Refresh only our current ownership. If the row disappeared during a
+                    // transfer/recovery, insert it only when absent; never overwrite another node.
+                    int refreshed = Sql.exec(tx,
+                            "UPDATE cluster_player_presence SET heartbeat_at=? WHERE player_uuid=? AND server_id=?",
                             now, uuid, serverId);
+                    if (refreshed == 0) {
+                        Sql.execIgnore(tx,
+                                "INSERT INTO cluster_player_presence(player_uuid,server_id,heartbeat_at) VALUES(?,?,?)",
+                                "player_uuid", uuid, serverId, now);
+                    }
                 }
             }
             return null;
