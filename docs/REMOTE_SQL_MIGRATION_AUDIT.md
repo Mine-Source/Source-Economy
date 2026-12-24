@@ -75,7 +75,7 @@ Estas correcciones son de código y auditoría estática; no habilitan MySQL/Mar
 
 ### Verificación de integridad del esquema remoto
 
-El preflight remoto ahora compara las claves foráneas presentes con un inventario derivado de las migraciones y rechaza relaciones faltantes. MySQL/MariaDB también deben mantener `foreign_key_checks` activo; además se verifica InnoDB, compatibilidad de tipos/collations en las columnas referenciadas y ausencia de índices únicos por prefijo o sobre TEXT. PostgreSQL comprueba constraints validadas, índices válidos, triggers activos y su tabla/función esperadas.
+El preflight remoto compara las claves foráneas con el inventario de migraciones. En PostgreSQL también verifica las acciones `ON DELETE`/`ON UPDATE`, rechaza constraints diferibles, índices no válidos/no listos/no vivos, Row-Level Security y triggers adicionales o ausentes; compara la definición del evento y el cuerpo de cada función de integridad preservando el contenido de literales. La comparación de índices conserva la dirección `DESC`, expresiones `NOCASE` y el contenido de identificadores/literales entre comillas. MySQL/MariaDB también deben mantener `foreign_key_checks` activo; además se verifica InnoDB, compatibilidad de tipos/collations en las columnas referenciadas y ausencia de índices únicos por prefijo o sobre TEXT.
 
 ## Estado operativo
 
