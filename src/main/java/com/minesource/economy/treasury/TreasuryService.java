@@ -2,6 +2,7 @@ package com.minesource.economy.treasury;
 
 import com.minesource.economy.core.Acct;
 import com.minesource.economy.core.ClusterJobGuard;
+import com.minesource.economy.core.ClusterEvents;
 import com.minesource.economy.core.Alerts;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
@@ -339,12 +340,17 @@ public final class TreasuryService {
             Sql.exec(tx, "INSERT INTO rewards(name,trigger_type,trigger_key,currency,amount,source,cooldown_sec,active) VALUES(?,?,?,?,?,?,?,1)",
                     safeName, safeTrigger, safeKey, safeCurrency, scaled, safeSource, safeCooldown);
             Audit.log(tx, actor, "reward.create", safeName, safeTrigger + ":" + safeKey);
+            ClusterEvents.publish(tx, pl, "TREASURY_REWARDS_RELOAD", "");
             return null;
         }).thenCompose(v -> reloadRewards());
     }
 
     public CompletableFuture<Void> toggleReward(long id) {
-        return pl.db().tx(tx -> { Sql.exec(tx, "UPDATE rewards SET active=1-active WHERE id=?", id); return null; }).thenCompose(v -> reloadRewards());
+        return pl.db().tx(tx -> {
+            Sql.exec(tx, "UPDATE rewards SET active=1-active WHERE id=?", id);
+            ClusterEvents.publish(tx, pl, "TREASURY_REWARDS_RELOAD", "");
+            return null;
+        }).thenCompose(v -> reloadRewards());
     }
 
     public CompletableFuture<Void> deleteReward(Player p, long id) {
@@ -353,6 +359,7 @@ public final class TreasuryService {
             Sql.exec(tx, "DELETE FROM reward_cooldowns WHERE reward_id=?", id);
             Sql.exec(tx, "DELETE FROM rewards WHERE id=?", id);
             Audit.log(tx, actor, "reward.delete", String.valueOf(id), "");
+            ClusterEvents.publish(tx, pl, "TREASURY_REWARDS_RELOAD", "");
             return null;
         }).thenRun(() -> rewardCooldown.keySet().removeIf(k -> k.startsWith(id + ":")))
                 .thenCompose(v -> reloadRewards());
