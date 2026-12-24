@@ -37,6 +37,7 @@ public final class Db {
     private final ThreadPoolExecutor backupExec;
     private final int writeQueueCapacity;
     private final int readQueueCapacity;
+    private final int backupKeep;
     private final AtomicLong taskSequence = new AtomicLong();
     private final AtomicLong lastHealthWarningAt = new AtomicLong();
     private final AtomicLong lastReportedRejectedWrites = new AtomicLong();
@@ -125,6 +126,7 @@ public final class Db {
         int readThreads = Math.max(1, Math.min(4, plugin.getConfig().getInt("database.read-threads", 2)));
         this.writeQueueCapacity = writeCapacity;
         this.readQueueCapacity = readCapacity;
+        this.backupKeep = Math.max(1, Math.min(100, plugin.getConfig().getInt("database.backup.keep", 20)));
         this.exec = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
                 new BoundedPriorityQueue(writeCapacity), r -> {
                     Thread t = new Thread(r, "SourceEconomy-DB-Writer");
@@ -608,7 +610,7 @@ public final class Db {
     }
 
     private void rotate() {
-        int keep = Math.max(1, Math.min(100, plugin.getConfig().getInt("database.backup.keep", 20)));
+        int keep = backupKeep;
         File[] files = backupDir().listFiles((d, n) -> n.endsWith(".db"));
         if (files == null || files.length <= keep) return;
         Arrays.sort(files, Comparator.comparingLong(File::lastModified));
