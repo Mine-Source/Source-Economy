@@ -137,6 +137,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
             verifyCheckConstraintEnforcement(connection);
             verifyForeignKeyEnforcement(connection);
+        } else if (dialect() == SqlDialect.POSTGRESQL) {
+            verifyPostgreSqlTriggerEnforcement(connection);
         }
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
         if (connection.getTransactionIsolation() != Connection.TRANSACTION_READ_COMMITTED) {
@@ -261,6 +263,16 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
              java.sql.ResultSet rs = statement.executeQuery("SELECT @@SESSION.foreign_key_checks")) {
             if (!rs.next() || rs.getInt(1) != 1) {
                 throw new SQLException(id() + " has foreign-key enforcement disabled for this session.");
+            }
+        }
+    }
+
+    private void verifyPostgreSqlTriggerEnforcement(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery("SHOW session_replication_role")) {
+            if (!rs.next() || !"origin".equalsIgnoreCase(rs.getString(1))) {
+                throw new SQLException("PostgreSQL session_replication_role must be 'origin'; "
+                        + "replica mode can bypass Source Economy integrity triggers.");
             }
         }
     }
