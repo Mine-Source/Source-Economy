@@ -45,6 +45,21 @@ public final class ClusterNodeStore {
         }
     }
 
+    /** Checks whether this process still owns a fresh ONLINE node identity before a cluster job starts. */
+    static boolean isCurrentInstance(Tx tx, String serverId, String instanceId,
+                                     long now, long staleAfterMillis) throws SQLException {
+        if (tx == null || serverId == null || instanceId == null || now < 0
+                || staleAfterMillis < 5_000L || staleAfterMillis > 300_000L) {
+            throw new IllegalArgumentException("Invalid cluster node ownership check");
+        }
+        NodeSession current = Sql.one(tx,
+                "SELECT instance_id,heartbeat_at,state FROM cluster_nodes WHERE server_id=?",
+                rs -> new NodeSession(rs.getString(1), rs.getLong(2), rs.getString(3)), serverId);
+        long staleBefore = Math.max(0L, now - staleAfterMillis);
+        return current != null && instanceId.equals(current.instanceId())
+                && "ONLINE".equals(current.state()) && current.heartbeatAt() >= staleBefore;
+    }
+
     private record NodeSession(String instanceId, long heartbeatAt, String state) {}
 
     /** Ensures the producer is included before its first heartbeat without stealing another process's identity. */
