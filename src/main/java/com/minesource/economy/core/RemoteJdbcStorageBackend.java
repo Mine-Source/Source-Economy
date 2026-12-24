@@ -625,25 +625,32 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private void verifyRequiredCheckConstraints(Connection connection) throws SQLException {
-        java.util.Map<String, java.util.Set<String>> actual = new java.util.HashMap<>();
-        String query = "SELECT c.relname,con.conname FROM pg_constraint con "
+        java.util.Map<String, java.util.List<String>> actual = new java.util.HashMap<>();
+        String query = "SELECT c.relname,con.conname,"
+                + "COALESCE(string_agg(a.attname, ',' ORDER BY k.ordinality),'') "
+                + "FROM pg_constraint con "
                 + "JOIN pg_class c ON c.oid=con.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace "
-                + "WHERE n.nspname=current_schema() AND con.contype='c'";
+                + "LEFT JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS k(attnum,ordinality) ON TRUE "
+                + "LEFT JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.attnum "
+                + "WHERE n.nspname=current_schema() AND con.contype='c' "
+                + "GROUP BY c.relname,con.conname";
         try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
             while (rs.next()) {
                 String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
                 String name = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
-                actual.computeIfAbsent(table, ignored -> new java.util.HashSet<>()).add(name);
+                String columnList = rs.getString(3);
+                java.util.List<String> columns = columnList == null || columnList.isBlank() ? java.util.List.of()
+                        : java.util.Arrays.stream(columnList.split(","))
+                                .map(value -> value.toLowerCase(java.util.Locale.ROOT)).toList();
+                actual.put(table + "." + name, columns);
             }
         }
-        for (java.util.Map.Entry<String, java.util.Set<String>> expected
-                : Migrations.expectedCheckConstraintNames().entrySet()) {
-            java.util.Set<String> tableConstraints = actual.getOrDefault(expected.getKey(), java.util.Set.of());
-            for (String name : expected.getValue()) {
-                if (!tableConstraints.contains(name)) {
-                    throw new SQLException("PostgreSQL is missing required CHECK constraint '"
-                            + expected.getKey() + "." + name + "'.");
-                }
+        for (Migrations.CheckConstraint expected : Migrations.expectedCheckConstraints()) {
+            String key = expected.table() + "." + expected.name();
+            java.util.List<String> actualColumns = actual.get(key);
+            if (!expected.columns().equals(actualColumns)) {
+                throw new SQLException("PostgreSQL CHECK constraint is missing or references different columns: "
+                        + key + " (expected " + expected.columns() + ", found " + actualColumns + ").");
             }
         }
     }
