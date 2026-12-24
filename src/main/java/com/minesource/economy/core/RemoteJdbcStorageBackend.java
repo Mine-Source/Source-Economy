@@ -753,7 +753,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
 
     private static boolean mysqlTypeMatches(String expected, String actual) {
         return switch (expected) {
-            case "text" -> java.util.Set.of("char", "varchar", "tinytext", "text", "mediumtext", "longtext").contains(actual);
+            case "text" -> java.util.Set.of("varchar", "text", "mediumtext", "longtext").contains(actual);
             case "bigint" -> "bigint".equals(actual);
             case "double precision" -> "double".equals(actual);
             default -> false;
