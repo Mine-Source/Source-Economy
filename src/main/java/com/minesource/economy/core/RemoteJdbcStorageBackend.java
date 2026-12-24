@@ -828,7 +828,27 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
     }
 
+    private void verifyPostgreSqlPermanentTables(Connection connection) throws SQLException {
+        java.util.Set<String> pluginTables = Migrations.expectedPostgreSqlColumnDefinitions().keySet();
+        String query = "SELECT c.relname,c.relkind,c.relpersistence FROM pg_class c "
+                + "JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema()";
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                if (!pluginTables.contains(table)) continue;
+                String kind = rs.getString(2);
+                String persistence = rs.getString(3);
+                if (!"r".equals(kind) || !"p".equals(persistence)) {
+                    throw new SQLException("PostgreSQL plugin table " + table
+                            + " must be a permanent logged ordinary table (relkind=r, relpersistence=p); found "
+                            + kind + "/" + persistence + ".");
+                }
+            }
+        }
+    }
+
     private void verifyPostgreSqlConstraints(Connection connection) throws SQLException {
+        verifyPostgreSqlPermanentTables(connection);
         verifyNoUnexpectedUniqueIndexes(connection);
         String invalidIndex = "SELECT i.relname FROM pg_index x "
                 + "JOIN pg_class i ON i.oid=x.indexrelid "
