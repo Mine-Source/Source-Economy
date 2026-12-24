@@ -155,6 +155,7 @@ public final class PShopService {
         }
         ItemStack normalized = tmpl.clone();
         normalized.setAmount(1);
+        int maxItems = Math.max(1, Math.min(500, maxItems));
         CompletableFuture<Void> f = pl.db().tx(tx -> {
             Shop s = load(tx, shopId);
             if (!canManage(tx, s, id)) throw new EcoException("no-permission");
@@ -186,6 +187,7 @@ public final class PShopService {
         if (operationId == null || operationId.isBlank() || operationId.length() > 96) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        BigDecimal commissionPercent = Money.dec(pl.getConfig().getString("playershops.commission-percent", "2"), BigDecimal.ZERO);
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("PSHOP_WITHDRAW", id.toString(),
                     Long.toString(itemId), Integer.toString(qty), Boolean.toString(removeEntry));
@@ -255,7 +257,7 @@ public final class PShopService {
             if (owner.equals(id)) throw new EcoException("pshop-own");
             if (i.stock() < qty) throw new EcoException("out-of-stock");
             BigDecimal total = Money.scale(s.currency(), i.price().multiply(BigDecimal.valueOf(qty)));
-            BigDecimal comm = Money.dec(pl.getConfig().getString("playershops.commission-percent", "2"), BigDecimal.ZERO);
+            BigDecimal comm = commissionPercent;
             Ledger.Settlement settlement = Ledger.settleOnceResult(tx, Acct.player(id), Acct.player(owner),
                     s.currency(), total, comm, "INCOME", owner, "PSHOP_SALE",
                     s.name() + ": " + i.itemName() + " x" + qty, operationId + ":payment");
