@@ -386,7 +386,9 @@ public final class Db {
     private void enforceClusterWriteIdentity(Tx tx) throws SQLException {
         if (!plugin.clusterEnabled()) return;
         String instanceId = plugin.clusterInstanceId();
-        if (instanceId == null) return; // Startup journal recovery and seed writes before node claim are independently idempotent.
+        if (instanceId == null) {
+            throw new SQLException("Shared database writes are blocked until this process claims its cluster node identity.");
+        }
         if (!plugin.clusterOperationsReady() && !plugin.clusterStartupWritesAllowed()) {
             throw new SQLException("Shared database writes are paused until this node completes cluster cache recovery.");
         }
