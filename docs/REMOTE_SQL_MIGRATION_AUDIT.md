@@ -106,7 +106,7 @@ Para PostgreSQL se conserva el predicado parcial original. Para MySQL/MariaDB se
 - `printf('%064d',0)`: literal determinista de 64 ceros; no requiere función de formato.
 - `MAX(ts,1)` y `MAX(created,1)`: PostgreSQL usa `CASE` + `GREATEST` para preservar el `NULL` de SQLite; MySQL/MariaDB pueden usar `GREATEST`, que también devuelve `NULL` si algún argumento es `NULL`. No confundir estas llamadas escalares de dos argumentos con la agregación SQL `MAX(expression)`.
 - `||` para construir los tombstones legacy: PostgreSQL/SQLite lo conservan; el helper `SqlDialect.concat` emite `CONCAT` en MySQL/MariaDB para evitar depender de `PIPES_AS_CONCAT`.
-- `COLLATE NOCASE` en el índice de jugadores: debe reemplazarse por una collation case-insensitive compatible con el charset/collation configurado en cada motor o por una clave normalizada determinista. No se debe cambiar la unicidad de nombres sin auditar datos existentes.
+- `COLLATE NOCASE` en el índice de jugadores: PostgreSQL conserva el plegado ASCII con `LOWER(name COLLATE "C")`; `SqlDialect.lower(...)` genera la misma semántica en consultas SQLite/PostgreSQL. MySQL/MariaDB permanecen bloqueados: el helper falla de forma explícita hasta implementar un plegado ASCII equivalente, sin asumir que `LOWER` Unicode coincide con SQLite.
 
 Estas traducciones son decisiones de implementación documentadas; aún no están implementadas ni ejecutadas contra servidores reales.
 
