@@ -64,8 +64,10 @@ public final class ClusterNodeStore {
                 rs -> new NodeSession(rs.getString(1), rs.getLong(2), rs.getString(3)), serverId);
         if (previous == null) throw new SQLException("Cluster node row disappeared while claiming its identity.");
         String owner = previous.instanceId() == null ? "" : previous.instanceId();
-        assertCompatibleVersion(tx, serverId, pluginVersion, now, staleAfterMillis, !owner.equals(instanceId));
-        long staleBefore = Math.max(0L, now - staleAfterMillis);
+        long effectiveNow = Sql.now(tx);
+        if (effectiveNow < startedAt) throw new SQLException("Database clock moved backwards during cluster heartbeat.");
+        assertCompatibleVersion(tx, serverId, pluginVersion, effectiveNow, staleAfterMillis, !owner.equals(instanceId));
+        long staleBefore = Math.max(0L, effectiveNow - staleAfterMillis);
         boolean previousOwnerActive = "ONLINE".equals(previous.state()) || "DRAINING".equals(previous.state());
         if (!owner.isBlank() && !owner.equals(instanceId)
                 && previousOwnerActive && previous.heartbeatAt() >= staleBefore) {
@@ -73,7 +75,7 @@ public final class ClusterNodeStore {
                     + serverId + "'; assign a unique server-id to each Minecraft instance.");
         }
         if (Sql.exec(tx, "UPDATE cluster_nodes SET started_at=?,heartbeat_at=?,state=?,metadata=?,instance_id=? "
-                        + "WHERE server_id=?", startedAt, now, state, pluginVersion, instanceId, serverId) != 1) {
+                        + "WHERE server_id=?", startedAt, effectiveNow, state, pluginVersion, instanceId, serverId) != 1) {
             throw new SQLException("Could not claim cluster node identity for " + serverId);
         }
     }
