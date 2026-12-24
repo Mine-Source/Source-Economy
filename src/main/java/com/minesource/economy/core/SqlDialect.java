@@ -59,12 +59,12 @@ public enum SqlDialect {
         return "(" + String.join(" || ", expressions) + ")";
     }
 
-    String castText(String expression) {
+    public String castText(String expression) {
         requireExpression(expression);
         return "CAST(" + expression + (this == MYSQL || this == MARIADB ? " AS CHAR)" : " AS TEXT)");
     }
 
-    String castInteger(String expression) {
+    public String castInteger(String expression) {
         requireExpression(expression);
         return "CAST(" + expression + (this == MYSQL || this == MARIADB ? " AS SIGNED)" : " AS INTEGER)");
     }
