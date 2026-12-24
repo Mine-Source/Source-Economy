@@ -46,6 +46,28 @@ final class PostgreSqlMigrationDialect {
         return Map.copyOf(tables);
     }
 
+    record TriggerDefinition(String table, String timing, String event) {}
+
+    static Map<String, TriggerDefinition> collectTriggerDefinitions(String[][] steps) throws SQLException {
+        Map<String, TriggerDefinition> definitions = new HashMap<>();
+        for (String[] step : steps) {
+            for (String sql : step) {
+                Matcher matcher = TRIGGER.matcher(sql);
+                if (!matcher.matches()) continue;
+                String name = matcher.group(1);
+                TriggerDefinition definition = new TriggerDefinition(
+                        matcher.group(4),
+                        matcher.group(2).replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT),
+                        matcher.group(3).replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT));
+                TriggerDefinition previous = definitions.putIfAbsent(name, definition);
+                if (previous != null && !previous.equals(definition)) {
+                    throw new SQLException("Trigger name is reused with a different definition: " + name);
+                }
+            }
+        }
+        return Map.copyOf(definitions);
+    }
+
     static List<String> translate(String sql, Map<String, String> triggerTables) throws SQLException {
         Matcher trigger = TRIGGER.matcher(sql);
         if (trigger.matches()) return translateTrigger(trigger);
