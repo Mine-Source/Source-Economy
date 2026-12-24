@@ -38,6 +38,8 @@ public class SourceEconomyPlugin extends JavaPlugin {
     private final Map<String, List<BukkitTask>> moduleTasks = new LinkedHashMap<>();
     private String startingModule;
     private volatile long configuredClusterHeartbeatMillis = 15_000L;
+    private volatile boolean configuredClusterEnabled;
+    private volatile String configuredClusterServerId = "node";
 
     public static SourceEconomyPlugin get() { return instance; }
 
@@ -58,7 +60,13 @@ public class SourceEconomyPlugin extends JavaPlugin {
         long seconds = Math.max(5L, Math.min(30L,
                 getConfig().getLong("database.cluster.heartbeat-seconds", 15L)));
         configuredClusterHeartbeatMillis = seconds * 1_000L;
+        configuredClusterEnabled = getConfig().getBoolean("database.cluster.enabled", false);
+        String serverId = getConfig().getString("database.cluster.server-id", "node");
+        configuredClusterServerId = serverId == null ? "node" : serverId.trim();
     }
+
+    boolean clusterEnabled() { return configuredClusterEnabled; }
+    String clusterServerId() { return configuredClusterServerId; }
     public AdminHub hub() { return hub; }
     public Map<String, Module> modules() { return modules; }
 
