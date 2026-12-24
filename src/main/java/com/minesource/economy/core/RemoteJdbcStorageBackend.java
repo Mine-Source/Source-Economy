@@ -112,6 +112,29 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
     }
 
+    private void verifyStrictSqlMode(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery("SELECT @@SESSION.sql_mode")) {
+            if (!rs.next()) throw new SQLException(id() + " did not return the active SQL mode.");
+            String mode = rs.getString(1);
+            boolean strict = false;
+            if (mode != null) {
+                for (String entry : mode.split(",")) {
+                    String normalized = entry.trim();
+                    if ("STRICT_TRANS_TABLES".equalsIgnoreCase(normalized)
+                            || "STRICT_ALL_TABLES".equalsIgnoreCase(normalized)) {
+                        strict = true;
+                        break;
+                    }
+                }
+            }
+            if (!strict) {
+                throw new SQLException(id() + " requires STRICT_TRANS_TABLES or STRICT_ALL_TABLES "
+                        + "to reject silent truncation/coercion of persisted economy values.");
+            }
+        }
+    }
+
     private static int firstPatchVersion(String version, int major, int minor) {
         if (version == null) return -1;
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
@@ -137,6 +160,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
             verifyCheckConstraintEnforcement(connection);
             verifyForeignKeyEnforcement(connection);
+            verifyStrictSqlMode(connection);
         } else if (dialect() == SqlDialect.POSTGRESQL) {
             verifyPostgreSqlTriggerEnforcement(connection);
         }
