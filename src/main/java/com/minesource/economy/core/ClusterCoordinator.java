@@ -278,6 +278,31 @@ final class ClusterCoordinator {
                 retry(delivery, Db.unwrap(preparationFailure));
                 return;
             }
+            dispatchPrepared(delivery);
+        });
+    }
+
+    private void dispatchPrepared(OutboxStore.Delivery delivery) {
+        if (!readyForDispatch.get() || stopped.get()) {
+            polling.set(false);
+            return;
+        }
+        plugin.db().txCritical(tx -> {
+            long now = Sql.now(tx);
+            return OutboxStore.renewForConsumer(tx, delivery.event().eventId(),
+                    delivery.consumerId(), instanceId, now, leaseMillis);
+        }).whenComplete((renewed, renewalFailure) -> {
+            if (renewalFailure != null) {
+                retry(delivery, Db.unwrap(renewalFailure));
+                return;
+            }
+            if (!Boolean.TRUE.equals(renewed)) {
+                polling.set(false);
+                plugin.getLogger().warning("Cluster outbox lease was lost before dispatch: "
+                        + delivery.event().eventId());
+                continueDrain();
+                return;
+            }
             try {
                 Tasks.syncOrThrow(() -> {
                     if (!readyForDispatch.get() || stopped.get()) {
@@ -300,8 +325,6 @@ final class ClusterCoordinator {
                                             plugin.getLogger().warning("Cluster outbox lease was lost before acknowledgement: "
                                                     + delivery.event().eventId());
                                         }
-                                        // Drain a bounded burst; then yield to economic writes and
-                                        // let the one-second timer resume any remaining backlog.
                                         continueDrain();
                                     }
                                 });
