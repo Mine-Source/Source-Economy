@@ -253,7 +253,7 @@ public final class OutboxStore {
             Sql.exec(tx, "UPDATE cluster_outbox SET state='DELIVERED',delivered_at=? "
                             + "WHERE event_id=? AND NOT EXISTS(SELECT 1 FROM cluster_outbox_deliveries "
                             + "WHERE event_id=? AND state<>'DELIVERED')",
-                    now, eventId, eventId);
+                    effectiveNow, eventId, eventId);
         }
         return changed == 1;
     }
