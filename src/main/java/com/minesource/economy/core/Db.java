@@ -387,9 +387,8 @@ public final class Db {
         if (!plugin.clusterEnabled()) return;
         String instanceId = plugin.clusterInstanceId();
         if (instanceId == null) return; // Startup writes before the coordinator claims its node row are idempotent seeds only.
-        long now = Sql.now(tx);
         if (!ClusterNodeStore.lockCurrentInstance(tx, plugin.clusterServerId(), instanceId,
-                now, plugin.clusterOnlineWindowMillis())) {
+                plugin.clusterOnlineWindowMillis())) {
             throw new SQLException("This Source Economy process no longer owns a fresh ONLINE cluster identity; write rejected.");
         }
     }
