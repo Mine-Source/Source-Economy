@@ -66,7 +66,8 @@ public enum SqlDialect {
 
     public String castInteger(String expression) {
         requireExpression(expression);
-        return "CAST(" + expression + (this == MYSQL || this == MARIADB ? " AS SIGNED)" : " AS INTEGER)");
+        return "CAST(" + expression + (this == MYSQL || this == MARIADB ? " AS SIGNED)"
+                : this == POSTGRESQL ? " AS BIGINT)" : " AS INTEGER)");
     }
 
     /** ASCII-compatible case folding matching SQLite NOCASE/LOWER semantics. */
