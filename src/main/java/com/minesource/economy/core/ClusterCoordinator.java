@@ -148,6 +148,9 @@ final class ClusterCoordinator {
             if (failure != null) {
                 heartbeatGeneration.incrementAndGet();
                 heartbeatHealthy.set(false);
+                // Never serve a cached balance snapshot while this node cannot prove
+                // that it still owns the shared database identity.
+                Ledger.CACHE.clear();
                 markNotReady();
                 Throwable cause = Db.unwrap(failure);
                 plugin.getLogger().log(Level.WARNING, "Cluster heartbeat failed", cause);
