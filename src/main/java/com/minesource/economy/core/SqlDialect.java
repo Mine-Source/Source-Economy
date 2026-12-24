@@ -76,7 +76,7 @@ public enum SqlDialect {
             throw new IllegalStateException("ASCII-compatible case folding is not yet ported to MySQL/MariaDB.");
         }
         return this == POSTGRESQL
-                ? "LOWER(" + expression + " COLLATE \\"C\\")"
+                ? "LOWER(" + expression + " COLLATE \"C\")"
                 : "LOWER(" + expression + ")";
     }
 
