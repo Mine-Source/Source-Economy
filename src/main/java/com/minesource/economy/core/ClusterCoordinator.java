@@ -176,8 +176,9 @@ final class ClusterCoordinator {
                 plugin.getLogger().log(Level.WARNING, "Cluster heartbeat failed", cause);
                 if (cause instanceof java.sql.SQLException sqlFailure
                         && sqlFailure.getMessage() != null
-                        && (sqlFailure.getMessage().contains("Duplicate active database.cluster.server-id")
-                        || sqlFailure.getMessage().contains("Cluster version mismatch"))) {
+                        && (sqlFailure.getMessage().contains("database.cluster.server-id")
+                        || sqlFailure.getMessage().contains("Cluster version mismatch")
+                        || sqlFailure.getMessage().contains("Active legacy cluster node"))) {
                     // A duplicate server-id would merge outbox consumers and presence.
                     // Stop this process rather than continue with an ambiguous cluster identity.
                     try {
