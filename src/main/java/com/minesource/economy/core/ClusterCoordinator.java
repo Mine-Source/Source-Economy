@@ -34,7 +34,7 @@ final class ClusterCoordinator {
     private BukkitTask heartbeatTask;
     private BukkitTask pollTask;
     private BukkitTask cleanupTask;
-    private RedisSignalBus redisBus;
+    private volatile RedisSignalBus redisBus;
 
     private ClusterCoordinator(SourceEconomyPlugin plugin) {
         this.plugin = plugin;
