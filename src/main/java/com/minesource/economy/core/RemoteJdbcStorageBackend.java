@@ -824,12 +824,14 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 + "WHERE n.nspname=current_schema() AND a.attnum>0 AND NOT a.attisdropped "
                 + "AND (NOT co.collisdeterministic OR (co.collprovider<>'d' AND ("
                 + "UPPER(REPLACE(COALESCE(co.collcollate,''),'_','-')) NOT IN ('C','POSIX','C.UTF-8','C.UTF8') "
-                + "OR UPPER(REPLACE(COALESCE(co.collctype,''),'_','-')) NOT IN ('C','POSIX','C.UTF-8','C.UTF8')))) "
-                + "LIMIT 1";
+                + "OR UPPER(REPLACE(COALESCE(co.collctype,''),'_','-')) NOT IN ('C','POSIX','C.UTF-8','C.UTF8'))))";
+        java.util.Set<String> pluginTables = Migrations.expectedPostgreSqlColumnDefinitions().keySet();
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(columnCollation)) {
-            if (rs.next()) {
-                throw new SQLException("PostgreSQL column " + rs.getString(1) + "." + rs.getString(2)
+            while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                if (!pluginTables.contains(table)) continue;
+                throw new SQLException("PostgreSQL column " + table + "." + rs.getString(2)
                         + " uses non-bytewise collation " + rs.getString(3) + " ("
                         + rs.getString(4) + "/" + rs.getString(5)
                         + "); SQLite-compatible bytewise text semantics are required.");
