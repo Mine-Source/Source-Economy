@@ -222,6 +222,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "AND tc.constraint_schema=ccu.constraint_schema AND tc.constraint_name=ccu.constraint_name "
                     + "AND kcu.position_in_unique_constraint=ccu.ordinal_position "
                     + "WHERE tc.constraint_type='FOREIGN KEY' AND tc.constraint_schema=current_schema() AND ccu.table_schema=current_schema()");
+            verifyPostgreSqlForeignKeyActions(connection);
             verifyRequiredCheckConstraints(connection);
             verifyPostgreSqlConstraints(connection);
         }
@@ -403,18 +404,51 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(query)) {
             while (rs.next()) {
+                actual.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT) + "."
+                        + rs.getString(2).toLowerCase(java.util.Locale.ROOT) + "->"
+                        + rs.getString(3).toLowerCase(java.util.Locale.ROOT) + "."
+                        + rs.getString(4).toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        for (Migrations.ForeignKey expected : Migrations.expectedForeignKeys()) {
+            String key = expected.table() + "." + expected.column() + "->"
+                    + expected.referencedTable() + "." + expected.referencedColumn();
+            if (!actual.contains(key)) {
+                throw new SQLException(id() + " is missing required foreign key "
+                        + expected.table() + "." + expected.column() + " -> "
+                        + expected.referencedTable() + "." + expected.referencedColumn() + ".");
+            }
+        }
+    }
+
+    private void verifyPostgreSqlForeignKeyActions(Connection connection) throws SQLException {
+        java.util.Set<Migrations.ForeignKey> actual = new java.util.HashSet<>();
+        String query = "SELECT src.relname,srcatt.attname,dst.relname,dstatt.attname,"
+                + "con.confdeltype::text,con.confupdtype::text "
+                + "FROM pg_constraint con "
+                + "JOIN pg_class src ON src.oid=con.conrelid "
+                + "JOIN pg_namespace n ON n.oid=src.relnamespace "
+                + "JOIN pg_class dst ON dst.oid=con.confrelid "
+                + "CROSS JOIN LATERAL generate_subscripts(con.conkey,1) AS k(position) "
+                + "JOIN pg_attribute srcatt ON srcatt.attrelid=src.oid AND srcatt.attnum=con.conkey[k.position] "
+                + "JOIN pg_attribute dstatt ON dstatt.attrelid=dst.oid AND dstatt.attnum=con.confkey[k.position] "
+                + "WHERE n.nspname=current_schema() AND con.contype='f'";
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
                 actual.add(new Migrations.ForeignKey(
                         rs.getString(1).toLowerCase(java.util.Locale.ROOT),
                         rs.getString(2).toLowerCase(java.util.Locale.ROOT),
                         rs.getString(3).toLowerCase(java.util.Locale.ROOT),
-                        rs.getString(4).toLowerCase(java.util.Locale.ROOT)));
+                        rs.getString(4).toLowerCase(java.util.Locale.ROOT),
+                        rs.getString(5), rs.getString(6)));
             }
         }
         for (Migrations.ForeignKey expected : Migrations.expectedForeignKeys()) {
             if (!actual.contains(expected)) {
-                throw new SQLException(id() + " is missing required foreign key "
+                throw new SQLException("PostgreSQL foreign-key actions differ from the migration definition for "
                         + expected.table() + "." + expected.column() + " -> "
-                        + expected.referencedTable() + "." + expected.referencedColumn() + ".");
+                        + expected.referencedTable() + "." + expected.referencedColumn()
+                        + " (ON DELETE " + expected.deleteAction() + ", ON UPDATE " + expected.updateAction() + ").");
             }
         }
     }
