@@ -554,7 +554,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 + "JOIN information_schema.collations co ON co.collation_name=c.collation_name "
                 + "WHERE c.table_schema=DATABASE() AND c.table_name IN " + expectedPluginTableList() + " "
                 + "AND c.collation_name IS NOT NULL "
-                + "AND (RIGHT(LOWER(c.collation_name),4)<>'_bin' OR UPPER(co.pad_attribute)<>'NO PAD') LIMIT 1";
+                + "AND (RIGHT(LOWER(c.collation_name),4)<>'_bin' OR COALESCE(UPPER(co.pad_attribute),'')<>'NO PAD') LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(sql)) {
             if (rs.next()) {
