@@ -1,9 +1,7 @@
 package com.minesource.economy.core;
 
 import java.math.BigDecimal;
-import java.sql.Connection;
 import java.sql.ResultSet;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -20,68 +18,90 @@ public final class Currencies {
 
     public Currencies(SourceEconomyPlugin plugin) { this.plugin = plugin; }
 
-    /** Startup only (blocking). Seeds from config when the table is empty. */
-    public void load(Connection c) throws Exception {
-        boolean empty;
-        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT COUNT(*) FROM currencies")) {
-            empty = rs.next() && rs.getInt(1) == 0;
-        }
-        map.clear();
-        if (empty) {
-            String def = plugin.getConfig().getString("economy.default-currency", "coins");
-            def = def == null || def.isBlank() ? "coins" : def.trim().toLowerCase(java.util.Locale.ROOT);
-            List<?> list = plugin.getConfig().getMapList("economy.currencies");
-            List<Currency> configured = new ArrayList<>();
-            for (Object o : list) {
-                if (!(o instanceof Map<?, ?> m)) continue;
-                if (m.get("id") == null) throw new IllegalArgumentException("economy.currencies contains an entry without an id");
-                String id = String.valueOf(m.get("id")).toLowerCase(java.util.Locale.ROOT);
-                String name = m.get("name") == null ? id : String.valueOf(m.get("name"));
-                String sym = m.get("symbol") == null ? "$" : String.valueOf(m.get("symbol"));
-                int dec = m.get("decimals") == null ? 2 : Integer.parseInt(String.valueOf(m.get("decimals")));
-                String sb = m.get("start-balance") == null ? "0" : String.valueOf(m.get("start-balance"));
-                boolean tr = m.get("transferable") == null || Boolean.parseBoolean(String.valueOf(m.get("transferable")));
-                Currency cur = new Currency(id, name, sym, dec, new BigDecimal(sb), tr, id.equals(def), "&e");
-                EcoException bad = validate(cur);
-                if (bad != null) throw new IllegalArgumentException("Invalid economy.currencies entry '" + id + "': " + bad.key());
-                if (map.putIfAbsent(id, cur) != null) throw new IllegalArgumentException("Duplicate currency id in economy.currencies: " + id);
-                configured.add(cur);
-            }
-            if (configured.isEmpty()) {
-                configured.add(new Currency("coins", "Monedas", "$", 2, new BigDecimal("100"), true, true, "&e"));
-            } else if (!map.containsKey(def)) {
-                throw new IllegalArgumentException("economy.default-currency '" + def + "' does not match any configured currency id");
-            }
-            for (Currency cur : configured) insert(c, plugin.db().dialect(), cur);
-        }
-        map.clear();
-        int defaultCount = 0;
-        try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT * FROM currencies ORDER BY id")) {
-            while (rs.next()) {
-                Currency cur = read(rs);
-                EcoException bad = validate(cur);
-                if (bad != null && !bad.key().equals("currency-symbol-used") && !bad.key().equals("currency-name-used")) {
-                    throw new java.sql.SQLException("Invalid persisted currency '" + cur.id() + "': " + bad.key());
+    /** Startup only (blocking). Seeds from config under a shared schema-row lock. */
+    public void load() throws Exception {
+        List<Currency> rows = plugin.db().tx(tx -> {
+            String schemaVersion = Sql.one(tx, tx.dialect().selectForUpdate(
+                            "SELECT value FROM meta WHERE key=?"),
+                    rs -> rs.getString(1), "schema_version");
+            if (schemaVersion == null) throw new java.sql.SQLException("Database schema version is missing during currency bootstrap.");
+
+            boolean empty = Sql.count(tx, "SELECT COUNT(*) FROM currencies") == 0;
+            if (empty) {
+                String def = plugin.getConfig().getString("economy.default-currency", "coins");
+                def = def == null || def.isBlank() ? "coins" : def.trim().toLowerCase(java.util.Locale.ROOT);
+                List<?> list = plugin.getConfig().getMapList("economy.currencies");
+                List<Currency> configured = new ArrayList<>();
+                Map<String, Currency> configuredMap = new ConcurrentHashMap<>();
+                for (Object o : list) {
+                    if (!(o instanceof Map<?, ?> m)) continue;
+                    if (m.get("id") == null) throw new IllegalArgumentException("economy.currencies contains an entry without an id");
+                    String id = String.valueOf(m.get("id")).toLowerCase(java.util.Locale.ROOT);
+                    String name = m.get("name") == null ? id : String.valueOf(m.get("name"));
+                    String sym = m.get("symbol") == null ? "$" : String.valueOf(m.get("symbol"));
+                    int dec = m.get("decimals") == null ? 2 : Integer.parseInt(String.valueOf(m.get("decimals")));
+                    String sb = m.get("start-balance") == null ? "0" : String.valueOf(m.get("start-balance"));
+                    boolean tr = m.get("transferable") == null || Boolean.parseBoolean(String.valueOf(m.get("transferable")));
+                    Currency currency = new Currency(id, name, sym, dec, new BigDecimal(sb), tr, id.equals(def), "&e");
+                    EcoException bad = validate(currency, configuredMap);
+                    if (bad != null) throw new IllegalArgumentException(
+                            "Invalid economy.currencies entry '" + id + "': " + bad.key());
+                    if (configuredMap.putIfAbsent(id, currency) != null) {
+                        throw new IllegalArgumentException("Duplicate currency id in economy.currencies: " + id);
+                    }
+                    configured.add(currency);
                 }
-                if (bad != null) plugin.getLogger().warning("Persisted currencies share a name or symbol ('" + cur.id()
-                        + "'); existing data is kept for compatibility. New duplicates are blocked.");
-                map.put(cur.id(), cur);
-                if (cur.isDefault()) {
-                    defaultCount++;
-                    defaultId = cur.id();
+                if (configured.isEmpty()) {
+                    configured.add(new Currency("coins", "Monedas", "$", 2, new BigDecimal("100"), true, true, "&e"));
+                } else if (!configuredMap.containsKey(def)) {
+                    throw new IllegalArgumentException("economy.default-currency '" + def
+                            + "' does not match any configured currency id");
+                }
+                for (Currency currency : configured) {
+                    Sql.exec(tx, "INSERT INTO currencies(id,name,symbol,decimals,start_balance,transferable,is_default,color) "
+                                    + "VALUES(?,?,?,?,?,?,?,?)",
+                            currency.id(), currency.name(), currency.symbol(), currency.decimals(),
+                            currency.startBalance(), currency.transferable(), currency.isDefault(), currency.color());
                 }
             }
-        }
-        if (defaultCount > 1) throw new java.sql.SQLException("More than one default currency is configured");
-        if (!map.isEmpty() && defaultCount == 0) {
-            defaultId = map.keySet().stream().sorted().findFirst().orElseThrow();
-            try (java.sql.PreparedStatement ps = c.prepareStatement("UPDATE currencies SET is_default=CASE WHEN id=? THEN 1 ELSE 0 END")) {
-                ps.setString(1, defaultId);
-                ps.executeUpdate();
+
+            List<Currency> persisted = Sql.list(tx, "SELECT * FROM currencies ORDER BY id", Currencies::read);
+            Map<String, Currency> next = new ConcurrentHashMap<>();
+            int defaults = 0;
+            for (Currency currency : persisted) {
+                EcoException invalid = validate(currency, next);
+                if (invalid != null && !invalid.key().equals("currency-symbol-used")
+                        && !invalid.key().equals("currency-name-used")) {
+                    throw new java.sql.SQLException("Invalid persisted currency '" + currency.id()
+                            + "': " + invalid.key());
+                }
+                if (invalid != null) plugin.getLogger().warning("Persisted currencies share a name or symbol ('"
+                        + currency.id() + "'); existing data is kept for compatibility. New duplicates are blocked.");
+                next.put(currency.id(), currency);
+                if (currency.isDefault()) defaults++;
             }
-            Currency chosen = map.get(defaultId);
-            map.put(defaultId, new Currency(chosen.id(), chosen.name(), chosen.symbol(), chosen.decimals(), chosen.startBalance(), chosen.transferable(), true, chosen.color()));
+            if (defaults > 1) throw new java.sql.SQLException("More than one default currency is configured");
+            if (!next.isEmpty() && defaults == 0) {
+                String chosen = next.keySet().stream().sorted().findFirst().orElseThrow();
+                Sql.exec(tx, "UPDATE currencies SET is_default=CASE WHEN id=? THEN 1 ELSE 0 END", chosen);
+                List<Currency> normalized = new ArrayList<>(persisted.size());
+                for (Currency currency : persisted) {
+                    normalized.add(new Currency(currency.id(), currency.name(), currency.symbol(), currency.decimals(),
+                            currency.startBalance(), currency.transferable(), currency.id().equals(chosen), currency.color()));
+                }
+                persisted = normalized;
+            }
+            return persisted;
+        }).get();
+
+        Map<String, Currency> loaded = new ConcurrentHashMap<>();
+        String selectedDefault = null;
+        for (Currency currency : rows) {
+            loaded.put(currency.id(), currency);
+            if (currency.isDefault()) selectedDefault = currency.id();
         }
+        map = loaded;
+        defaultId = selectedDefault == null ? "coins" : selectedDefault;
     }
 
     /** Reloads the small currency registry after a durable cluster invalidation event. */
