@@ -123,7 +123,10 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     @Override public void initialize(Connection connection, String ignored) throws SQLException {
         java.sql.DatabaseMetaData metadata = connection.getMetaData();
         verifyServerCapabilities(metadata);
-        if (dialect() == SqlDialect.MARIADB) {
+        if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
+            // Both MySQL and MariaDB expose a session switch for CHECK enforcement.
+            // Never trust server-version metadata alone: verify the live connection
+            // because a disabled session would silently weaken financial invariants.
             verifyCheckConstraintEnforcement(connection);
         }
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
