@@ -196,7 +196,10 @@ final class PostgreSqlMigrationDialect {
         if (translated.matches("(?is).*\\b(?:AUTOINCREMENT|GLOB|PRAGMA|IFNULL|RAISE\\s*\\(|sqlite_master|sqlite_sequence|last_insert_rowid\\s*\\(|changes\\s*\\(|REPLACE\\s+INTO|INSERT\\s+OR\\s+(?:ABORT|FAIL|IGNORE|REPLACE|ROLLBACK)|UPDATE\\s+OR\\s+(?:ABORT|FAIL|IGNORE|REPLACE|ROLLBACK)|DELETE\\s+OR\\s+(?:ABORT|FAIL|IGNORE|REPLACE|ROLLBACK))\\b.*")
                 || translated.matches("(?is).*\\b(?:CREATE|DROP)\\s+(?:TEMP(?:ORARY)?\\s+)?TRIGGER\\b.*")
                 || translated.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*")
-                || translated.matches("(?is).*\\bIS\\s+NOT\\s+(?!NULL\\b).*")
+                || translated.matches("(?is).*\\bIS\\s+NOT\\s+(?!(?:NULL|DISTINCT\\s+FROM)\\b).*")
+                || translated.matches("(?is).*\\bIS\\s+(?!NOT\\b|NULL\\b|TRUE\\b|FALSE\\b|UNKNOWN\\b|DISTINCT\\s+FROM\\b)[A-Za-z0-9_'\\\"(].*")
+                || translated.matches("(?is).*\\b(?:BLOB|DATETIME|TINYINT|UNSIGNED|IIF)\\b.*")
+                || translated.matches("(?is).*\\bCOLLATE\\s+(?:BINARY|RTRIM)\\b.*")
                 || translated.matches("(?is).*\\bMAX\\s*\\([^)]*,.*")
                 || translated.matches("(?is).*\\b(?:printf|julianday|strftime|unixepoch|randomblob|zeroblob|json_extract|json_each|group_concat)\\s*\\(.*")
                 || translated.matches("(?is).*\\bWITHOUT\\s+ROWID\\b.*")) {
@@ -239,7 +242,7 @@ final class PostgreSqlMigrationDialect {
                 "'" + ZERO_64 + "'");
         translated = translated.replaceAll("(?i)([A-Za-z_][A-Za-z0-9_]*)\\s+COLLATE\\s+NOCASE",
                 "LOWER($1 COLLATE \"C\")");
-        translated = translated.replaceAll("(?i)\\bIS\\s+NOT\\s+(?!NULL\\b)", "IS DISTINCT FROM");
+        translated = translated.replaceAll("(?i)\\bIS\\s+NOT\\s+(?!NULL\\b|DISTINCT\\s+FROM\\b)", "IS DISTINCT FROM");
         return translated;
     }
 
