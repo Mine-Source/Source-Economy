@@ -736,47 +736,97 @@ final class Migrations {
         }
     }
 
-    record CheckConstraint(String table, String name, List<String> columns) {}
+    record CheckConstraint(String table, String name, List<String> columns, String expression) {}
 
-    /** Required inline CHECK constraints and their referenced columns from migration DDL. */
+    /** Required inline CHECK constraints, their PostgreSQL expressions and names. */
     static List<CheckConstraint> expectedCheckConstraints() {
         java.util.Set<CheckConstraint> constraints = new java.util.LinkedHashSet<>();
+        java.util.Map<String, Integer> generatedNames = new java.util.HashMap<>();
         java.util.regex.Pattern create = java.util.regex.Pattern.compile(
                 "(?is)^\\s*CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)\\s*$");
         java.util.regex.Pattern alter = java.util.regex.Pattern.compile(
                 "(?is)^\\s*ALTER\\s+TABLE\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+ADD\\s+COLUMN\\s+([A-Za-z_][A-Za-z0-9_]*)\\b(.*)$");
         java.util.regex.Pattern check = java.util.regex.Pattern.compile("(?is)\\bCHECK\\s*\\(");
         java.util.regex.Pattern column = java.util.regex.Pattern.compile("^([A-Za-z_][A-Za-z0-9_]*)\\s+");
+        java.util.regex.Pattern explicitName = java.util.regex.Pattern.compile("(?i)\\bCONSTRAINT\\s+([A-Za-z_][A-Za-z0-9_]*)\\b");
         for (String[] step : STEPS) {
             for (String sql : step) {
                 java.util.regex.Matcher table = create.matcher(sql);
                 if (table.matches()) {
                     String tableName = table.group(1).toLowerCase(java.util.Locale.ROOT);
                     for (String definition : splitColumnDefinitions(table.group(2))) {
-                        if (!check.matcher(definition).find()) continue;
-                        java.util.regex.Matcher columnName = column.matcher(definition.trim());
+                        java.util.regex.Matcher checkMatch = check.matcher(definition);
+                        if (!checkMatch.find()) continue;
+                        String trimmed = definition.trim();
+                        if (trimmed.matches("(?is)^(?:CONSTRAINT\\s+\\w+\\s+)?CHECK\\b[\\s\\S]*")) {
+                            throw new IllegalStateException("Table-level CHECK constraints require explicit PostgreSQL mapping: " + definition);
+                        }
+                        java.util.regex.Matcher columnName = column.matcher(trimmed);
                         if (!columnName.find()) {
                             throw new IllegalStateException("Could not identify CHECK constraint column: " + definition);
                         }
-                        if (definition.trim().matches("(?is)^(?:CONSTRAINT\\s+\\w+\\s+)?CHECK\\b[\\s\\S]*")) {
-                            throw new IllegalStateException("Table-level CHECK constraints require explicit PostgreSQL mapping: " + definition);
+                        String columnValue = columnName.group(1).toLowerCase(java.util.Locale.ROOT);
+                        String expression = extractCheckExpression(definition, checkMatch.start());
+                        if (checkMatch.find()) throw new IllegalStateException("Multiple CHECK constraints in one column definition require explicit naming: " + definition);
+                        java.util.regex.Matcher named = explicitName.matcher(trimmed);
+                        String name;
+                        if (named.find()) name = named.group(1).toLowerCase(java.util.Locale.ROOT);
+                        else {
+                            String key = tableName + "." + columnValue;
+                            int suffix = generatedNames.merge(key, 1, Integer::sum) - 1;
+                            name = tableName + "_" + columnValue + "_check" + (suffix == 0 ? "" : suffix);
                         }
-                        String name = tableName + "_" + columnName.group(1).toLowerCase(java.util.Locale.ROOT) + "_check";
-                        constraints.add(new CheckConstraint(tableName, name,
-                                List.of(columnName.group(1).toLowerCase(java.util.Locale.ROOT))));
+                        constraints.add(new CheckConstraint(tableName, name, List.of(columnValue), expression));
                     }
                     continue;
                 }
                 java.util.regex.Matcher added = alter.matcher(sql);
-                if (added.matches() && check.matcher(added.group(3)).find()) {
+                if (added.matches()) {
+                    java.util.regex.Matcher checkMatch = check.matcher(added.group(3));
+                    if (!checkMatch.find()) continue;
                     String tableName = added.group(1).toLowerCase(java.util.Locale.ROOT);
-                    String columnName = added.group(2).toLowerCase(java.util.Locale.ROOT);
-                    String name = tableName + "_" + columnName + "_check";
-                    constraints.add(new CheckConstraint(tableName, name, List.of(columnName)));
+                    String columnValue = added.group(2).toLowerCase(java.util.Locale.ROOT);
+                    String expression = extractCheckExpression(added.group(3), checkMatch.start());
+                    if (checkMatch.find()) throw new IllegalStateException("Multiple CHECK constraints in one added column require explicit naming: " + sql);
+                    java.util.regex.Matcher named = explicitName.matcher(added.group(3));
+                    String name;
+                    if (named.find()) name = named.group(1).toLowerCase(java.util.Locale.ROOT);
+                    else {
+                        String key = tableName + "." + columnValue;
+                        int suffix = generatedNames.merge(key, 1, Integer::sum) - 1;
+                        name = tableName + "_" + columnValue + "_check" + (suffix == 0 ? "" : suffix);
+                    }
+                    constraints.add(new CheckConstraint(tableName, name, List.of(columnValue), expression));
                 }
             }
         }
         return List.copyOf(constraints);
+    }
+
+    private static String extractCheckExpression(String source, int checkStart) {
+        int open = source.indexOf('(', checkStart);
+        if (open < 0) throw new IllegalStateException("CHECK constraint has no opening parenthesis: " + source);
+        int depth = 0;
+        boolean singleQuoted = false;
+        boolean doubleQuoted = false;
+        for (int i = open; i < source.length(); i++) {
+            char ch = source.charAt(i);
+            if (singleQuoted) {
+                if (ch == '\'' && i + 1 < source.length() && source.charAt(i + 1) == '\'') { i++; continue; }
+                if (ch == '\'') singleQuoted = false;
+                continue;
+            }
+            if (doubleQuoted) {
+                if (ch == '"' && i + 1 < source.length() && source.charAt(i + 1) == '"') { i++; continue; }
+                if (ch == '"') doubleQuoted = false;
+                continue;
+            }
+            if (ch == '\'') singleQuoted = true;
+            else if (ch == '"') doubleQuoted = true;
+            else if (ch == '(') depth++;
+            else if (ch == ')' && --depth == 0) return source.substring(open + 1, i).trim();
+        }
+        throw new IllegalStateException("Unbalanced CHECK constraint expression: " + source);
     }
 
     static Map<String, String> expectedIndexPredicates() {
