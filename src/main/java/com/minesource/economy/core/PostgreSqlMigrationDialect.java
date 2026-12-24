@@ -101,6 +101,31 @@ final class PostgreSqlMigrationDialect {
         return Map.copyOf(bodies);
     }
 
+    /** Emulates SQLite CREATE TRIGGER IF NOT EXISTS without replacing an existing trigger function. */
+    static boolean skipExistingTriggerIfRequested(Connection connection, String sql) throws SQLException {
+        Matcher match = TRIGGER.matcher(sql);
+        if (!match.matches()) return false;
+        boolean ifNotExists = sql.matches("(?is)^\\s*CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\b[\\s\\S]*$");
+        String name = match.group(1);
+        String expectedTable = match.group(4);
+        try (java.sql.PreparedStatement statement = connection.prepareStatement(
+                "SELECT c.relname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid "
+                        + "JOIN pg_namespace n ON n.oid=c.relnamespace "
+                        + "WHERE n.nspname=current_schema() AND t.tgname=? AND NOT t.tgisinternal")) {
+            statement.setString(1, name);
+            try (java.sql.ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) return false;
+                String actualTable = rs.getString(1);
+                if (!expectedTable.equalsIgnoreCase(actualTable)) {
+                    throw new SQLException("PostgreSQL trigger '" + name + "' already exists on unexpected table '"
+                            + actualTable + "'; migration expects '" + expectedTable + "'.");
+                }
+                if (ifNotExists) return true;
+                throw new SQLException("PostgreSQL trigger '" + name + "' already exists but migration does not declare IF NOT EXISTS.");
+            }
+        }
+    }
+
     static List<String> translate(String sql, Map<String, String> triggerTables) throws SQLException {
         Matcher trigger = TRIGGER.matcher(sql);
         if (trigger.matches()) return translateTrigger(trigger);
@@ -156,7 +181,7 @@ final class PostgreSqlMigrationDialect {
 
         String createTrigger = "CREATE TRIGGER " + name + " " + timing + " " + event
                 + " ON " + table + " FOR EACH ROW EXECUTE FUNCTION " + function + "()";
-        return List.of("DROP TRIGGER IF EXISTS " + name + " ON " + table, body.toString(), createTrigger);
+        return List.of(body.toString(), createTrigger);
     }
 
     private static String sqlForTrigger(String name) {
