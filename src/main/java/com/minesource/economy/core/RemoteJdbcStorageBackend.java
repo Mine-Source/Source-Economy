@@ -322,28 +322,65 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private static String normalizeIndexPredicate(String predicate) {
-        if (predicate == null) return "";
-        String normalized = predicate.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
-        while (normalized.length() > 2 && normalized.charAt(0) == '('
-                && normalized.charAt(normalized.length() - 1) == ')') {
-            int depth = 0;
-            boolean wrapsWholeExpression = true;
-            for (int i = 0; i < normalized.length(); i++) {
-                char ch = normalized.charAt(i);
-                if (ch == '(') depth++;
-                else if (ch == ')' && --depth == 0 && i < normalized.length() - 1) {
-                    wrapsWholeExpression = false;
-                    break;
-                }
-            }
-            if (!wrapsWholeExpression || depth != 0) break;
+        String normalized = normalizeSqlFragment(predicate);
+        while (hasSingleOuterParenthesisPair(normalized)) {
             normalized = normalized.substring(1, normalized.length() - 1).trim();
         }
         return normalized;
     }
 
     private static String normalizeIndexColumn(String column) {
-        return column == null ? "" : column.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
+        return normalizeSqlFragment(column);
+    }
+
+    /** Normalize SQL keywords without changing quoted identifiers or string literals. */
+    private static String normalizeSqlFragment(String sql) {
+        if (sql == null) return "";
+        StringBuilder normalized = new StringBuilder(sql.length());
+        char quote = 0;
+        for (int i = 0; i < sql.length(); i++) {
+            char ch = sql.charAt(i);
+            if (quote != 0) {
+                normalized.append(ch);
+                if (ch == quote) {
+                    if (i + 1 < sql.length() && sql.charAt(i + 1) == quote) {
+                        normalized.append(sql.charAt(++i));
+                    } else {
+                        quote = 0;
+                    }
+                }
+            } else if (ch == '\'' || ch == '"') {
+                quote = ch;
+                normalized.append(ch);
+            } else if (Character.isWhitespace(ch)) {
+                if (normalized.length() > 0 && normalized.charAt(normalized.length() - 1) != ' ') normalized.append(' ');
+            } else {
+                normalized.append(Character.toLowerCase(ch));
+            }
+        }
+        return normalized.toString().trim();
+    }
+
+    private static boolean hasSingleOuterParenthesisPair(String expression) {
+        if (expression.length() < 2 || expression.charAt(0) != '('
+                || expression.charAt(expression.length() - 1) != ')') return false;
+        int depth = 0;
+        char quote = 0;
+        for (int i = 0; i < expression.length(); i++) {
+            char ch = expression.charAt(i);
+            if (quote != 0) {
+                if (ch == quote) {
+                    if (i + 1 < expression.length() && expression.charAt(i + 1) == quote) i++;
+                    else quote = 0;
+                }
+                continue;
+            }
+            if (ch == '\'' || ch == '"') quote = ch;
+            else if (ch == '(') depth++;
+            else if (ch == ')' && --depth == 0 && i < expression.length() - 1) return false;
+            if (depth < 0) return false;
+        }
+        return depth == 0 && quote == 0;
     }
 
     private void verifyRequiredIndexColumns(Connection connection, String query) throws SQLException {
