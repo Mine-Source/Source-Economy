@@ -5,6 +5,7 @@ import com.minesource.economy.company.CompanyModels.Member;
 import com.minesource.economy.company.CompanyModels.Product;
 import com.minesource.economy.core.Acct;
 import com.minesource.economy.core.ClusterEvents;
+import com.minesource.economy.core.ClusterNodeStore;
 import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
@@ -322,6 +323,7 @@ public final class CompanyService {
         List<Map<?, ?>> defs = pl.getConfig().getMapList("companies.defaults");
         boolean[] cacheChanged = {false};
         pl.db().tx(tx -> {
+            ClusterNodeStore.lockBootstrap(tx);
             for (Map<?, ?> d : defs) {
                 String id = String.valueOf(d.get("id")).trim().toLowerCase(java.util.Locale.ROOT);
                 final String ticker = String.valueOf(d.get("ticker")).trim().toUpperCase(java.util.Locale.ROOT);
