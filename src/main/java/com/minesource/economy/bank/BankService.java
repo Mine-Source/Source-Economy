@@ -84,7 +84,7 @@ public final class BankService {
                 Ledger.transferLinked(tx, Acct.player(owner), Acct.TREASURY, currency, fee,
                         "BANK_FEE", name, operationId);
             }
-            Long mx = Sql.one(tx, "SELECT MAX(CAST(SUBSTR(id,2) AS INTEGER)) FROM bank_accounts", rs -> rs.getLong(1));
+            Long mx = Sql.one(tx, "SELECT MAX(" + tx.dialect().castInteger("SUBSTR(id,2)") + ") FROM bank_accounts", rs -> rs.getLong(1));
             String id = "B" + ((mx == null || mx < 1000 ? 1000 : mx) + 1);
             Sql.exec(tx, "INSERT INTO bank_accounts(id,name,type,owner,currency,created) VALUES(?,?,?,?,?,?)",
                     id, name, type, owner, currency, Sql.now(tx));
