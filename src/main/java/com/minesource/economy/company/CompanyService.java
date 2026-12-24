@@ -231,7 +231,7 @@ public final class CompanyService {
     }
 
     private Company load(Tx tx, String id) throws SQLException {
-        Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, id);
+        Company c = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM companies WHERE id=?"), CompanyModels::company, id);
         if (c == null || !c.active()) throw new EcoException("company-gone");
         return c;
     }
