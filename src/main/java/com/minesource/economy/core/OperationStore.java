@@ -124,8 +124,8 @@ public final class OperationStore {
                 + "\",\"kind\":\"" + jsonEscape(kind)
                 + "\",\"fingerprint\":\"" + operationFingerprint + "\"}";
         SourceEconomyPlugin activePlugin = SourceEconomyPlugin.get();
-        if (activePlugin != null && activePlugin.getConfig().getBoolean("database.cluster.enabled", false)) {
-            String serverId = activePlugin.getConfig().getString("database.cluster.server-id", "").trim();
+        if (activePlugin != null && activePlugin.clusterEnabled()) {
+            String serverId = activePlugin.clusterServerId();
             ClusterNodeStore.touchOnline(tx, serverId, completedAt);
             OutboxStore.enqueue(tx, eventId, "ECONOMIC_OPERATION", payload, completedAt, completedAt);
             OutboxStore.fanOutToOnlineNodes(tx, eventId, completedAt, activePlugin.clusterOnlineWindowMillis());
