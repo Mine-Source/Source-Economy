@@ -59,6 +59,22 @@ public enum SqlDialect {
         return "(" + String.join(" || ", expressions) + ")";
     }
 
+    String castText(String expression) {
+        requireExpression(expression);
+        return "CAST(" + expression + (this == MYSQL || this == MARIADB ? " AS CHAR)" : " AS TEXT)");
+    }
+
+    String castInteger(String expression) {
+        requireExpression(expression);
+        return "CAST(" + expression + (this == MYSQL || this == MARIADB ? " AS SIGNED)" : " AS INTEGER)");
+    }
+
+    private static void requireExpression(String expression) {
+        if (expression == null || expression.isBlank() || expression.indexOf(';') >= 0) {
+            throw new IllegalArgumentException("Invalid SQL cast expression");
+        }
+    }
+
     String selectForUpdate(String selectSql) {
         if (selectSql == null || !selectSql.stripLeading().regionMatches(true, 0, "SELECT", 0, 6)) {
             throw new IllegalArgumentException("A SELECT statement is required");
