@@ -121,9 +121,15 @@ final class ClusterCoordinator {
                         && sqlFailure.getMessage().contains("Duplicate active database.cluster.server-id")) {
                     // A duplicate server-id would merge outbox consumers and presence.
                     // Stop this process rather than continue with an ambiguous cluster identity.
-                    Tasks.sync(() -> {
-                        if (plugin.isEnabled()) plugin.getServer().getPluginManager().disablePlugin(plugin);
-                    });
+                    try {
+                        Tasks.syncOrThrow(() -> {
+                            if (plugin.isEnabled()) plugin.getServer().getPluginManager().disablePlugin(plugin);
+                        });
+                    } catch (RuntimeException schedulingFailure) {
+                        plugin.getLogger().log(Level.SEVERE,
+                                "Duplicate cluster server-id detected but plugin shutdown could not be scheduled.",
+                                schedulingFailure);
+                    }
                 }
                 return;
             }
