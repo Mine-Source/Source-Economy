@@ -1419,7 +1419,8 @@ public final class CompanyService {
             }
             Audit.log(tx, actor, "company.admin-create", cid, cleanName);
             OperationStore.complete(tx, operationId, cid);
-            tx.afterCommit(() -> currencyOf.put(cid, cur));
+            tx.afterCommit(() -> cacheCurrency(cid, cur));
+            ClusterEvents.publish(tx, pl, "COMPANY_CACHE_RELOAD", "");
             return cid;
         });
     }
