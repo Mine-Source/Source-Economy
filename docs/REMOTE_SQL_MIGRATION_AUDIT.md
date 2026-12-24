@@ -353,6 +353,8 @@ Cambios aplicados:
 - Los leases del outbox usan el UUID de proceso, no el server-id, como propietario. Claim, renovación, retry y ACK verifican la identidad actual bajo bloqueo de fila; retry y ACK rechazan leases vencidos.
 - El dispatcher renueva el lease antes de entregar el evento, comprueba la disponibilidad del clúster antes de ejecutarlo y espera a que se reconstruyan las cachés.
 - La preparación de jugadores, limpieza de presencia y recompensas de entrada se difieren hasta que la recuperación de cachés termina.
+- La recuperación por reconexión reconstruye cachés de divisas, empresas, productos/plantillas Bazaar, recompensas de tesorería, bindings de trader y showcases. Los cambios de empresas, Bazaar y recompensas publican invalidaciones transaccionales; StockModule también reconstruye la caché de empresas si CompanyModule está deshabilitado.
+- El heartbeat periódico de presencia solo renueva filas cuyo server_id todavía pertenece a ese nodo; un servidor antiguo no puede sobrescribir la presencia creada por un join más reciente en otro nodo.
 - El heartbeat registra la versión exacta del plugin. Los nodos activos con versiones distintas se rechazan; los primeros claims se serializan mediante meta.cluster:plugin-version.
 - La limpieza de mantenimiento elimina presencia de jugadores cuyo nodo está OFFLINE, no ha reclamado una instancia o dejó de renovar el heartbeat; la tarea periódica de presencia no escribe mientras la recuperación del nodo está pausada.
 - Una actualización de esquema PostgreSQL se rechaza mientras exista cualquier nodo marcado ONLINE/DRAINING. Todos los nodos deben apagarse limpiamente antes de aplicar migraciones.
