@@ -289,7 +289,7 @@ final class ClusterCoordinator {
     }
 
     private void dispatch(OutboxStore.Delivery delivery) {
-        if (!readyForDispatch.get() || stopped.get()) {
+        if (!readyForOperations()) {
             polling.set(false);
             return;
         }
@@ -317,7 +317,7 @@ final class ClusterCoordinator {
     }
 
     private void dispatchPrepared(OutboxStore.Delivery delivery) {
-        if (!readyForDispatch.get() || stopped.get()) {
+        if (!readyForOperations()) {
             polling.set(false);
             return;
         }
@@ -339,7 +339,7 @@ final class ClusterCoordinator {
             }
             try {
                 Tasks.syncOrThrow(() -> {
-                    if (!readyForDispatch.get() || stopped.get()) {
+                    if (!readyForOperations()) {
                         polling.set(false);
                         return;
                     }
