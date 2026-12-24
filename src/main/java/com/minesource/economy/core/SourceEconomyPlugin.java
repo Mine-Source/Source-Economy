@@ -40,6 +40,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
     private volatile long configuredClusterHeartbeatMillis = 15_000L;
     private volatile boolean configuredClusterEnabled;
     private volatile String configuredClusterServerId = "node";
+    private volatile String configuredLargeTransferAlert = "1000000";
 
     public static SourceEconomyPlugin get() { return instance; }
 
@@ -67,6 +68,12 @@ public class SourceEconomyPlugin extends JavaPlugin {
 
     boolean clusterEnabled() { return configuredClusterEnabled; }
     String clusterServerId() { return configuredClusterServerId; }
+    String largeTransferAlertThreshold() { return configuredLargeTransferAlert; }
+
+    private void refreshRuntimeSettings() {
+        String threshold = getConfig().getString("analytics.alerts.large-transfer", "1000000");
+        configuredLargeTransferAlert = threshold == null ? "1000000" : threshold;
+    }
     public AdminHub hub() { return hub; }
     public Map<String, Module> modules() { return modules; }
 
@@ -87,6 +94,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
         Cfg.mergeDefaults(this, "messages.yml");
         reloadConfig();
         loadClusterStartupConfig();
+        refreshRuntimeSettings();
         Msg.load(this);
         com.minesource.economy.gui.MenuCfg.load(this);
 
@@ -229,6 +237,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
         Cfg.mergeDefaults(this, "config.yml");
         Cfg.mergeDefaults(this, "messages.yml");
         reloadConfig();
+        refreshRuntimeSettings();
 
         Msg.load(this);
         com.minesource.economy.gui.MenuCfg.load(this);
