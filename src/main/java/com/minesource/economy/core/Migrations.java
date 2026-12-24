@@ -548,7 +548,12 @@ final class Migrations {
         java.util.regex.Matcher action = java.util.regex.Pattern.compile(
                 "(?i)\\bON\\s+" + operation + "\\s+(NO\\s+ACTION|RESTRICT|CASCADE|SET\\s+NULL|SET\\s+DEFAULT)\\b")
                 .matcher(definition);
-        if (!action.find()) return "a";
+        if (!action.find()) {
+            if (java.util.regex.Pattern.compile("(?i)\\bON\\s+" + operation + "\\b").matcher(definition).find()) {
+                throw new IllegalStateException("Unsupported foreign key action in migration: " + definition);
+            }
+            return "a";
+        }
         return switch (action.group(1).replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT)) {
             case "NO ACTION" -> "a";
             case "RESTRICT" -> "r";
