@@ -681,9 +681,9 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private void verifyMySqlColumnDefinitions(Connection connection) throws SQLException {
-        record ActualColumn(String type, boolean notNull, String defaultExpression, boolean identity) {}
+        record ActualColumn(String type, String columnType, boolean notNull, String defaultExpression, boolean identity) {}
         java.util.Map<String, java.util.Map<String, ActualColumn>> actual = new java.util.HashMap<>();
-        String query = "SELECT table_name,column_name,data_type,is_nullable,column_default,extra "
+        String query = "SELECT table_name,column_name,data_type,column_type,is_nullable,column_default,extra "
                 + "FROM information_schema.columns WHERE table_schema=DATABASE() "
                 + "AND table_name IN " + expectedPluginTableList();
         try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
@@ -691,12 +691,13 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
                 String column = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
                 String type = rs.getString(3).toLowerCase(java.util.Locale.ROOT);
-                boolean notNull = "NO".equalsIgnoreCase(rs.getString(4));
-                String defaultExpression = rs.getString(5);
-                String extra = rs.getString(6);
+                String columnType = rs.getString(4).toLowerCase(java.util.Locale.ROOT);
+                boolean notNull = "NO".equalsIgnoreCase(rs.getString(5));
+                String defaultExpression = rs.getString(6);
+                String extra = rs.getString(7);
                 boolean identity = extra != null && extra.toLowerCase(java.util.Locale.ROOT).contains("auto_increment");
                 actual.computeIfAbsent(table, ignored -> new java.util.HashMap<>())
-                        .put(column, new ActualColumn(type, notNull, defaultExpression, identity));
+                        .put(column, new ActualColumn(type, columnType, notNull, defaultExpression, identity));
             }
         }
         java.util.Map<String, java.util.Map<String, Migrations.PostgreSqlColumnDefinition>> expected =
@@ -710,9 +711,13 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 if (found == null) {
                     throw new SQLException(id() + " is missing column " + table.getKey() + "." + column.getKey() + ".");
                 }
-                if (!mysqlTypeMatches(definition.type(), found.type())) {
+                if (!mysqlTypeMatches(definition.type(), found.type())
+                        || found.columnType().contains("unsigned")
+                        || "text".equals(definition.type()) && found.type().equals("varchar")
+                                && !mysqlVarcharLengthAtLeast(found.columnType(), 191)) {
                     throw new SQLException(id() + " has incompatible type for " + table.getKey() + "." + column.getKey()
-                            + ": expected " + definition.type() + " but found " + found.type() + ".");
+                            + ": expected " + definition.type() + " with signed numeric/full identifier capacity but found "
+                            + found.columnType() + ".");
                 }
                 if (definition.notNull() != found.notNull()) {
                     throw new SQLException(id() + " has incompatible nullability for "
@@ -739,6 +744,11 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 }
             }
         }
+    }
+
+    private static boolean mysqlVarcharLengthAtLeast(String columnType, int minimum) {
+        java.util.regex.Matcher length = java.util.regex.Pattern.compile("(?i)^varchar\\((\\d+)\\)").matcher(columnType);
+        return length.find() && Integer.parseInt(length.group(1)) >= minimum;
     }
 
     private static boolean mysqlTypeMatches(String expected, String actual) {
