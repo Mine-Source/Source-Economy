@@ -185,7 +185,7 @@ public final class StockService {
                     throw new EcoException("operation-incomplete");
                 }
             }
-            Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
+            Company c = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM companies WHERE id=?"), CompanyModels::company, company);
             if (c == null || !c.active() || !c.listed()) throw new EcoException("stock-not-listed");
             PlaceResult result = book.place(tx, u, name, company, side, price, qty, price == null, operationId);
             String stored = result.orderId() + "|" + result.filled() + "|" + result.remaining() + "|" + result.money().toPlainString();
@@ -212,7 +212,7 @@ public final class StockService {
                 try { return new BigDecimal(previous); }
                 catch (NumberFormatException invalid) { throw new EcoException("operation-incomplete"); }
             }
-            Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
+            Company c = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM companies WHERE id=?"), CompanyModels::company, company);
             if (c == null || !c.active() || !c.listed() || c.ipoRemaining() < qty || qty <= 0) {
                 throw new EcoException("ipo-unavailable");
             }
@@ -255,7 +255,7 @@ public final class StockService {
                 if (OperationStore.result(tx, operationId) == null) throw new EcoException("operation-incomplete");
                 return null;
             }
-            Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
+            Company c = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM companies WHERE id=?"), CompanyModels::company, company);
             if (c == null || !c.active()) throw new EcoException("company-gone");
             Member m = Sql.one(tx, "SELECT * FROM company_members WHERE company=? AND uuid=?", CompanyModels::member,
                     company, u.toString());
@@ -303,7 +303,7 @@ public final class StockService {
         UUID u = p.getUniqueId();
         String cancellationPrefix = "stock-delist:" + UUID.randomUUID();
         return pl.db().tx(tx -> {
-            Company c = Sql.one(tx, "SELECT * FROM companies WHERE id=?", CompanyModels::company, company);
+            Company c = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM companies WHERE id=?"), CompanyModels::company, company);
             if (c == null || !c.active()) throw new EcoException("company-gone");
             if (!adminAllowed && !c.ceo().equals(u.toString())) throw new EcoException("no-permission");
             if (!listed) {
