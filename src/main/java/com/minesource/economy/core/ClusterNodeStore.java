@@ -125,7 +125,7 @@ public final class ClusterNodeStore {
             throw new IllegalArgumentException("Invalid cluster process identity");
         }
         return Sql.exec(tx, "UPDATE cluster_nodes SET state='OFFLINE',heartbeat_at=? "
-                        + "WHERE server_id=? AND instance_id=?",
+                        + "WHERE server_id=? AND (instance_id=? OR instance_id='')",
                 now, serverId, instanceId) == 1;
     }
 }
