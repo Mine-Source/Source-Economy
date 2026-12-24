@@ -24,5 +24,17 @@ public final class BazaarModule extends Module {
     }
 
     @Override
+    public java.util.concurrent.CompletableFuture<Void> onClusterEvent(
+            com.minesource.economy.core.ClusterOutboxEvent event) {
+        return svc != null && "BAZAAR_CACHE_RELOAD".equals(event.eventType())
+                ? svc.reloadCache() : java.util.concurrent.CompletableFuture.completedFuture(null);
+    }
+
+    @Override
+    public java.util.concurrent.CompletableFuture<Void> onClusterReconnect() {
+        return svc == null ? java.util.concurrent.CompletableFuture.completedFuture(null) : svc.reloadCache();
+    }
+
+    @Override
     public void open(Player p, Runnable back) { menus.main(p, back); }
 }
