@@ -44,6 +44,9 @@ public final class BazaarService {
 
     public BazaarService(SourceEconomyPlugin pl) {
         this.pl = pl;
+        BigDecimal commissionPercent = Money.dec(pl.getConfig().getString("bazaar.commission-percent", "1.25"), BigDecimal.ZERO)
+                .max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
+        int maxOrders = Math.max(1, Math.min(1000, pl.getConfig().getInt("bazaar.max-orders", 28)));
         this.book = new OrderBook("bazaar_orders", Acct.escrow("BAZAAR"), new OrderBook.Assets() {
             @Override public void reserveSeller(Tx tx, UUID owner, String product, int qty) {}
 
@@ -65,8 +68,7 @@ public final class BazaarService {
                 Notify.to(tx, buyer, "bazaar-fill-buy", qty, Inv.name(template(product)), Money.fmt(cur, price));
                 Notify.to(tx, seller, "bazaar-fill-sell", qty, Inv.name(template(product)), Money.fmt(cur, price));
             }
-        }, this::cur, () -> Money.dec(pl.getConfig().getString("bazaar.commission-percent", "1.25"), BigDecimal.ZERO).max(BigDecimal.ZERO).min(BigDecimal.valueOf(100)),
-                () -> Math.max(1, Math.min(1000, pl.getConfig().getInt("bazaar.max-orders", 28))), "BAZAAR");
+        }, this::cur, () -> commissionPercent, () -> maxOrders, "BAZAAR");
     }
 
     private static Material mat(String product) {
