@@ -123,12 +123,6 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     @Override public void initialize(Connection connection, String ignored) throws SQLException {
         java.sql.DatabaseMetaData metadata = connection.getMetaData();
         verifyServerCapabilities(metadata);
-        if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
-            // Both MySQL and MariaDB expose a session switch for CHECK enforcement.
-            // Never trust server-version metadata alone: verify the live connection
-            // because a disabled session would silently weaken financial invariants.
-            verifyCheckConstraintEnforcement(connection);
-        }
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
         if (connection.getTransactionIsolation() != Connection.TRANSACTION_READ_COMMITTED) {
             throw new SQLException(id() + " did not apply READ_COMMITTED transaction isolation.");
@@ -138,7 +132,11 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
 
     @Override public void configure(Connection connection, boolean readOnly) throws SQLException {
         // Every physical connection (including per-thread readers) must use the same
-        // isolation contract; initialize() only configures the startup writer connection.
+        // isolation and integrity-enforcement contract; initialize() only configures
+        // the startup writer connection.
+        if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
+            verifyCheckConstraintEnforcement(connection);
+        }
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
         if (connection.getTransactionIsolation() != Connection.TRANSACTION_READ_COMMITTED) {
             throw new SQLException(id() + " did not apply READ_COMMITTED transaction isolation to a new connection.");
