@@ -822,9 +822,9 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 + "JOIN pg_namespace n ON n.oid=c.relnamespace "
                 + "JOIN pg_collation co ON co.oid=a.attcollation "
                 + "WHERE n.nspname=current_schema() AND a.attnum>0 AND NOT a.attisdropped "
-                + "AND (NOT co.collisdeterministic "
-                + "OR UPPER(REPLACE(COALESCE(co.collcollate,''),'_','-')) NOT IN ('C','POSIX','C.UTF-8','C.UTF8') "
-                + "OR UPPER(REPLACE(COALESCE(co.collctype,''),'_','-')) NOT IN ('C','POSIX','C.UTF-8','C.UTF8')) "
+                + "AND (NOT co.collisdeterministic OR (co.collprovider<>'d' AND ("
+                + "UPPER(REPLACE(COALESCE(co.collcollate,''),'_','-')) NOT IN ('C','POSIX','C.UTF-8','C.UTF8') "
+                + "OR UPPER(REPLACE(COALESCE(co.collctype,''),'_','-')) NOT IN ('C','POSIX','C.UTF-8','C.UTF8')))) "
                 + "LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(columnCollation)) {
