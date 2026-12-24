@@ -24,6 +24,8 @@ final class ClusterCoordinator {
     private final AtomicBoolean polling = new AtomicBoolean();
     private final AtomicBoolean heartbeatHealthy = new AtomicBoolean();
     private final AtomicBoolean readyForDispatch = new AtomicBoolean();
+    private final AtomicBoolean dispatchStarted = new AtomicBoolean();
+    private final AtomicBoolean recoveryInProgress = new AtomicBoolean();
     private volatile CompletableFuture<Void> readiness = new CompletableFuture<>();
     private final AtomicBoolean stopped = new AtomicBoolean();
     private final AtomicBoolean wakeupPending = new AtomicBoolean();
@@ -43,30 +45,16 @@ final class ClusterCoordinator {
         this.leaseMillis = Math.max(45_000L, Math.min(60_000L, heartbeatMillis * 3L));
     }
 
-    static ClusterCoordinator startIfEnabled(SourceEconomyPlugin plugin) {
+    static ClusterCoordinator claimIfEnabled(SourceEconomyPlugin plugin) {
         if (!plugin.getConfig().getBoolean("database.cluster.enabled", false)) return null;
         ClusterCoordinator coordinator = new ClusterCoordinator(plugin);
         try {
-            if (plugin.getConfig().getBoolean("database.redis.enabled", false)) {
-                try {
-                    coordinator.redisBus = new RedisSignalBus(plugin, coordinator::poll);
-                    coordinator.redisBus.start();
-                    plugin.getLogger().info("Redis Pub/Sub wake-up enabled; SQL remains the source of truth.");
-                } catch (RuntimeException invalidRedisConfig) {
-                    plugin.getLogger().log(Level.WARNING, "Redis configuration is invalid; continuing with SQL outbox polling.", invalidRedisConfig);
-                }
-            }
-            // Claim the configured server-id before enabling command handling.
-            // A duplicate identity must fail startup, not run briefly as a split-brain node.
+            // Claim the node identity before journal recovery or module startup writes.
+            // Dispatch remains paused until every module has registered its listeners.
             coordinator.heartbeat().get(10, TimeUnit.SECONDS);
             long heartbeatTicks = Math.max(100L, coordinator.heartbeatMillis / 50L);
             coordinator.heartbeatTask = Tasks.timer(heartbeatTicks, heartbeatTicks, coordinator::heartbeat);
-            coordinator.pollTask = Tasks.timer(20L, 20L, coordinator::poll);
-            coordinator.cleanupTask = Tasks.timer(1_200L, 1_200L, coordinator::cleanup);
             plugin.track(coordinator.heartbeatTask);
-            plugin.track(coordinator.pollTask);
-            plugin.track(coordinator.cleanupTask);
-            coordinator.poll();
             return coordinator;
         } catch (Exception failure) {
             coordinator.stop();
@@ -78,9 +66,31 @@ final class ClusterCoordinator {
         }
     }
 
+    /** Starts cache recovery and event delivery only after all module listeners exist. */
+    void startAfterModules() {
+        if (stopped.get() || !dispatchStarted.compareAndSet(false, true)) return;
+        if (plugin.getConfig().getBoolean("database.redis.enabled", false)) {
+            try {
+                redisBus = new RedisSignalBus(plugin, this::poll);
+                redisBus.start();
+                plugin.getLogger().info("Redis Pub/Sub wake-up enabled; SQL remains the source of truth.");
+            } catch (RuntimeException invalidRedisConfig) {
+                plugin.getLogger().log(Level.WARNING,
+                        "Redis configuration is invalid; continuing with SQL outbox polling.", invalidRedisConfig);
+            }
+        }
+        pollTask = Tasks.timer(20L, 20L, this::poll);
+        cleanupTask = Tasks.timer(1_200L, 1_200L, this::cleanup);
+        plugin.track(pollTask);
+        plugin.track(cleanupTask);
+        startRecovery();
+        poll();
+    }
+
     long onlineWindowMillis() { return heartbeatMillis * 3L; }
     String instanceId() { return instanceId; }
     boolean readyForOperations() { return readyForDispatch.get() && heartbeatHealthy.get() && !stopped.get(); }
+    boolean startupWritesAllowed() { return !dispatchStarted.get() && heartbeatHealthy.get() && !stopped.get(); }
 
     void whenReady(Runnable action) {
         if (action == null || stopped.get()) return;
@@ -148,6 +158,8 @@ final class ClusterCoordinator {
             if (failure != null) {
                 heartbeatGeneration.incrementAndGet();
                 heartbeatHealthy.set(false);
+                readyForDispatch.set(false);
+                recoveryInProgress.set(false);
                 // Never serve a cached balance snapshot while this node cannot prove
                 // that it still owns the shared database identity.
                 Ledger.CACHE.clear();
@@ -173,12 +185,17 @@ final class ClusterCoordinator {
                 return;
             }
             if (heartbeatHealthy.compareAndSet(false, true)) {
-                long generation = heartbeatGeneration.incrementAndGet();
-                readyForDispatch.set(false);
-                recoverCaches(generation);
+                startRecovery();
             }
         });
         return result;
+    }
+
+    private void startRecovery() {
+        if (!dispatchStarted.get() || stopped.get() || !heartbeatHealthy.get()
+                || readyForDispatch.get() || !recoveryInProgress.compareAndSet(false, true)) return;
+        long generation = heartbeatGeneration.incrementAndGet();
+        recoverCaches(generation);
     }
 
     private void recoverCaches(long generation) {
@@ -217,6 +234,8 @@ final class ClusterCoordinator {
                             if (stopped.get() || heartbeatGeneration.get() != generation) return;
                             if (failure != null) {
                                 heartbeatHealthy.set(false);
+                                readyForDispatch.set(false);
+                                recoveryInProgress.set(false);
                                 markNotReady();
                                 plugin.getLogger().log(Level.SEVERE,
                                         "Cluster cache recovery failed; outbox dispatch remains paused until recovery succeeds.",
@@ -225,6 +244,7 @@ final class ClusterCoordinator {
                             }
                             if (heartbeatHealthy.get() && plugin.isEnabled()) {
                                 readyForDispatch.set(true);
+                                recoveryInProgress.set(false);
                                 recoveryReadiness.complete(null);
                                 poll();
                             }
@@ -232,6 +252,8 @@ final class ClusterCoordinator {
             });
         } catch (RuntimeException schedulingFailure) {
             heartbeatHealthy.set(false);
+            readyForDispatch.set(false);
+            recoveryInProgress.set(false);
             markNotReady();
             plugin.getLogger().log(Level.SEVERE,
                     "Could not schedule cluster cache recovery; dispatch remains paused until the next heartbeat.",
