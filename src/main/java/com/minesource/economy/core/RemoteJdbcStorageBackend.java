@@ -330,7 +330,11 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private static String normalizeIndexColumn(String column) {
-        return normalizeSqlFragment(column);
+        String normalized = normalizeSqlFragment(column);
+        while (hasSingleOuterParenthesisPair(normalized)) {
+            normalized = normalized.substring(1, normalized.length() - 1).trim();
+        }
+        return normalized;
     }
 
     /** Normalize SQL keywords without changing quoted identifiers or string literals. */
