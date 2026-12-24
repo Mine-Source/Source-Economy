@@ -70,7 +70,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         };
         int minimumMinor = switch (dialect()) {
             case MYSQL, POSTGRESQL -> 0;
-            case MARIADB -> 2;
+            case MARIADB -> 8;
             case SQLITE -> Integer.MAX_VALUE;
         };
         if (major < minimumMajor || major == minimumMajor && minor < minimumMinor) {
@@ -79,10 +79,10 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
         if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
             int patch = firstPatchVersion(version, major, minor);
-            boolean checkEnforcementVersion = major == 8 && minor == 0 && patch >= 0 && patch < 16
-                    || dialect() == SqlDialect.MARIADB && major == 10 && minor == 2 && patch >= 0 && patch < 1;
-            boolean ambiguousPatch = patch < 0
-                    && (major == 8 && minor == 0 || dialect() == SqlDialect.MARIADB && major == 10 && minor == 2);
+            boolean checkEnforcementVersion = dialect() == SqlDialect.MYSQL
+                    && major == 8 && minor == 0 && patch >= 0 && patch < 16;
+            boolean ambiguousPatch = dialect() == SqlDialect.MYSQL
+                    && patch < 0 && major == 8 && minor == 0;
             if (checkEnforcementVersion || ambiguousPatch) {
                 throw new SQLException(id() + " server version " + version
                         + " cannot be confirmed to enforce CHECK constraints required by the economy schema.");
