@@ -67,7 +67,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
     }
 
     boolean clusterEnabled() { return configuredClusterEnabled; }
-    String clusterServerId() { return configuredClusterServerId; }
+    public String clusterServerId() { return configuredClusterServerId; }
     String largeTransferAlertThreshold() { return configuredLargeTransferAlert; }
 
     private void refreshRuntimeSettings() {
