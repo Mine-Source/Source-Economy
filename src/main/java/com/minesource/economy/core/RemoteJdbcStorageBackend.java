@@ -679,11 +679,20 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             actual.add(new Migrations.KeyConstraint(details[0], details[1],
                     java.util.List.copyOf(entry.getValue().values())));
         }
-        for (Migrations.KeyConstraint expected : Migrations.expectedKeyConstraints()) {
+        java.util.Set<Migrations.KeyConstraint> expectedConstraints =
+                new java.util.HashSet<>(Migrations.expectedKeyConstraints());
+        for (Migrations.KeyConstraint expected : expectedConstraints) {
             if (!actual.contains(expected)) {
                 throw new SQLException("PostgreSQL is missing required "
                         + ("p".equals(expected.kind()) ? "PRIMARY KEY " : "UNIQUE constraint ")
                         + expected.table() + expected.columns() + ".");
+            }
+        }
+        java.util.Set<String> pluginTables = Migrations.expectedPostgreSqlColumnDefinitions().keySet();
+        for (Migrations.KeyConstraint found : actual) {
+            if (pluginTables.contains(found.table()) && !expectedConstraints.contains(found)) {
+                throw new SQLException("PostgreSQL contains an unexpected primary/unique constraint on plugin table "
+                        + found.table() + found.columns() + ".");
             }
         }
     }
