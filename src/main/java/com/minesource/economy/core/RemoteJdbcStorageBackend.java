@@ -442,18 +442,27 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             }
         }
         java.util.Map<String, String[]> actualTriggers = new java.util.HashMap<>();
-        String triggerInventory = "SELECT t.tgname,c.relname,p.proname,pg_get_triggerdef(t.oid) FROM pg_trigger t "
+        String triggerInventory = "SELECT t.tgname,c.relname,p.proname,pg_get_triggerdef(t.oid),pg_get_functiondef(p.oid) "
+                + "FROM pg_trigger t "
                 + "JOIN pg_class c ON c.oid=t.tgrelid "
                 + "JOIN pg_namespace n ON n.oid=c.relnamespace "
                 + "JOIN pg_proc p ON p.oid=t.tgfoid AND p.pronamespace=n.oid "
                 + "WHERE n.nspname=current_schema() AND NOT t.tgisinternal";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(triggerInventory)) {
-            while (rs.next()) actualTriggers.put(rs.getString(1),
-                    new String[]{rs.getString(2), rs.getString(3), rs.getString(4)});
+            while (rs.next()) {
+                String name = rs.getString(1);
+                if (actualTriggers.putIfAbsent(name,
+                        new String[]{rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)}) != null) {
+                    throw new SQLException("PostgreSQL contains duplicate user trigger names in the Source Economy schema: " + name);
+                }
+            }
         }
+        java.util.Map<String, PostgreSqlMigrationDialect.TriggerDefinition> expectedDefinitions =
+                Migrations.expectedTriggerDefinitions();
+        java.util.Map<String, String> expectedBodies = Migrations.expectedTriggerFunctionBodies();
         for (java.util.Map.Entry<String, PostgreSqlMigrationDialect.TriggerDefinition> expected
-                : Migrations.expectedTriggerDefinitions().entrySet()) {
+                : expectedDefinitions.entrySet()) {
             String[] actual = actualTriggers.get(expected.getKey());
             String expectedFunction = "source_economy_fn_" + expected.getKey();
             PostgreSqlMigrationDialect.TriggerDefinition definition = expected.getValue();
@@ -461,12 +470,23 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + " ON " + definition.table() + " FOR EACH ROW ").toUpperCase(java.util.Locale.ROOT);
             String actualDefinition = actual == null || actual[2] == null ? ""
                     : actual[2].toUpperCase(java.util.Locale.ROOT);
+            String actualBody = actual == null || actual[3] == null ? "" : extractPostgreSqlFunctionBody(actual[3]);
+            String expectedBody = expectedBodies.get(expected.getKey());
             if (actual == null || !definition.table().equals(actual[0])
-                    || !expectedFunction.equals(actual[1]) || !actualDefinition.contains(signature)) {
-                throw new SQLException("PostgreSQL integrity trigger is missing or has an incompatible table, "
-                        + "timing, event, UPDATE OF column list or row scope: " + expected.getKey());
+                    || !expectedFunction.equals(actual[1]) || !actualDefinition.contains(signature)
+                    || expectedBody == null || !expectedBody.equals(actualBody)) {
+                throw new SQLException("PostgreSQL integrity trigger/function is missing or differs from its "
+                        + "catalog definition (table, event, UPDATE OF columns, row scope or rule body): "
+                        + expected.getKey());
             }
         }
+    }
+
+    private static String extractPostgreSqlFunctionBody(String definition) throws SQLException {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+                "(?is)\\bAS\\s+\\$([A-Za-z_0-9]*)\\$(.*?)\\$\\1\\$\\s*;?\\s*$").matcher(definition);
+        if (!matcher.find()) throw new SQLException("Could not inspect PostgreSQL integrity trigger function body.");
+        return matcher.group(2).replaceAll("\\s+", " ").trim();
     }
 
     @Override public void backup(Connection connection, File destination) throws SQLException {
