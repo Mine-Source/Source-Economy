@@ -5,6 +5,7 @@ import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
 import com.minesource.economy.core.SourceEconomyPlugin;
 import com.minesource.economy.core.ClusterJobGuard;
+import com.minesource.economy.core.ClusterNodeStore;
 import com.minesource.economy.core.Inv;
 import com.minesource.economy.core.ItemOperation;
 import com.minesource.economy.core.Ledger;
@@ -455,9 +456,7 @@ public final class MarketService {
     /** Seeds the default shop on first run. */
     public void seedShop() throws Exception {
         pl.db().tx(tx -> {
-            ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "market:seed");
-            if (guard == null) return null;
-            try (guard) {
+            ClusterNodeStore.lockBootstrap(tx);
             if (Sql.count(tx, "SELECT COUNT(*) FROM markets WHERE is_shop=1") > 0) return null;
             String cur = pl.currencies().defId();
             Sql.exec(tx, "INSERT INTO markets(id,name,icon,currency,is_shop) VALUES('shop','Tienda','EMERALD',?,1)", cur);
@@ -481,7 +480,6 @@ public final class MarketService {
                         it[0], it[1], new BigDecimal(String.valueOf(it[2])), new BigDecimal(String.valueOf(it[3])), now);
             }
             return null;
-            }
         }).get();
     }
 }
