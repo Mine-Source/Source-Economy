@@ -204,8 +204,10 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
                     + "WHERE table_schema=current_schema()");
             verifyPostgreSqlColumnTypes(connection);
-            verifyRequiredIndexes(connection, "SELECT tablename,indexname,CASE WHEN indexdef ILIKE 'CREATE UNIQUE INDEX%' THEN 0 ELSE 1 END "
-                    + "FROM pg_indexes WHERE schemaname=current_schema()");
+            verifyRequiredIndexes(connection, "SELECT t.relname,i.relname,CASE WHEN x.indisunique THEN 0 ELSE 1 END "
+                    + "FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid "
+                    + "JOIN pg_class t ON t.oid=x.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace "
+                    + "WHERE n.nspname=current_schema()");
             verifyRequiredIndexColumns(connection, "SELECT t.relname,i.relname,k.ordinality,pg_get_indexdef(x.indexrelid,k.ordinality::integer,true) "
                     + "FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid "
                     + "JOIN pg_class t ON t.oid=x.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace "
