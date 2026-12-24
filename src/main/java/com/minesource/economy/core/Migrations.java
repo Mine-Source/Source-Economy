@@ -804,6 +804,7 @@ final class Migrations {
         for (int v = cur; v < STEPS.length; v++) {
             c.setAutoCommit(false);
             boolean restoreAutoCommit = true;
+            boolean commitAttempted = false;
             try (Statement s = c.createStatement()) {
                 for (String sql : STEPS[v]) {
                     List<String> statements = dialect == SqlDialect.POSTGRESQL
@@ -823,18 +824,29 @@ final class Migrations {
                         }
                     }
                 }
+                commitAttempted = true;
                 c.commit();
             } catch (SQLException | RuntimeException | Error failure) {
-                try {
-                    c.rollback();
-                } catch (SQLException rollbackFailure) {
+                if (commitAttempted) {
+                    // A failed COMMIT has an ambiguous outcome. Do not issue further
+                    // transaction-control statements or restore auto-commit on this
+                    // connection: Db.open() must discard the physical session.
                     restoreAutoCommit = false;
-                    failure.addSuppressed(rollbackFailure);
+                    failure.addSuppressed(new SQLException(
+                            "Migration COMMIT outcome is ambiguous for schema version " + (v + 1)
+                                    + "; the connection must be discarded."));
+                } else {
+                    try {
+                        c.rollback();
+                    } catch (SQLException rollbackFailure) {
+                        restoreAutoCommit = false;
+                        failure.addSuppressed(rollbackFailure);
+                    }
                 }
                 throw failure;
             } finally {
-                // Never switch auto-commit back on after a failed rollback: JDBC may commit
-                // the still-open transaction when auto-commit is enabled.
+                // Never switch auto-commit back on after a failed rollback or an
+                // ambiguous COMMIT: JDBC may commit still-pending migration work.
                 if (restoreAutoCommit) c.setAutoCommit(true);
             }
         }
