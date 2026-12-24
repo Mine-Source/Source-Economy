@@ -501,6 +501,7 @@ final class Migrations {
     /** Primary and table/column UNIQUE constraints required by the migration DDL. */
     static List<KeyConstraint> expectedKeyConstraints() {
         java.util.Set<KeyConstraint> constraints = new java.util.LinkedHashSet<>();
+        constraints.add(new KeyConstraint("meta", "p", List.of("key")));
         java.util.regex.Pattern create = java.util.regex.Pattern.compile(
                 "(?is)^\\s*CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)\\s*$");
         java.util.regex.Pattern tableKey = java.util.regex.Pattern.compile(
