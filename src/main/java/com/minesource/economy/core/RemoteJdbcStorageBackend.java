@@ -154,9 +154,13 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             verifyRequiredIndexes(connection, "SELECT table_name,index_name,MIN(non_unique) FROM information_schema.statistics "
                     + "WHERE table_schema=DATABASE() GROUP BY table_name,index_name");
             verifyTransactionalStorageEngines(connection);
+            verifyForeignKeyEnforcement(connection);
             verifyCaseSensitiveTextCollation(connection);
             verifyIndexedTextColumns(connection);
             verifyForeignKeyColumnCompatibility(connection);
+            verifyRequiredForeignKeys(connection, "SELECT k.table_name,k.column_name,k.referenced_table_name,k.referenced_column_name "
+                    + "FROM information_schema.key_column_usage k "
+                    + "WHERE k.constraint_schema=DATABASE() AND k.referenced_table_name IS NOT NULL");
         } else if (dialect() == SqlDialect.POSTGRESQL) {
             verifySelectedCatalog(connection, "SELECT current_schema()");
             verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
@@ -165,6 +169,15 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE table_schema=current_schema()");
             verifyRequiredIndexes(connection, "SELECT tablename,indexname,CASE WHEN indexdef ILIKE 'CREATE UNIQUE INDEX%' THEN 0 ELSE 1 END "
                     + "FROM pg_indexes WHERE schemaname=current_schema()");
+            verifyRequiredForeignKeys(connection, "SELECT tc.table_name,kcu.column_name,ccu.table_name,ccu.column_name "
+                    + "FROM information_schema.table_constraints tc "
+                    + "JOIN information_schema.key_column_usage kcu ON tc.constraint_catalog=kcu.constraint_catalog "
+                    + "AND tc.constraint_schema=kcu.constraint_schema AND tc.table_name=kcu.table_name "
+                    + "AND tc.constraint_name=kcu.constraint_name "
+                    + "JOIN information_schema.constraint_column_usage ccu ON tc.constraint_catalog=ccu.constraint_catalog "
+                    + "AND tc.constraint_schema=ccu.constraint_schema AND tc.table_name=ccu.table_name "
+                    + "AND tc.constraint_name=ccu.constraint_name "
+                    + "WHERE tc.constraint_type='FOREIGN KEY' AND tc.constraint_schema=current_schema()");
             verifyPostgreSqlConstraints(connection);
         }
     }
@@ -237,6 +250,36 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
              java.sql.ResultSet rs = statement.executeQuery(query)) {
             if (!rs.next() || rs.getString(1) == null || rs.getString(1).isBlank()) {
                 throw new SQLException(id() + " has no selected database/schema; refusing to verify an ambiguous catalog.");
+            }
+        }
+    }
+
+    private void verifyForeignKeyEnforcement(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery("SELECT @@SESSION.foreign_key_checks")) {
+            if (!rs.next() || rs.getInt(1) != 1) {
+                throw new SQLException(id() + " has foreign-key enforcement disabled for this session.");
+            }
+        }
+    }
+
+    private void verifyRequiredForeignKeys(Connection connection, String query) throws SQLException {
+        java.util.Set<Migrations.ForeignKey> actual = new java.util.HashSet<>();
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                actual.add(new Migrations.ForeignKey(
+                        rs.getString(1).toLowerCase(java.util.Locale.ROOT),
+                        rs.getString(2).toLowerCase(java.util.Locale.ROOT),
+                        rs.getString(3).toLowerCase(java.util.Locale.ROOT),
+                        rs.getString(4).toLowerCase(java.util.Locale.ROOT)));
+            }
+        }
+        for (Migrations.ForeignKey expected : Migrations.expectedForeignKeys()) {
+            if (!actual.contains(expected)) {
+                throw new SQLException(id() + " is missing required foreign key "
+                        + expected.table() + "." + expected.column() + " -> "
+                        + expected.referencedTable() + "." + expected.referencedColumn() + ".");
             }
         }
     }
