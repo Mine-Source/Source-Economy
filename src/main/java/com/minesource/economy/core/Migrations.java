@@ -496,6 +496,51 @@ final class Migrations {
         return PostgreSqlMigrationDialect.collectTriggerFunctionBodies(STEPS);
     }
 
+    record KeyConstraint(String table, String kind, List<String> columns) {}
+
+    /** Primary and table/column UNIQUE constraints required by the migration DDL. */
+    static List<KeyConstraint> expectedKeyConstraints() {
+        java.util.Set<KeyConstraint> constraints = new java.util.LinkedHashSet<>();
+        java.util.regex.Pattern create = java.util.regex.Pattern.compile(
+                "(?is)^\\s*CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)\\s*$");
+        java.util.regex.Pattern tableKey = java.util.regex.Pattern.compile(
+                "(?is)^(?:CONSTRAINT\\s+[A-Za-z_][A-Za-z0-9_]*\\s+)?(PRIMARY\\s+KEY|UNIQUE)\\s*\\(([^)]*)\\)\\s*$");
+        java.util.regex.Pattern column = java.util.regex.Pattern.compile("^([A-Za-z_][A-Za-z0-9_]*)\\s+");
+        java.util.regex.Pattern keyColumn = java.util.regex.Pattern.compile(
+                "(?i)^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(?:ASC|DESC))?\\s*$");
+        for (String[] step : STEPS) {
+            for (String sql : step) {
+                java.util.regex.Matcher table = create.matcher(sql);
+                if (!table.matches()) continue;
+                String tableName = table.group(1).toLowerCase(java.util.Locale.ROOT);
+                for (String definition : splitColumnDefinitions(table.group(2))) {
+                    String trimmed = definition.trim();
+                    java.util.regex.Matcher tableConstraint = tableKey.matcher(trimmed);
+                    if (tableConstraint.matches()) {
+                        String kind = tableConstraint.group(1).toUpperCase(java.util.Locale.ROOT).startsWith("PRIMARY") ? "p" : "u";
+                        List<String> names = new java.util.ArrayList<>();
+                        for (String item : splitColumnDefinitions(tableConstraint.group(2))) {
+                            java.util.regex.Matcher parsed = keyColumn.matcher(item);
+                            if (!parsed.matches()) throw new IllegalStateException("Unsupported key column in migration: " + definition);
+                            names.add(parsed.group(1).toLowerCase(java.util.Locale.ROOT));
+                        }
+                        constraints.add(new KeyConstraint(tableName, kind, List.copyOf(names)));
+                        continue;
+                    }
+                    java.util.regex.Matcher name = column.matcher(trimmed);
+                    if (!name.find()) continue;
+                    String columnName = name.group(1).toLowerCase(java.util.Locale.ROOT);
+                    if (java.util.regex.Pattern.compile("(?i)\\bPRIMARY\\s+KEY\\b").matcher(trimmed).find()) {
+                        constraints.add(new KeyConstraint(tableName, "p", List.of(columnName)));
+                    } else if (java.util.regex.Pattern.compile("(?i)\\bUNIQUE\\b").matcher(trimmed).find()) {
+                        constraints.add(new KeyConstraint(tableName, "u", List.of(columnName)));
+                    }
+                }
+            }
+        }
+        return List.copyOf(constraints);
+    }
+
     record ForeignKey(String table, String column, String referencedTable, String referencedColumn) {}
 
     static List<ForeignKey> expectedForeignKeys() {
