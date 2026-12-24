@@ -24,6 +24,7 @@ final class ClusterCoordinator {
     private final AtomicBoolean polling = new AtomicBoolean();
     private final AtomicBoolean heartbeatHealthy = new AtomicBoolean();
     private final AtomicBoolean readyForDispatch = new AtomicBoolean();
+    private volatile CompletableFuture<Void> readiness = new CompletableFuture<>();
     private final AtomicBoolean stopped = new AtomicBoolean();
     private final AtomicBoolean wakeupPending = new AtomicBoolean();
     private final AtomicLong heartbeatGeneration = new AtomicLong();
@@ -79,6 +80,33 @@ final class ClusterCoordinator {
 
     long onlineWindowMillis() { return heartbeatMillis * 3L; }
     String instanceId() { return instanceId; }
+    boolean readyForOperations() { return readyForDispatch.get() && heartbeatHealthy.get() && !stopped.get(); }
+
+    void whenReady(Runnable action) {
+        if (action == null || stopped.get()) return;
+        if (readyForOperations()) {
+            Tasks.syncOrThrow(action);
+            return;
+        }
+        CompletableFuture<Void> waitFor = readiness;
+        waitFor.whenComplete((ignored, failure) -> {
+            if (stopped.get()) return;
+            try {
+                Tasks.syncOrThrow(() -> {
+                    if (stopped.get()) return;
+                    if (readyForOperations()) action.run();
+                    else whenReady(action);
+                });
+            } catch (RuntimeException schedulingFailure) {
+                plugin.getLogger().log(Level.WARNING, "Could not schedule work after cluster recovery", schedulingFailure);
+            }
+        });
+    }
+
+    private void markNotReady() {
+        readyForDispatch.set(false);
+        if (readiness.isDone()) readiness = new CompletableFuture<>();
+    }
 
     void publishWakeup(String eventId) {
         RedisSignalBus bus = redisBus;
@@ -114,7 +142,7 @@ final class ClusterCoordinator {
             if (failure != null) {
                 heartbeatGeneration.incrementAndGet();
                 heartbeatHealthy.set(false);
-                readyForDispatch.set(false);
+                markNotReady();
                 Throwable cause = Db.unwrap(failure);
                 plugin.getLogger().log(Level.WARNING, "Cluster heartbeat failed", cause);
                 if (cause instanceof java.sql.SQLException sqlFailure
@@ -177,7 +205,7 @@ final class ClusterCoordinator {
                             if (stopped.get() || heartbeatGeneration.get() != generation) return;
                             if (failure != null) {
                                 heartbeatHealthy.set(false);
-                                readyForDispatch.set(false);
+                                markNotReady();
                                 plugin.getLogger().log(Level.SEVERE,
                                         "Cluster cache recovery failed; outbox dispatch remains paused until recovery succeeds.",
                                         Db.unwrap(failure));
@@ -185,13 +213,14 @@ final class ClusterCoordinator {
                             }
                             if (heartbeatHealthy.get() && plugin.isEnabled()) {
                                 readyForDispatch.set(true);
+                                readiness.complete(null);
                                 poll();
                             }
                         });
             });
         } catch (RuntimeException schedulingFailure) {
             heartbeatHealthy.set(false);
-            readyForDispatch.set(false);
+            markNotReady();
             plugin.getLogger().log(Level.SEVERE,
                     "Could not schedule cluster cache recovery; dispatch remains paused until the next heartbeat.",
                     schedulingFailure);
@@ -379,7 +408,9 @@ final class ClusterCoordinator {
     void stop() {
         if (!stopped.compareAndSet(false, true)) return;
         heartbeatGeneration.incrementAndGet();
-        readyForDispatch.set(false);
+        heartbeatHealthy.set(false);
+        markNotReady();
+        readiness.completeExceptionally(new java.util.concurrent.CancellationException("Cluster coordinator stopped."));
         if (heartbeatTask != null) heartbeatTask.cancel();
         if (redisBus != null) redisBus.close();
         if (pollTask != null) pollTask.cancel();
