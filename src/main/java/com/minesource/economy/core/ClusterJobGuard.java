@@ -41,12 +41,13 @@ public final class ClusterJobGuard implements AutoCloseable {
         DistributedLockStore.Lease acquired = DistributedLockStore.acquire(
                 tx, jobName, ownerId, now, 300_000L);
         if (acquired == null) return null;
+        long verifiedAt = Sql.now(tx);
         if (!ClusterNodeStore.isCurrentInstance(
-                tx, plugin.clusterServerId(), instanceId, now, plugin.clusterOnlineWindowMillis())) {
-            DistributedLockStore.release(tx, acquired, now);
+                tx, plugin.clusterServerId(), instanceId, verifiedAt, plugin.clusterOnlineWindowMillis())) {
+            DistributedLockStore.release(tx, acquired, verifiedAt);
             return null;
         }
-        if (!DistributedLockStore.fence(tx, jobName, acquired, now)) {
+        if (!DistributedLockStore.fence(tx, jobName, acquired, verifiedAt)) {
             DistributedLockStore.release(tx, acquired, now);
             return null;
         }
