@@ -44,6 +44,9 @@ public final class StockService {
     public StockService(SourceEconomyPlugin pl, CompanyService companies) {
         this.pl = pl;
         this.companies = companies;
+        BigDecimal commissionPercent = Money.dec(pl.getConfig().getString("stocks.commission-percent", "0.5"), BigDecimal.ZERO)
+                .max(BigDecimal.ZERO).min(BigDecimal.valueOf(100));
+        int maxOrders = Math.max(1, Math.min(1000, pl.getConfig().getInt("stocks.max-orders", 20)));
         this.book = new OrderBook("stock_orders", Acct.escrow("STOCKS"), new OrderBook.Assets() {
             @Override public void reserveSeller(Tx tx, UUID owner, String product, int qty) throws SQLException {
                 int n = Sql.exec(tx, "UPDATE holdings SET shares=shares-? WHERE owner=? AND company=? AND shares>=?", qty, owner, product, qty);
@@ -60,7 +63,7 @@ public final class StockService {
                 Notify.to(tx, buyer, "stock-fill-buy", qty, product.toUpperCase(), Money.fmt(cur, price));
                 Notify.to(tx, seller, "stock-fill-sell", qty, product.toUpperCase(), Money.fmt(cur, price));
             }
-        }, companies::cur, () -> Money.dec(pl.getConfig().getString("stocks.commission-percent", "0.5"), BigDecimal.ZERO).max(BigDecimal.ZERO).min(BigDecimal.valueOf(100)), () -> Math.max(1, Math.min(1000, pl.getConfig().getInt("stocks.max-orders", 20))), "STOCK");
+        }, companies::cur, () -> commissionPercent, () -> maxOrders, "STOCK");
     }
 
     public OrderBook book() { return book; }
