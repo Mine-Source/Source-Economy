@@ -723,18 +723,23 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             }
         }
         java.util.Map<String, String[]> actualTriggers = new java.util.HashMap<>();
-        String triggerInventory = "SELECT t.tgname,c.relname,p.proname,pg_get_triggerdef(t.oid),pg_get_functiondef(p.oid) "
+        String triggerInventory = "SELECT t.tgname,c.relname,p.proname,pg_get_triggerdef(t.oid),pg_get_functiondef(p.oid),"
+                + "l.lanname,p.prosecdef::text,p.provolatile::text,p.pronargs::text,p.prorettype::regtype::text,"
+                + "COALESCE(array_to_string(p.proconfig,','),'') "
                 + "FROM pg_trigger t "
                 + "JOIN pg_class c ON c.oid=t.tgrelid "
                 + "JOIN pg_namespace n ON n.oid=c.relnamespace "
                 + "JOIN pg_proc p ON p.oid=t.tgfoid AND p.pronamespace=n.oid "
+                + "JOIN pg_language l ON l.oid=p.prolang "
                 + "WHERE n.nspname=current_schema() AND NOT t.tgisinternal";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(triggerInventory)) {
             while (rs.next()) {
                 String name = rs.getString(1);
                 if (actualTriggers.putIfAbsent(name,
-                        new String[]{rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5)}) != null) {
+                        new String[]{rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5),
+                                rs.getString(6), rs.getString(7), rs.getString(8), rs.getString(9),
+                                rs.getString(10), rs.getString(11)}) != null) {
                     throw new SQLException("PostgreSQL contains duplicate user trigger names in the Source Economy schema: " + name);
                 }
             }
@@ -764,6 +769,9 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             String expectedBody = normalizeSqlFragment(expectedBodies.get(expected.getKey()));
             if (actual == null || !definition.table().equals(actual[0])
                     || !expectedFunction.equals(actual[1]) || !actualDefinition.contains(signature)
+                    || !"plpgsql".equals(actual[4]) || !"false".equals(actual[5])
+                    || !"v".equals(actual[6]) || !"0".equals(actual[7])
+                    || !"trigger".equals(actual[8]) || !actual[9].isEmpty()
                     || expectedBody == null || !expectedBody.equals(actualBody)) {
                 throw new SQLException("PostgreSQL integrity trigger/function is missing or differs from its "
                         + "catalog definition (table, event, UPDATE OF columns, row scope or rule body): "
