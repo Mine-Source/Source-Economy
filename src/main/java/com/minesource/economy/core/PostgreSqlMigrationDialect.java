@@ -95,7 +95,7 @@ final class PostgreSqlMigrationDialect {
                 List<String> translated = translateTrigger(trigger);
                 Matcher body = bodyPattern.matcher(translated.get(1));
                 if (!body.find()) throw new SQLException("Could not extract generated PostgreSQL trigger function body: " + name);
-                bodies.put(name, body.group(1).replaceAll("\\s+", " ").trim());
+                bodies.put(name, body.group(1).trim());
             }
         }
         return Map.copyOf(bodies);
