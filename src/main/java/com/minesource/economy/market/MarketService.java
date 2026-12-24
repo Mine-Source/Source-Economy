@@ -135,7 +135,7 @@ public final class MarketService {
     }
 
     private Market loadMarket(Tx tx, String id, boolean bypass) throws SQLException {
-        Market m = Sql.one(tx, "SELECT * FROM markets WHERE id=?", MarketModels::market, id);
+        Market m = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM markets WHERE id=?"), MarketModels::market, id);
         if (m == null || !m.enabled()) throw new EcoException("market-closed");
         if (!bypass && !isOpenAt(m, Sql.now(tx))) {
             throw new EcoException("market-closed-hours", minToStr(m.openMin()), minToStr(m.closeMin()));
