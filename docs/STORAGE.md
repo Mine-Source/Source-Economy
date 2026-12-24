@@ -9,7 +9,7 @@ La auditoría detallada de portabilidad y del esquema SQLite está en [REMOTE_SQ
 - **Redis:** Pub/Sub opcional ya implementado como señal de activación para despertar el dispatcher, con publisher persistente y wakeups coalescidos. El polling SQL continúa como fallback y la pérdida de mensajes Redis no pierde eventos. Redis no es fuente de verdad ni almacena saldos; caché distribuida con invalidación/versionado sigue pendiente.
 - **Modo cluster:** permanece deshabilitado. El plugin rechaza activarlo con SQLite para impedir que varias instancias compartan por error un archivo local.
 
-No configures dos servidores contra el mismo archivo SQLite ni declares una economía compartida hasta que exista un proveedor SQL compartido habilitado. Cuando se habiliten proveedores SQL compartidos, los YAML de política económica (tarifas, recompensas, sumideros, límites y reglas) deberán mantenerse idénticos entre nodos; `database.cluster.server-id` será único por nodo. La sincronización de esos archivos locales no forma parte del outbox.
+No configures dos servidores contra el mismo archivo SQLite ni declares una economía compartida hasta que exista un proveedor SQL compartido habilitado. Cuando se habiliten proveedores SQL compartidos, los YAML de política económica (tarifas, recompensas, sumideros, límites y reglas) deberán mantenerse idénticos entre nodos; `database.cluster.server-id` será único por nodo. La identidad y el heartbeat del clúster se capturan al iniciar; los cambios en `database.cluster.*` requieren reiniciar el plugin para no cambiar el propietario de las leases en caliente. La sincronización de esos archivos locales no forma parte del outbox.
 
 ## Estado del trabajo remoto
 
