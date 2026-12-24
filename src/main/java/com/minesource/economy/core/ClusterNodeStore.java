@@ -24,16 +24,21 @@ public final class ClusterNodeStore {
             now = Sql.now(tx);
         }
         long staleBefore = Math.max(0L, now - staleAfterMillis);
-        String incompatibleNode = Sql.one(tx,
-                "SELECT server_id FROM cluster_nodes WHERE server_id<>? "
+        String[] incompatibleNode = Sql.one(tx,
+                "SELECT server_id,metadata,instance_id FROM cluster_nodes WHERE server_id<>? "
                         + "AND state IN ('ONLINE','DRAINING') AND heartbeat_at>=? "
                         + "AND (instance_id='' OR metadata<>?) "
                         + "ORDER BY server_id LIMIT 1",
-                rs -> rs.getString(1), serverId, staleBefore, version);
+                rs -> new String[]{rs.getString(1), rs.getString(2), rs.getString(3)},
+                serverId, staleBefore, version);
         if (incompatibleNode != null) {
-            String activeVersion = Sql.one(tx, "SELECT metadata FROM cluster_nodes WHERE server_id=?",
-                    rs -> rs.getString(1), incompatibleNode);
-            throw new SQLException("Cluster version mismatch: active node '" + incompatibleNode
+            String node = incompatibleNode[0];
+            String activeVersion = incompatibleNode[1];
+            if (incompatibleNode[2] == null || incompatibleNode[2].isBlank()) {
+                throw new SQLException("Active legacy cluster node '" + node
+                        + "' has no process identity; stop it cleanly or mark it OFFLINE before starting this version.");
+            }
+            throw new SQLException("Cluster version mismatch: active node '" + node
                     + "' runs Source Economy '" + activeVersion + "' while this node runs '"
                     + version + "'. All active nodes must use the same exact plugin version.");
         }
