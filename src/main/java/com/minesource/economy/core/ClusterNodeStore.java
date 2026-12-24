@@ -119,6 +119,13 @@ public final class ClusterNodeStore {
                 && "ONLINE".equals(current.state()) && current.heartbeatAt() >= staleBefore;
     }
 
+    /** Serializes one-time shared-schema seed/bootstrap work across all database nodes. */
+    public static void lockBootstrap(Tx tx) throws SQLException {
+        String version = Sql.one(tx, tx.dialect().selectForUpdate("SELECT value FROM meta WHERE key=?"),
+                rs -> rs.getString(1), "schema_version");
+        if (version == null) throw new SQLException("Database schema version is missing during shared bootstrap.");
+    }
+
     /** Removes presence owned by nodes that are offline, unclaimed, or past their heartbeat lease. */
     public static int purgeStalePresence(Tx tx, long now, long staleAfterMillis) throws SQLException {
         if (tx == null || now < 0 || staleAfterMillis < 5_000L || staleAfterMillis > 300_000L) {
