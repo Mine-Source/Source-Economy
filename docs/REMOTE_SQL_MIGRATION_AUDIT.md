@@ -363,5 +363,6 @@ Cambios aplicados:
 - Los bloqueos de transferencias entre cuentas bancarias siguen orden estable por ID; las tiendas de jugadores bloquean primero la tienda y después el artículo para mantener un orden padre-hijo consistente.
 
 Importante para operaciones: si un proceso se cae sin apagado limpio, su fila puede permanecer ONLINE. Antes de una actualización, confirma que el proceso está detenido y marca esa fila OFFLINE mediante el procedimiento operativo aprobado; no se hace takeover automático durante una migración.
+No se debe hacer rolling upgrade desde builds legacy sin fencing: apaga todos los nodos antiguos antes de iniciar la nueva versión. Un nodo activo sin instance-id o con metadata incompatible bloquea el claim de forma deliberada.
 
 Pendiente antes de habilitar PostgreSQL/clúster: validación real multi-nodo de contención, reinicio, partición de red, expiración de leases, fencing y recuperación. Los nodos legacy activos sin metadata de versión o sin instance-id se rechazan de forma fail-closed; un registro antiguo solo puede reclamarse cuando está OFFLINE o su heartbeat ya es obsoleto. Los proveedores remotos siguen deshabilitados.
