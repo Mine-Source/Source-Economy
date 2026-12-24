@@ -419,11 +419,13 @@ public final class TreasuryService {
     public CompletableFuture<Void> createProject(Player p, boolean admin, String name, String desc, String cur, BigDecimal cost, String payeeName, int votingHours) {
         UUID u = p.getUniqueId();
         String playerName = p.getName();
+        boolean allowPlayerProposals = pl.getConfig().getBoolean("treasury.allow-player-proposals", true);
+        int maxOpenProposals = Math.max(1, Math.min(100, pl.getConfig().getInt("treasury.max-open-proposals", 2)));
         return pl.db().tx(tx -> {
             if (name.isBlank() || cost.signum() <= 0 || votingHours <= 0) throw new EcoException("invalid-amount");
             if (!admin) {
-                if (!pl.getConfig().getBoolean("treasury.allow-player-proposals", true)) throw new EcoException("no-permission");
-                if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_projects WHERE creator=? AND status='VOTING'", u.toString()) >= pl.getConfig().getInt("treasury.max-open-proposals", 2)) throw new EcoException("project-limit");
+                if (!allowPlayerProposals) throw new EcoException("no-permission");
+                if (Sql.count(tx, "SELECT COUNT(*) FROM treasury_projects WHERE creator=? AND status='VOTING'", u.toString()) >= maxOpenProposals) throw new EcoException("project-limit");
             }
             Players.Ref payee = admin && payeeName != null && !payeeName.isBlank() ? Players.require(tx, payeeName) : new Players.Ref(u, playerName);
             long now = Sql.now(tx);
@@ -473,12 +475,12 @@ public final class TreasuryService {
 
     /** Periodic: closes finished votes and retries funding of approved projects. */
     public void resolveProjects() {
+        int minVotes = Math.max(1, Math.min(1000, pl.getConfig().getInt("treasury.min-votes", 1)));
         pl.db().tx(tx -> {
             ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "treasury:projects");
             if (guard == null) return null;
             try (guard) {
             long now = Sql.now(tx);
-            int minVotes = pl.getConfig().getInt("treasury.min-votes", 1);
             for (Project pr : Sql.list(tx, "SELECT * FROM treasury_projects WHERE status IN ('VOTING','APPROVED')", TreasuryService::project)) {
                 if (pr.status().equals("APPROVED")) { fund(tx, pr); continue; }
                 if (pr.votingEnds() > now) continue;
