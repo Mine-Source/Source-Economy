@@ -288,7 +288,9 @@ La comprobación MySQL/MariaDB de índices únicos también rechaza cualquier í
 
 Las verificaciones posteriores también exigen que JDBC tenga una base de datos seleccionada en MySQL/MariaDB (`DATABASE()`) o un schema activo en PostgreSQL (`current_schema()`). Un catálogo nulo no puede producir una verificación vacía que se interprete como válida.
 
-Nota de implementación del preflight: `check_constraint_checks` es una variable de sesión de MariaDB, por lo que se consulta sólo en ese motor y se exige `ON`. MySQL se protege mediante el mínimo de versión 8.0.16, donde el servidor aplica `CHECK`; no se consulta esa variable inexistente en MySQL.
+Nota de implementación del preflight: `check_constraint_checks` se consulta en cada conexión física MySQL/MariaDB (incluidas las lectoras), y se exige que esté activo. La verificación por conexión evita confiar sólo en la configuración de la conexión escritora inicial. Si el servidor/driver no expone la variable o no permite confirmar su valor, la conexión se rechaza de forma explícita.
+
+La verificación de collation MySQL/MariaDB también exige ahora una collation binaria con atributo `NO PAD` para cada columna textual: rechazar únicamente collations `_ci` no basta, porque collations case-sensitive pueden seguir ignorando acentos o espacios finales. El preflight falla cerrado si el catálogo no permite confirmar ambas propiedades. PostgreSQL comprueba en cada conexión que `session_replication_role=origin`, ya que el modo `replica` puede omitir triggers aunque éstos estén habilitados en el catálogo.
 
 ## Port PostgreSQL inicial del catálogo de migraciones
 
