@@ -627,7 +627,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     private void verifyRequiredCheckConstraints(Connection connection) throws SQLException {
         java.util.Map<String, java.util.List<String>> actual = new java.util.HashMap<>();
         String query = "SELECT c.relname,con.conname,"
-                + "COALESCE(string_agg(a.attname, ',' ORDER BY k.ordinality),'') "
+                + "COALESCE(string_agg(a.attname::text, ',' ORDER BY k.ordinality),'') "
                 + "FROM pg_constraint con "
                 + "JOIN pg_class c ON c.oid=con.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace "
                 + "LEFT JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS k(attnum,ordinality) ON TRUE "
