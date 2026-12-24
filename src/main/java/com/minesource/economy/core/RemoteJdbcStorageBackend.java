@@ -604,8 +604,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                                 + table.getKey() + "." + expected.getKey() + ": expected BY DEFAULT but found "
                                 + found.identityGeneration() + ".");
                     }
-                } else if (!normalizeColumnDefault(definition.defaultExpression())
-                        .equals(normalizeColumnDefault(found.defaultExpression()))) {
+                } else if (!normalizeColumnDefault(definition.defaultExpression(), definition.type())
+                        .equals(normalizeColumnDefault(found.defaultExpression(), definition.type()))) {
                     throw new SQLException("PostgreSQL column default mismatch for " + table.getKey() + "."
                             + expected.getKey() + ": expected " + definition.defaultExpression()
                             + " but found " + found.defaultExpression() + ".");
@@ -625,10 +625,14 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
     }
 
-    private static String normalizeColumnDefault(String expression) {
+    private static String normalizeColumnDefault(String expression, String type) {
         if (expression == null) return "";
         String normalized = expression.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
         normalized = normalized.replaceAll("::(?:text|bigint|integer|smallint|numeric|boolean)(?:\\[\\])?", "");
+        if (!"text".equals(type)) {
+            java.util.regex.Matcher quotedNumber = java.util.regex.Pattern.compile("'(-?\\\\d+(?:\\\\.\\\\d+)?)'").matcher(normalized);
+            if (quotedNumber.matches()) normalized = quotedNumber.group(1);
+        }
         while (normalized.length() > 2 && normalized.charAt(0) == '('
                 && normalized.charAt(normalized.length() - 1) == ')') {
             int depth = 0;
