@@ -54,13 +54,21 @@ En esa muestra no aparecieron usos directos de `INSERT OR REPLACE`, `INSERT OR I
 
 La expresión `MAX(CAST(SUBSTR(id,2) AS INTEGER))` encontrada en `BankService` es una agregación de una sola expresión, no la función escalar SQLite `MAX(a,b)`. Las búsquedas heurísticas de texto no sustituyen una revisión semántica completa de todas las sentencias SQL, parámetros, locks y transacciones.
 
+La auditoría posterior detectó y corrigió tres excepciones de portabilidad que no deben volver a introducirse:
+- `SinkSettings` tenía un `ON CONFLICT` directo; ahora usa `Sql.execUpsert` con target explícito.
+- `IntegrityAuditor` usaba `CONCAT` directamente; ahora usa `SqlDialect.concat`, que genera `CONCAT(...)` en MySQL/MariaDB y `||` en SQLite/PostgreSQL.
+- Los identificadores de auditoría se convertían con `CAST(... AS TEXT)` y la secuencia de cuentas con `CAST(... AS INTEGER)`; ahora usan `SqlDialect.castText/castInteger` para emitir `CHAR`/`SIGNED` en MySQL/MariaDB y los tipos correspondientes en SQLite/PostgreSQL.
+- `JoinListener` y `ClusterJobGuard` ya no consultan la configuración Bukkit desde callbacks de transacciones; consumen una copia de configuración publicada por el plugin en el hilo de inicio/recarga.
+
+Estas correcciones son de código y auditoría estática; no habilitan MySQL/MariaDB ni sustituyen el port completo de DDL, triggers y journal de migración.
+
 ## Orden de trabajo requerido antes de habilitar proveedores
 
 1. Construir una representación de esquema versionada por dialecto, sin reescritura regex del SQL SQLite.
 2. Portar tablas, constraints, claves foráneas, identities e índices, preservando tipos y claves.
 3. Portar las 93 reglas de integridad y verificar equivalencia de INSERT/UPDATE/DELETE.
 4. Diseñar migraciones remotas reanudables, especialmente para DDL con commit implícito.
-5. Auditar cada sentencia SQL de los 138 archivos Java de producción, incluidos locks, generated keys, paginación, orden decimal, timestamps y upserts.
+5. Auditar cada sentencia SQL de los 139 archivos Java de producción, incluidos locks, generated keys, paginación, orden decimal, timestamps y upserts.
 6. Revisar todos los índices únicos de cada tabla usada por `ON DUPLICATE KEY UPDATE`; MySQL/MariaDB no permiten limitar el conflicto a un target concreto.
 7. Sólo entonces registrar el backend en `StorageBackends` y habilitar el modo cluster.
 
@@ -92,7 +100,7 @@ Para PostgreSQL se conserva el predicado parcial original. Para MySQL/MariaDB se
 - `GLOB '*[^A-Z0-9_]*'` y `GLOB '*[^0-9a-f]*'`: predicados regex equivalentes, con comprobación explícita de NULL y sensibilidad de caracteres.
 - `printf('%064d',0)`: literal determinista de 64 ceros; no requiere función de formato.
 - `MAX(ts,1)` y `MAX(created,1)`: PostgreSQL usa `CASE` + `GREATEST` para preservar el `NULL` de SQLite; MySQL/MariaDB pueden usar `GREATEST`, que también devuelve `NULL` si algún argumento es `NULL`. No confundir estas llamadas escalares de dos argumentos con la agregación SQL `MAX(expression)`.
-- `||` para construir los tombstones legacy: PostgreSQL lo conserva; MySQL/MariaDB deben usar `CONCAT` para evitar depender de `PIPES_AS_CONCAT`.
+- `||` para construir los tombstones legacy: PostgreSQL/SQLite lo conservan; el helper `SqlDialect.concat` emite `CONCAT` en MySQL/MariaDB para evitar depender de `PIPES_AS_CONCAT`.
 - `COLLATE NOCASE` en el índice de jugadores: debe reemplazarse por una collation case-insensitive compatible con el charset/collation configurado en cada motor o por una clave normalizada determinista. No se debe cambiar la unicidad de nombres sin auditar datos existentes.
 
 Estas traducciones son decisiones de implementación documentadas; aún no están implementadas ni ejecutadas contra servidores reales.
