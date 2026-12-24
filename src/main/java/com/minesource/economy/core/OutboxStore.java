@@ -178,7 +178,7 @@ public final class OutboxStore {
     /** Claims an event addressed to this server; each server has an independent delivery lease. */
     public static Delivery claimForConsumer(Tx tx, String consumerId, String workerId,
                                             long now, long leaseMillis, int maxAttempts) throws SQLException {
-        if (consumerId == null || consumerId.isBlank() || consumerId.length() > 128
+        if (tx == null || consumerId == null || consumerId.isBlank() || consumerId.length() > 128
                 || workerId == null || workerId.isBlank() || workerId.length() > 128
                 || now < 0 || leaseMillis < 1_000L || leaseMillis > 300_000L
                 || maxAttempts < 1 || maxAttempts > 100) {
