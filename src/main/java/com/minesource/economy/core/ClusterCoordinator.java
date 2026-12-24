@@ -105,7 +105,9 @@ final class ClusterCoordinator {
 
     private void markNotReady() {
         readyForDispatch.set(false);
-        if (readiness.isDone()) readiness = new CompletableFuture<>();
+        CompletableFuture<Void> previous = readiness;
+        readiness = new CompletableFuture<>();
+        previous.completeExceptionally(new IllegalStateException("Cluster readiness was reset."));
     }
 
     void publishWakeup(String eventId) {
@@ -172,6 +174,8 @@ final class ClusterCoordinator {
     }
 
     private void recoverCaches(long generation) {
+        markNotReady();
+        CompletableFuture<Void> recoveryReadiness = readiness;
         try {
             Tasks.syncOrThrow(() -> {
                 if (!plugin.isEnabled() || stopped.get()) return;
@@ -213,7 +217,7 @@ final class ClusterCoordinator {
                             }
                             if (heartbeatHealthy.get() && plugin.isEnabled()) {
                                 readyForDispatch.set(true);
-                                readiness.complete(null);
+                                recoveryReadiness.complete(null);
                                 poll();
                             }
                         });
@@ -227,7 +231,7 @@ final class ClusterCoordinator {
         }
     }
     private void cleanup() {
-        if (!plugin.isEnabled() || stopped.get() || !heartbeatHealthy.get()) return;
+        if (!plugin.isEnabled() || !readyForOperations()) return;
         long retentionDays = Math.max(1L,
                 Math.min(90L, plugin.getConfig().getLong("database.cluster.outbox-retention-days", 7L)));
         long retentionMillis = retentionDays * 86_400_000L;
@@ -255,7 +259,7 @@ final class ClusterCoordinator {
     }
 
     private void poll() {
-        if (!readyForDispatch.get() || stopped.get()) return;
+        if (!readyForOperations()) return;
         if (!polling.compareAndSet(false, true)) return;
         plugin.db().txCritical(tx ->
                 OutboxStore.claimForConsumer(tx, serverId, instanceId, Sql.now(tx), leaseMillis, 8))
@@ -271,7 +275,7 @@ final class ClusterCoordinator {
                         immediateDrainCount.set(0);
                         return;
                     }
-                    if (!readyForDispatch.get() || stopped.get()) {
+                    if (!readyForOperations()) {
                         // Leave the lease to expire; recovery must complete before dispatch.
                         polling.set(false);
                         return;
