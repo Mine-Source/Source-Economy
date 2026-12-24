@@ -542,7 +542,22 @@ final class Migrations {
         return List.copyOf(constraints);
     }
 
-    record ForeignKey(String table, String column, String referencedTable, String referencedColumn) {}
+    record ForeignKey(String table, String column, String referencedTable, String referencedColumn, String deleteAction, String updateAction) {}
+
+    private static String foreignKeyAction(String definition, String operation) {
+        java.util.regex.Matcher action = java.util.regex.Pattern.compile(
+                "(?i)\\bON\\s+" + operation + "\\s+(NO\\s+ACTION|RESTRICT|CASCADE|SET\\s+NULL|SET\\s+DEFAULT)\\b")
+                .matcher(definition);
+        if (!action.find()) return "a";
+        return switch (action.group(1).replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT)) {
+            case "NO ACTION" -> "a";
+            case "RESTRICT" -> "r";
+            case "CASCADE" -> "c";
+            case "SET NULL" -> "n";
+            case "SET DEFAULT" -> "d";
+            default -> throw new IllegalStateException("Unsupported foreign key action: " + action.group(1));
+        };
+    }
 
     static List<ForeignKey> expectedForeignKeys() {
         java.util.Set<ForeignKey> keys = new java.util.LinkedHashSet<>();
@@ -569,7 +584,9 @@ final class Migrations {
                             }
                             keys.add(new ForeignKey(table, tableMatch.group(1).toLowerCase(java.util.Locale.ROOT),
                                     tableMatch.group(2).toLowerCase(java.util.Locale.ROOT),
-                                    tableMatch.group(3).toLowerCase(java.util.Locale.ROOT)));
+                                    tableMatch.group(3).toLowerCase(java.util.Locale.ROOT),
+                                    foreignKeyAction(trimmed.substring(tableMatch.end()), "DELETE"),
+                                    foreignKeyAction(trimmed.substring(tableMatch.end()), "UPDATE")));
                             continue;
                         }
                         java.util.regex.Matcher column = java.util.regex.Pattern
@@ -584,7 +601,9 @@ final class Migrations {
                         if (reference.find()) {
                             keys.add(new ForeignKey(table, column.group(1).toLowerCase(java.util.Locale.ROOT),
                                     reference.group(1).toLowerCase(java.util.Locale.ROOT),
-                                    reference.group(2).toLowerCase(java.util.Locale.ROOT)));
+                                    reference.group(2).toLowerCase(java.util.Locale.ROOT),
+                                    foreignKeyAction(trimmed.substring(reference.end()), "DELETE"),
+                                    foreignKeyAction(trimmed.substring(reference.end()), "UPDATE")));
                         }
                     }
                     continue;
@@ -596,7 +615,9 @@ final class Migrations {
                         keys.add(new ForeignKey(alterMatch.group(1).toLowerCase(java.util.Locale.ROOT),
                                 alterMatch.group(2).toLowerCase(java.util.Locale.ROOT),
                                 reference.group(1).toLowerCase(java.util.Locale.ROOT),
-                                reference.group(2).toLowerCase(java.util.Locale.ROOT)));
+                                reference.group(2).toLowerCase(java.util.Locale.ROOT),
+                                foreignKeyAction(alterMatch.group(3).substring(reference.end()), "DELETE"),
+                                foreignKeyAction(alterMatch.group(3).substring(reference.end()), "UPDATE")));
                     }
                 }
             }
