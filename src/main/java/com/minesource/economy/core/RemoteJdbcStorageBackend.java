@@ -759,7 +759,28 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
 
+    private void verifyNoUnexpectedUniqueIndexes(Connection connection) throws SQLException {
+        java.util.Set<String> pluginTables = Migrations.expectedPostgreSqlColumnDefinitions().keySet();
+        java.util.Map<String, String> expectedUnique = Migrations.expectedUniqueIndexTables();
+        String query = "SELECT t.relname,i.relname FROM pg_index x "
+                + "JOIN pg_class i ON i.oid=x.indexrelid JOIN pg_class t ON t.oid=x.indrelid "
+                + "JOIN pg_namespace n ON n.oid=t.relnamespace "
+                + "WHERE n.nspname=current_schema() AND x.indisunique AND NOT x.indisprimary "
+                + "AND NOT EXISTS(SELECT 1 FROM pg_constraint con WHERE con.conindid=x.indexrelid)";
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                String index = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
+                if (pluginTables.contains(table) && !table.equals(expectedUnique.get(index))) {
+                    throw new SQLException("PostgreSQL contains an unexpected unique index on plugin table: "
+                            + table + "." + index + ".");
+                }
+            }
+        }
+    }
+
     private void verifyPostgreSqlConstraints(Connection connection) throws SQLException {
+        verifyNoUnexpectedUniqueIndexes(connection);
         String invalidIndex = "SELECT i.relname FROM pg_index x "
                 + "JOIN pg_class i ON i.oid=x.indexrelid "
                 + "JOIN pg_class t ON t.oid=x.indrelid "
