@@ -187,6 +187,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             verifyMySqlColumnDefinitions(connection);
             verifyRequiredIndexes(connection, "SELECT table_name,index_name,MIN(non_unique) FROM information_schema.statistics "
                     + "WHERE table_schema=DATABASE() GROUP BY table_name,index_name");
+            verifyMySqlUnexpectedIndexes(connection);
             verifyRequiredIndexColumns(connection, "SELECT table_name,index_name,seq_in_index,column_name "
                     + "FROM information_schema.statistics WHERE table_schema=DATABASE() "
                     + "ORDER BY table_name,index_name,seq_in_index");
@@ -751,6 +752,80 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             return value;
         }
         return normalizeColumnDefault(expression, type);
+    }
+
+    private void verifyMySqlUnexpectedIndexes(Connection connection) throws SQLException {
+        record ActualIndex(String table, String name, boolean unique, java.util.List<String> columns) {}
+        java.util.Map<String, java.util.List<String>> columnsByIndex = new java.util.LinkedHashMap<>();
+        java.util.Map<String, String> tableByIndex = new java.util.HashMap<>();
+        java.util.Map<String, Boolean> uniqueByIndex = new java.util.HashMap<>();
+        String query = "SELECT table_name,index_name,seq_in_index,column_name,non_unique "
+                + "FROM information_schema.statistics WHERE table_schema=DATABASE() "
+                + "AND table_name IN " + expectedPluginTableList()
+                + " ORDER BY table_name,index_name,seq_in_index";
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                String name = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
+                String key = table + "." + name;
+                tableByIndex.put(key, table);
+                uniqueByIndex.put(key, rs.getInt(5) == 0);
+                columnsByIndex.computeIfAbsent(key, ignored -> new java.util.ArrayList<>())
+                        .add(rs.getString(4) == null ? "" : rs.getString(4).toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        java.util.Map<String, String> expectedIndexTables = Migrations.expectedIndexTables();
+        java.util.Map<String, List<String>> expectedIndexColumns = Migrations.expectedIndexColumns();
+        java.util.Set<Migrations.KeyConstraint> expectedKeys = Migrations.expectedKeyConstraints();
+        java.util.Set<String> acceptedKeySignatures = new java.util.HashSet<>();
+        for (Migrations.KeyConstraint key : expectedKeys) {
+            acceptedKeySignatures.add(key.table() + "|" + String.join(",", key.columns()));
+        }
+        java.util.Set<String> actualKeySignatures = new java.util.HashSet<>();
+        for (java.util.Map.Entry<String, java.util.List<String>> entry : columnsByIndex.entrySet()) {
+            String key = entry.getKey();
+            String table = tableByIndex.get(key);
+            String name = key.substring(key.indexOf('.') + 1);
+            boolean unique = Boolean.TRUE.equals(uniqueByIndex.get(key));
+            List<String> columns = entry.getValue();
+            if ("primary".equals(name)) {
+                String signature = table + "|" + String.join(",", columns);
+                if (!acceptedKeySignatures.contains(signature)) {
+                    throw new SQLException(id() + " has an unexpected PRIMARY index on " + table + columns + ".");
+                }
+                if (!actualKeySignatures.add("p|" + signature)) {
+                    throw new SQLException(id() + " has duplicate primary-key index metadata for " + table + columns + ".");
+                }
+                continue;
+            }
+            String expectedTable = expectedIndexTables.get(name);
+            if (expectedTable != null) {
+                if (!expectedTable.equals(table)) {
+                    throw new SQLException(id() + " has index " + name + " on unexpected table " + table + ".");
+                }
+                continue;
+            }
+            if (unique) {
+                String signature = table + "|" + String.join(",", columns);
+                if (!acceptedKeySignatures.contains(signature)) {
+                    throw new SQLException(id() + " contains an unexpected UNIQUE index on " + table + columns + ".");
+                }
+                if (!actualKeySignatures.add("u|" + signature)) {
+                    throw new SQLException(id() + " contains duplicate UNIQUE indexes on " + table + columns + ".");
+                }
+                continue;
+            }
+            throw new SQLException(id() + " contains an unexpected index on plugin table " + table + "." + name + ".");
+        }
+        for (Migrations.KeyConstraint expected : expectedKeys) {
+            String signature = expected.table() + "|" + String.join(",", expected.columns());
+            String kind = "p".equals(expected.kind()) ? "p|" : "u|";
+            if (!actualKeySignatures.contains(kind + signature)) {
+                throw new SQLException(id() + " is missing required "
+                        + ("p".equals(expected.kind()) ? "PRIMARY KEY " : "UNIQUE constraint ")
+                        + expected.table() + expected.columns() + ".");
+            }
+        }
     }
 
     private void verifyPostgreSqlColumnTypes(Connection connection) throws SQLException {
