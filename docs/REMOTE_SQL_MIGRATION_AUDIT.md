@@ -58,7 +58,7 @@ La auditoría posterior detectó y corrigió tres excepciones de portabilidad qu
 - `SinkSettings` tenía un `ON CONFLICT` directo; ahora usa `Sql.execUpsert` con target explícito.
 - `IntegrityAuditor` usaba `CONCAT` directamente; ahora usa `SqlDialect.concat`, que genera `CONCAT(...)` en MySQL/MariaDB y `||` en SQLite/PostgreSQL.
 - Los identificadores de auditoría se convertían con `CAST(... AS TEXT)` y la secuencia de cuentas con `CAST(... AS INTEGER)`; ahora usan `SqlDialect.castText/castInteger` para emitir `CHAR`/`SIGNED` en MySQL/MariaDB y los tipos correspondientes en SQLite/PostgreSQL.
-- `JoinListener` y `ClusterJobGuard` ya no consultan la configuración Bukkit desde callbacks de transacciones; consumen una copia de configuración publicada por el plugin en el hilo de inicio/recarga.
+- `JoinListener` y `ClusterJobGuard` ya no consultan la configuración Bukkit desde callbacks de transacciones; consumen una copia inmutable de la identidad/configuración de cluster capturada al iniciar; los cambios de cluster requieren reinicio.
 
 Estas correcciones son de código y auditoría estática; no habilitan MySQL/MariaDB ni sustituyen el port completo de DDL, triggers y journal de migración.
 
