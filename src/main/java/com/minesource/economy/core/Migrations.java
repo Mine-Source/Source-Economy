@@ -593,6 +593,32 @@ final class Migrations {
         return Map.copyOf(indexes);
     }
 
+    /** Ordered key columns for fail-closed remote index verification. */
+    static Map<String, List<String>> expectedIndexColumns() {
+        Map<String, List<String>> indexes = new java.util.LinkedHashMap<>();
+        java.util.regex.Pattern index = java.util.regex.Pattern.compile(
+                "(?is)^\\s*CREATE\\s+(?:UNIQUE\\s+)?INDEX(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+"
+                        + "([A-Za-z_][A-Za-z0-9_]*)\\s+ON\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^)]*)\\)");
+        java.util.regex.Pattern column = java.util.regex.Pattern.compile(
+                "(?i)^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+COLLATE\\s+[A-Za-z_][A-Za-z0-9_]*)?(?:\\s+(?:ASC|DESC))?\\s*$");
+        for (String[] step : STEPS) {
+            for (String sql : step) {
+                java.util.regex.Matcher match = index.matcher(sql);
+                if (!match.find()) continue;
+                List<String> names = new java.util.ArrayList<>();
+                for (String definition : splitColumnDefinitions(match.group(3))) {
+                    java.util.regex.Matcher parsed = column.matcher(definition);
+                    if (!parsed.matches()) throw new IllegalStateException("Unsupported index column expression in migration: " + sql);
+                    names.add(parsed.group(1).toLowerCase(java.util.Locale.ROOT));
+                }
+                String name = match.group(1).toLowerCase(java.util.Locale.ROOT);
+                List<String> immutable = List.copyOf(names);
+                List<String> previous = indexes.putIfAbsent(name, immutable);
+                if (previous != null && !previous.equals(immutable)) throw new IllegalStateException("Index name is reused with different columns: " + name);
+            }
+        }
+        return Map.copyOf(indexes);
+    }
     static Map<String, String> expectedUniqueIndexTables() {
         Map<String, String> indexes = new java.util.LinkedHashMap<>();
         java.util.regex.Pattern index = java.util.regex.Pattern.compile(
