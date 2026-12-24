@@ -477,7 +477,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private void verifyMySqlForeignKeyActions(Connection connection) throws SQLException {
-        java.util.Set<Migrations.ForeignKey> actual = new java.util.HashSet<>();
+        java.util.List<Migrations.ForeignKey> actual = new java.util.ArrayList<>();
         String query = "SELECT k.table_name,k.column_name,k.referenced_table_name,k.referenced_column_name,"
                 + "r.delete_rule,r.update_rule FROM information_schema.key_column_usage k "
                 + "JOIN information_schema.referential_constraints r "
@@ -488,13 +488,21 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(query)) {
             while (rs.next()) {
-                actual.add(new Migrations.ForeignKey(
+                Migrations.ForeignKey found = new Migrations.ForeignKey(
                         rs.getString(1).toLowerCase(java.util.Locale.ROOT),
                         rs.getString(2).toLowerCase(java.util.Locale.ROOT),
                         rs.getString(3).toLowerCase(java.util.Locale.ROOT),
                         rs.getString(4).toLowerCase(java.util.Locale.ROOT),
                         mysqlForeignKeyActionCode(rs.getString(5)),
-                        mysqlForeignKeyActionCode(rs.getString(6))));
+                        mysqlForeignKeyActionCode(rs.getString(6)));
+                if (actual.stream().anyMatch(existing ->
+                        existing.table().equals(found.table()) && existing.column().equals(found.column())
+                                && existing.referencedTable().equals(found.referencedTable())
+                                && existing.referencedColumn().equals(found.referencedColumn()))) {
+                    throw new SQLException(id() + " contains duplicate foreign-key definitions on "
+                            + found.table() + "." + found.column() + ".");
+                }
+                actual.add(found);
             }
         }
         java.util.Set<Migrations.ForeignKey> expected = new java.util.HashSet<>(Migrations.expectedForeignKeys());
