@@ -345,6 +345,9 @@ Estado: **endurecimiento estático aplicado; aún no certificado en un clúster 
 
 Cambios aplicados:
 - Cada transacción de escritura en modo clúster bloquea la fila de identidad de su propio nodo (cluster_nodes ... FOR UPDATE) y exige instancia actual, estado ONLINE y heartbeat reciente. Una instancia antigua no puede seguir escribiendo después de que otra reclame su identidad.
+- El arranque ahora reclama la identidad del nodo después del bootstrap/migraciones del esquema y antes de recuperar el journal o ejecutar seeds de módulos. Los writes de arranque solo se permiten mientras el heartbeat esté sano y la transacción mantenga bloqueada la fila de identidad; antes del claim se rechazan todos los writes normales.
+- La recuperación de cachés y el dispatcher outbox se difieren hasta que todos los módulos registran listeners. Esto evita que un evento sea confirmado antes de que exista su consumidor local.
+- Un heartbeat ya encolado revalida el estado stopped dentro de la transacción; no puede volver a marcar ONLINE un nodo después de que el apagado haya solicitado OFFLINE. Si falla la identidad, se invalida inmediatamente la caché de balances.
 - Solo el heartbeat y el apagado limpio usan el canal interno txClusterControl; las operaciones normales, outbox y mantenimiento pasan por la validación de identidad.
 - Los trabajos distribuidos verifican la identidad fresca antes y después de adquirir el lock, usan fencing tokens y mantienen la transacción SQL como límite de sus efectos.
 - Los leases del outbox usan el UUID de proceso, no el server-id, como propietario. Claim, renovación, retry y ACK verifican la identidad actual bajo bloqueo de fila; retry y ACK rechazan leases vencidos.
