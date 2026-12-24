@@ -73,6 +73,10 @@ public class SourceEconomyPlugin extends JavaPlugin {
         ClusterCoordinator active = cluster;
         return active != null && active.readyForOperations();
     }
+    boolean clusterStartupWritesAllowed() {
+        ClusterCoordinator active = cluster;
+        return clusterEnabled() && active != null && active.startupWritesAllowed();
+    }
     public void whenClusterReady(Runnable action) {
         if (action == null || !isEnabled()) return;
         if (!clusterEnabled()) {
@@ -135,8 +139,19 @@ public class SourceEconomyPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new Prompt(), this);
         getServer().getPluginManager().registerEvents(joinListener, this);
         getServer().getPluginManager().registerEvents(new Mailbox(), this);
-        Mailbox.recoverJournal(this);
 
+        // Claim the shared node identity before any journal recovery or module seed/write.
+        // The outbox dispatcher itself starts later, after all module listeners are registered.
+        try {
+            cluster = ClusterCoordinator.claimIfEnabled(this);
+        } catch (Exception failure) {
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "No se pudo reclamar la identidad del clúster; Source Economy se desactiva.", failure);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+
+        Mailbox.recoverJournal(this);
         hub = new AdminHub(this);
 
         List<Module> all = new ArrayList<>();
@@ -196,11 +211,10 @@ public class SourceEconomyPlugin extends JavaPlugin {
                 startingModule = null;
             }
         }
-        // Start cluster dispatch only after every module has registered its listeners
-        // and loaded its SQL-backed state; otherwise startup could ack an event before
-        // the target module is present to observe it.
+        // Start cache recovery and outbox dispatch only after every module has
+        // registered its listeners; identity fencing was already claimed before startup writes.
         try {
-            cluster = ClusterCoordinator.startIfEnabled(this);
+            if (cluster != null) cluster.startAfterModules();
         } catch (Exception failure) {
             getLogger().log(java.util.logging.Level.SEVERE,
                     "No se pudo iniciar la coordinación de clúster; Source Economy se desactiva.", failure);
