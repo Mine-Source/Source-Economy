@@ -68,6 +68,27 @@ final class PostgreSqlMigrationDialect {
         return Map.copyOf(definitions);
     }
 
+    static Map<String, String> collectTriggerFunctionBodies(String[][] steps,
+                                                              Map<String, String> triggerTables) throws SQLException {
+        Map<String, String> bodies = new HashMap<>();
+        Pattern bodyPattern = Pattern.compile("(?is)\\bAS\\s+\\$\\$(.*)\\$\\$\\s*$");
+        for (String[] step : steps) {
+            for (String sql : step) {
+                Matcher trigger = TRIGGER.matcher(sql);
+                if (!trigger.matches()) continue;
+                List<String> translated = translateTrigger(trigger);
+                Matcher body = bodyPattern.matcher(translated.get(1));
+                if (!body.find()) throw new SQLException("Could not extract generated PostgreSQL trigger function body: " + trigger.group(1));
+                String normalized = body.group(1).replaceAll("\\s+", " ").trim();
+                String previous = bodies.putIfAbsent(trigger.group(1), normalized);
+                if (previous != null && !previous.equals(normalized)) {
+                    throw new SQLException("Trigger function name is reused with a different body: " + trigger.group(1));
+                }
+            }
+        }
+        return Map.copyOf(bodies);
+    }
+
     static List<String> translate(String sql, Map<String, String> triggerTables) throws SQLException {
         Matcher trigger = TRIGGER.matcher(sql);
         if (trigger.matches()) return translateTrigger(trigger);
