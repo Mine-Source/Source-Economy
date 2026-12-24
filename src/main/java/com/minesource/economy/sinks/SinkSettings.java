@@ -73,8 +73,8 @@ public final class SinkSettings {
         }
         String stored = normalized;
         return pl.db().tx(tx -> {
-            Sql.exec(tx, "INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-                    "sinks." + key, stored);
+            Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)",
+                    "key", new String[]{"value"}, "sinks." + key, stored);
             return null;
         }).thenRun(() -> values.put(key, stored));
     }
