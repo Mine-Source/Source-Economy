@@ -171,6 +171,7 @@ final class ClusterCoordinator {
                     }
                 }
                 CompletableFuture.allOf(recoveries.toArray(new CompletableFuture<?>[0]))
+                        .orTimeout(60, TimeUnit.SECONDS)
                         .whenComplete((ignored, failure) -> {
                             if (stopped.get() || heartbeatGeneration.get() != generation) return;
                             if (failure != null) {
