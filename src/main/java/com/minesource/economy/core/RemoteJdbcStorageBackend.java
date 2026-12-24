@@ -175,8 +175,8 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "AND tc.constraint_schema=kcu.constraint_schema AND tc.table_name=kcu.table_name "
                     + "AND tc.constraint_name=kcu.constraint_name "
                     + "JOIN information_schema.constraint_column_usage ccu ON tc.constraint_catalog=ccu.constraint_catalog "
-                    + "AND tc.constraint_schema=ccu.constraint_schema AND tc.table_name=ccu.table_name "
-                    + "AND tc.constraint_name=ccu.constraint_name "
+                    + "AND tc.constraint_schema=ccu.constraint_schema AND tc.constraint_name=ccu.constraint_name "
+                    + "AND kcu.position_in_unique_constraint=ccu.ordinal_position "
                     + "WHERE tc.constraint_type='FOREIGN KEY' AND tc.constraint_schema=current_schema()");
             verifyPostgreSqlConstraints(connection);
         }
