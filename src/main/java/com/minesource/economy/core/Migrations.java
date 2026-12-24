@@ -593,7 +593,6 @@ final class Migrations {
         return Map.copyOf(indexes);
     }
 
-    /** Ordered key columns for fail-closed remote index verification. */
     /** Partial-index predicates that must remain identical on remote engines. */
     static Map<String, String> expectedIndexPredicates() {
         Map<String, String> predicates = new java.util.LinkedHashMap<>();
@@ -615,6 +614,7 @@ final class Migrations {
         }
         return Map.copyOf(predicates);
     }
+    /** Ordered key columns for fail-closed remote index verification. */
     static Map<String, List<String>> expectedIndexColumns() {
         Map<String, List<String>> indexes = new java.util.LinkedHashMap<>();
         java.util.regex.Pattern index = java.util.regex.Pattern.compile(
