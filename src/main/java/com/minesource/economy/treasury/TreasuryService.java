@@ -261,7 +261,7 @@ public final class TreasuryService {
             if (guard == null) return null;
             try (guard) {
             long now = Sql.now(tx);
-            for (Subsidy s : Sql.list(tx, "SELECT * FROM subsidies WHERE active=1", TreasuryService::subsidy)) {
+            for (Subsidy s : Sql.list(tx, tx.dialect().selectForUpdate("SELECT * FROM subsidies WHERE active=1 ORDER BY id"), TreasuryService::subsidy)) {
                 if (s.lastPaid() + s.intervalMin() * 60_000L > now) continue;
                 Tx.Mark mk = tx.savepoint("sub");
                 String operationId = "subsidy:" + s.id() + ":" + s.lastPaid();
