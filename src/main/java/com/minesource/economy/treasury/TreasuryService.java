@@ -420,7 +420,7 @@ public final class TreasuryService {
         UUID u = p.getUniqueId();
         String playerName = p.getName();
         boolean allowPlayerProposals = pl.getConfig().getBoolean("treasury.allow-player-proposals", true);
-        int maxOpenProposals = Math.max(1, Math.min(100, pl.getConfig().getInt("treasury.max-open-proposals", 2)));
+        int maxOpenProposals = Math.max(1, pl.getConfig().getInt("treasury.max-open-proposals", 2));
         return pl.db().tx(tx -> {
             if (name.isBlank() || cost.signum() <= 0 || votingHours <= 0) throw new EcoException("invalid-amount");
             if (!admin) {
@@ -475,7 +475,7 @@ public final class TreasuryService {
 
     /** Periodic: closes finished votes and retries funding of approved projects. */
     public void resolveProjects() {
-        int minVotes = Math.max(1, Math.min(1000, pl.getConfig().getInt("treasury.min-votes", 1)));
+        int minVotes = Math.max(1, pl.getConfig().getInt("treasury.min-votes", 1));
         pl.db().tx(tx -> {
             ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "treasury:projects");
             if (guard == null) return null;
