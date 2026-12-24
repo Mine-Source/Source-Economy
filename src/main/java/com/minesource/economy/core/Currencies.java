@@ -21,10 +21,7 @@ public final class Currencies {
     /** Startup only (blocking). Seeds from config under a shared schema-row lock. */
     public void load() throws Exception {
         List<Currency> rows = plugin.db().tx(tx -> {
-            String schemaVersion = Sql.one(tx, tx.dialect().selectForUpdate(
-                            "SELECT value FROM meta WHERE key=?"),
-                    rs -> rs.getString(1), "schema_version");
-            if (schemaVersion == null) throw new java.sql.SQLException("Database schema version is missing during currency bootstrap.");
+            ClusterNodeStore.lockBootstrap(tx);
 
             boolean empty = Sql.count(tx, "SELECT COUNT(*) FROM currencies") == 0;
             if (empty) {
