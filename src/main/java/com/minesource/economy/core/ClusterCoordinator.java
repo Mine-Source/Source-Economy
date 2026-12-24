@@ -102,7 +102,7 @@ final class ClusterCoordinator {
     private CompletableFuture<Void> heartbeat() {
         if (stopped.get()) return CompletableFuture.failedFuture(
                 new IllegalStateException("Cluster coordinator is stopped."));
-        CompletableFuture<Void> result = plugin.db().txCritical(tx -> {
+        CompletableFuture<Void> result = plugin.db().txClusterControl(tx -> {
             long now = Sql.now(tx);
             if (startedAt < 0) startedAt = now;
             ClusterNodeStore.heartbeat(tx, serverId, instanceId, startedAt, now,
@@ -387,7 +387,7 @@ final class ClusterCoordinator {
         // The process UUID predicate makes this safe even during partial startup:
         // only this exact process can mark its row offline or remove its presence.
         try {
-            plugin.db().txCritical(tx -> {
+            plugin.db().txClusterControl(tx -> {
                 boolean markedOffline = ClusterNodeStore.markOffline(tx, serverId, instanceId, Sql.now(tx));
                 if (markedOffline) {
                     Sql.exec(tx, "DELETE FROM cluster_player_presence WHERE server_id=?", serverId);
