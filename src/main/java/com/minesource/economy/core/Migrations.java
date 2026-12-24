@@ -492,6 +492,10 @@ final class Migrations {
         return PostgreSqlMigrationDialect.collectTriggerDefinitions(STEPS);
     }
 
+    static Map<String, String> expectedTriggerFunctionBodies() throws SQLException {
+        return PostgreSqlMigrationDialect.collectTriggerFunctionBodies(STEPS);
+    }
+
     record ForeignKey(String table, String column, String referencedTable, String referencedColumn) {}
 
     static List<ForeignKey> expectedForeignKeys() {
