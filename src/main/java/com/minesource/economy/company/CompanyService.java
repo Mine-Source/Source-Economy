@@ -606,7 +606,7 @@ public final class CompanyService {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         boolean adminAllowed = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
-        int maxMembers = Math.max(1, Math.min(100, pl.getConfig().getInt("companies.max-members", 50)));
+        int maxMembers = Math.max(1, pl.getConfig().getInt("companies.max-members", 50));
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
             Member me = need(tx, id, u, "HIRE", adminAllowed);
