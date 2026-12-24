@@ -1102,6 +1102,8 @@ final class Migrations {
             boolean commitAttempted = false;
             try (Statement s = c.createStatement()) {
                 for (String sql : STEPS[v]) {
+                    if (dialect == SqlDialect.POSTGRESQL
+                            && PostgreSqlMigrationDialect.skipExistingTriggerIfRequested(c, sql)) continue;
                     List<String> statements = dialect == SqlDialect.POSTGRESQL
                             ? PostgreSqlMigrationDialect.translate(sql, triggerTables) : List.of(sql);
                     for (String statement : statements) s.execute(statement);
