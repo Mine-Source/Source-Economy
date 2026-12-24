@@ -481,7 +481,7 @@ public final class TreasuryService {
             if (guard == null) return null;
             try (guard) {
             long now = Sql.now(tx);
-            for (Project pr : Sql.list(tx, "SELECT * FROM treasury_projects WHERE status IN ('VOTING','APPROVED')", TreasuryService::project)) {
+            for (Project pr : Sql.list(tx, tx.dialect().selectForUpdate("SELECT * FROM treasury_projects WHERE status IN ('VOTING','APPROVED')"), TreasuryService::project)) {
                 if (pr.status().equals("APPROVED")) { fund(tx, pr); continue; }
                 if (pr.votingEnds() > now) continue;
                 if (pr.yes() > pr.no() && pr.yes() + pr.no() >= minVotes) { Sql.exec(tx, "UPDATE treasury_projects SET status='APPROVED' WHERE id=?", pr.id()); fund(tx, pr); }
