@@ -48,7 +48,7 @@ public final class ClusterJobGuard implements AutoCloseable {
             return null;
         }
         if (!DistributedLockStore.fence(tx, jobName, acquired, verifiedAt)) {
-            DistributedLockStore.release(tx, acquired, now);
+            DistributedLockStore.release(tx, acquired, verifiedAt);
             return null;
         }
         return new ClusterJobGuard(tx, acquired);
