@@ -33,8 +33,15 @@ import org.bukkit.inventory.ItemStack;
 
 public final class MarketService {
     private final SourceEconomyPlugin pl;
+    private final ZoneId marketZone;
 
-    public MarketService(SourceEconomyPlugin pl) { this.pl = pl; }
+    public MarketService(SourceEconomyPlugin pl) {
+        this.pl = pl;
+        ZoneId configured;
+        try { configured = ZoneId.of(pl.getConfig().getString("markets.timezone", "UTC")); }
+        catch (Exception invalidZone) { configured = java.time.ZoneOffset.UTC; }
+        this.marketZone = configured;
+    }
 
     public record BuyResult(BigDecimal unit, BigDecimal total, BigDecimal tax, int qty, String currency) {}
     public record SellResult(BigDecimal gross, BigDecimal net, BigDecimal fee, int qty, String currency) {}
@@ -42,10 +49,7 @@ public final class MarketService {
     public record SellAllResult(BigDecimal net, int sold, int returned, String currency) {}
 
     // ---------- schedule ----------
-    public ZoneId zone() {
-        try { return ZoneId.of(pl.getConfig().getString("markets.timezone", "UTC")); }
-        catch (Exception invalidZone) { return java.time.ZoneOffset.UTC; }
-    }
+    public ZoneId zone() { return marketZone; }
 
     public boolean isOpen(Market m) {
         return isOpenAt(m, System.currentTimeMillis());
