@@ -35,7 +35,12 @@ public final class TreasuryModule extends Module implements Listener {
     }
 
     @EventHandler
-    public void onJoin(PlayerJoinEvent e) { Player pp = e.getPlayer(); Tasks.later(60L, () -> { if (pp.isOnline()) svc.trigger(pp, "JOIN", ""); }); }
+    public void onJoin(PlayerJoinEvent e) {
+        Player player = e.getPlayer();
+        pl.whenClusterReady(() -> Tasks.later(60L, () -> {
+            if (player.isOnline()) svc.trigger(player, "JOIN", "");
+        }));
+    }
 
     @EventHandler
     public void onKill(EntityDeathEvent e) {
