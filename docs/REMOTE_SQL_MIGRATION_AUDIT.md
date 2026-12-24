@@ -341,7 +341,7 @@ Quedan fuera de este cierre: validación de consultas contra un servidor Postgre
 
 ## Fase 6.3 — coordinación multiserver y fencing
 
-Estado: **endurecimiento estático aplicado; aún no certificado en un clúster real**.
+Estado: **cerrada en alcance de auditoría estática y endurecimiento del código; multiserver continúa sin certificación operativa**.
 
 Cambios aplicados:
 - Cada transacción de escritura en modo clúster bloquea la fila de identidad de su propio nodo (cluster_nodes ... FOR UPDATE) y exige instancia actual, estado ONLINE y heartbeat reciente. Una instancia antigua no puede seguir escribiendo después de que otra reclame su identidad.
@@ -351,7 +351,7 @@ Cambios aplicados:
 - Un heartbeat ya encolado revalida el estado stopped dentro de la transacción; no puede volver a marcar ONLINE un nodo después de que el apagado haya solicitado OFFLINE. Si falla la identidad, se invalida inmediatamente la caché de balances.
 - Solo el heartbeat y el apagado limpio usan el canal interno txClusterControl; las operaciones normales, outbox y mantenimiento pasan por la validación de identidad.
 - Los trabajos distribuidos verifican la identidad fresca antes y después de adquirir el lock, usan fencing tokens y mantienen la transacción SQL como límite de sus efectos.
-- Los leases del outbox usan el UUID de proceso, no el server-id, como propietario. Claim, renovación, retry y ACK verifican la identidad actual bajo bloqueo de fila; retry y ACK rechazan leases vencidos.
+- Los leases del outbox usan el UUID de proceso, no el server-id, como propietario. Claim, renovación, retry y ACK verifican la identidad actual bajo bloqueo de fila; retry y ACK rechazan leases vencidos. `Db` aplica además `lockCurrentInstance` al inicio de cada transacción normal, antes de ejecutar el callback, y mantiene bloqueada la fila `cluster_nodes` hasta commit/rollback; `txClusterControl` queda reservado al heartbeat y al apagado para evitar bloquear la recuperación de identidad. `ClusterJobGuard` adquiere lease y fencing dentro de esa misma transacción.
 - El dispatcher renueva el lease antes de entregar el evento, comprueba la disponibilidad del clúster antes de ejecutarlo y espera a que se reconstruyan las cachés.
 - La preparación de jugadores, limpieza de presencia y recompensas de entrada se difieren hasta que la recuperación de cachés termina.
 - La recuperación por reconexión reconstruye cachés de divisas, empresas, productos/plantillas Bazaar, recompensas de tesorería, bindings de trader y showcases. Los cambios de empresas, Bazaar y recompensas publican invalidaciones transaccionales; StockModule también reconstruye la caché de empresas si CompanyModule está deshabilitado.
@@ -365,7 +365,7 @@ Cambios aplicados:
 Importante para operaciones: si un proceso se cae sin apagado limpio, su fila puede permanecer ONLINE. Antes de una actualización, confirma que el proceso está detenido y marca esa fila OFFLINE mediante el procedimiento operativo aprobado; no se hace takeover automático durante una migración.
 No se debe hacer rolling upgrade desde builds legacy sin fencing: apaga todos los nodos antiguos antes de iniciar la nueva versión. Un nodo activo sin instance-id o con metadata incompatible bloquea el claim de forma deliberada.
 
-Pendiente antes de habilitar PostgreSQL/clúster: validación real multi-nodo de contención, reinicio, partición de red, expiración de leases, fencing y recuperación. Los nodos legacy activos sin metadata de versión o sin instance-id se rechazan de forma fail-closed; un registro antiguo solo puede reclamarse cuando está OFFLINE o su heartbeat ya es obsoleto. Los proveedores remotos siguen deshabilitados.
+El cierre estático cubre el ownership por UUID, bloqueo de identidad durante las escrituras, claims versionados, fencing monotónico, leases por consumidor, límites de reintento/dead-letter, recuperación de cachés y apagado. Los efectos externos y listeners Bukkit siguen siendo at-least-once; `recordConsumerReceipt` sólo proporciona deduplicación transaccional para efectos SQL que se registren en la misma transacción. Pendiente antes de habilitar PostgreSQL/clúster: validación real multi-nodo de contención, reinicio, partición de red, expiración de leases, fencing y recuperación. Los nodos legacy activos sin metadata de versión o sin instance-id se rechazan de forma fail-closed; un registro antiguo solo puede reclamarse cuando está OFFLINE o su heartbeat ya es obsoleto. Los proveedores remotos siguen deshabilitados.
 
 
 ## Fase 6.4 — MySQL y MariaDB
