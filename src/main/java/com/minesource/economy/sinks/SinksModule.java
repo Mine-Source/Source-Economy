@@ -104,6 +104,7 @@ public final class SinksModule extends Module implements Listener {
         long inactivityDays = Math.max(0L, Math.min(36_500L, set.dec("inactivity.days").longValue()));
         BigDecimal exempt = set.dec("inactivity.exempt-below").max(BigDecimal.ZERO);
         Acct dest = dest();
+        int batchSize = Math.max(100, Math.min(10000, pl.getConfig().getInt("sinks.inactivity.batch-size", 5000)));
         pl.db().tx(tx -> {
             ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "sinks:run");
             if (guard == null) return null;
@@ -157,7 +158,6 @@ public final class SinksModule extends Module implements Listener {
                 }
             }
             if (decayPct.signum() > 0) {
-                int batchSize = Math.max(100, Math.min(10000, pl.getConfig().getInt("sinks.inactivity.batch-size", 5000)));
                 String cursorOwner = Sql.one(tx, "SELECT value FROM meta WHERE key='sinks.inactivity.cursor.owner'", rs -> rs.getString(1));
                 String cursorCurrency = Sql.one(tx, "SELECT value FROM meta WHERE key='sinks.inactivity.cursor.currency'", rs -> rs.getString(1));
                 cursorOwner = cursorOwner == null ? "" : cursorOwner;
