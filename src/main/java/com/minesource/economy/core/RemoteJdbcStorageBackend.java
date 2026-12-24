@@ -776,7 +776,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
                 "(?is)\\bAS\\s+\\$([A-Za-z_0-9]*)\\$(.*?)\\$\\1\\$\\s*;?\\s*$").matcher(definition);
         if (!matcher.find()) throw new SQLException("Could not inspect PostgreSQL integrity trigger function body.");
-        return matcher.group(2).replaceAll("\\s+", " ").trim();
+        return matcher.group(2).trim();
     }
 
     @Override public void backup(Connection connection, File destination) throws SQLException {
