@@ -220,6 +220,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "AND tc.constraint_schema=ccu.constraint_schema AND tc.constraint_name=ccu.constraint_name "
                     + "AND kcu.position_in_unique_constraint=ccu.ordinal_position "
                     + "WHERE tc.constraint_type='FOREIGN KEY' AND tc.constraint_schema=current_schema() AND ccu.table_schema=current_schema()");
+            verifyRequiredCheckConstraints(connection);
             verifyPostgreSqlConstraints(connection);
         }
     }
@@ -475,6 +476,30 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 throw new SQLException(id() + " found incompatible foreign-key column definitions: "
                         + rs.getString(1) + "." + rs.getString(2) + " references "
                         + rs.getString(3) + "." + rs.getString(4) + ".");
+            }
+        }
+    }
+
+    private void verifyRequiredCheckConstraints(Connection connection) throws SQLException {
+        java.util.Map<String, java.util.Set<String>> actual = new java.util.HashMap<>();
+        String query = "SELECT c.relname,con.conname FROM pg_constraint con "
+                + "JOIN pg_class c ON c.oid=con.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace "
+                + "WHERE n.nspname=current_schema() AND con.contype='c'";
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                String name = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
+                actual.computeIfAbsent(table, ignored -> new java.util.HashSet<>()).add(name);
+            }
+        }
+        for (java.util.Map.Entry<String, java.util.Set<String>> expected
+                : Migrations.expectedCheckConstraintNames().entrySet()) {
+            java.util.Set<String> tableConstraints = actual.getOrDefault(expected.getKey(), java.util.Set.of());
+            for (String name : expected.getValue()) {
+                if (!tableConstraints.contains(name)) {
+                    throw new SQLException("PostgreSQL is missing required CHECK constraint '"
+                            + expected.getKey() + "." + name + "'.");
+                }
             }
         }
     }
