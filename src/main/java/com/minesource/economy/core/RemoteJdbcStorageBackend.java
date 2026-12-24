@@ -270,16 +270,19 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(query)) {
             while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
                 String name = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
-                actualTables.put(name, rs.getString(1).toLowerCase(java.util.Locale.ROOT));
-                actualUnique.put(name, rs.getInt(3) == 0);
+                String key = table + "." + name;
+                actualTables.put(key, table);
+                actualUnique.put(key, rs.getInt(3) == 0);
             }
         }
         java.util.Map<String, String> expectedTables = Migrations.expectedIndexTables();
         java.util.Set<String> expectedUnique = Migrations.expectedUniqueIndexTables().keySet();
         for (java.util.Map.Entry<String, String> expected : expectedTables.entrySet()) {
-            String actualTable = actualTables.get(expected.getKey());
-            boolean actualIsUnique = Boolean.TRUE.equals(actualUnique.get(expected.getKey()));
+            String key = expected.getValue() + "." + expected.getKey();
+            String actualTable = actualTables.get(key);
+            boolean actualIsUnique = Boolean.TRUE.equals(actualUnique.get(key));
             boolean shouldBeUnique = expectedUnique.contains(expected.getKey());
             if (!expected.getValue().equals(actualTable) || actualIsUnique != shouldBeUnique) {
                 throw new SQLException(id() + " has a missing or incompatible index '"
@@ -345,16 +348,19 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         java.util.Map<String, java.util.Map<Integer, String>> actual = new java.util.HashMap<>();
         try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
             while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
                 String index = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
                 String column = rs.getString(4);
-                actual.computeIfAbsent(index, ignored -> new java.util.TreeMap<>()).put(rs.getInt(3),
+                actual.computeIfAbsent(table + "." + index, ignored -> new java.util.TreeMap<>()).put(rs.getInt(3),
                         column == null ? "" : column.toLowerCase(java.util.Locale.ROOT));
             }
         }
         java.util.Map<String, java.util.List<String>> expectedIndexes = dialect() == SqlDialect.POSTGRESQL
                 ? Migrations.expectedPostgreSqlIndexColumns() : Migrations.expectedIndexColumns();
+        java.util.Map<String, String> expectedTables = Migrations.expectedIndexTables();
         for (java.util.Map.Entry<String, java.util.List<String>> expected : expectedIndexes.entrySet()) {
-            java.util.Map<Integer, String> indexed = actual.get(expected.getKey());
+            String key = expectedTables.get(expected.getKey()) + "." + expected.getKey();
+            java.util.Map<Integer, String> indexed = actual.get(key);
             java.util.List<String> columns = indexed == null ? java.util.List.of() : indexed.values().stream()
                     .map(RemoteJdbcStorageBackend::normalizeIndexColumn).toList();
             java.util.List<String> expectedColumns = expected.getValue().stream()
