@@ -594,6 +594,27 @@ final class Migrations {
     }
 
     /** Ordered key columns for fail-closed remote index verification. */
+    /** Partial-index predicates that must remain identical on remote engines. */
+    static Map<String, String> expectedIndexPredicates() {
+        Map<String, String> predicates = new java.util.LinkedHashMap<>();
+        java.util.regex.Pattern index = java.util.regex.Pattern.compile(
+                "(?is)^\\s*CREATE\\s+(?:UNIQUE\\s+)?INDEX(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+"
+                        + "([A-Za-z_][A-Za-z0-9_]*)\\s+ON\\s+[A-Za-z_][A-Za-z0-9_]*\\s*\\([^)]*\\)([\\s\\S]*)$");
+        java.util.regex.Pattern where = java.util.regex.Pattern.compile("(?is)\\bWHERE\\b([\\s\\S]*)$");
+        for (String[] step : STEPS) {
+            for (String sql : step) {
+                java.util.regex.Matcher match = index.matcher(sql);
+                if (!match.matches()) continue;
+                java.util.regex.Matcher predicate = where.matcher(match.group(2));
+                if (!predicate.find()) continue;
+                String name = match.group(1).toLowerCase(java.util.Locale.ROOT);
+                String value = predicate.group(1).replaceAll("\\s+", " ").trim();
+                String previous = predicates.putIfAbsent(name, value);
+                if (previous != null && !previous.equals(value)) throw new IllegalStateException("Partial index name is reused with different predicates: " + name);
+            }
+        }
+        return Map.copyOf(predicates);
+    }
     static Map<String, List<String>> expectedIndexColumns() {
         Map<String, List<String>> indexes = new java.util.LinkedHashMap<>();
         java.util.regex.Pattern index = java.util.regex.Pattern.compile(
