@@ -69,6 +69,17 @@ public enum SqlDialect {
         return "CAST(" + expression + (this == MYSQL || this == MARIADB ? " AS SIGNED)" : " AS INTEGER)");
     }
 
+    /** ASCII-compatible case folding matching SQLite NOCASE/LOWER semantics. */
+    public String lower(String expression) {
+        requireExpression(expression);
+        if (this == MYSQL || this == MARIADB) {
+            throw new IllegalStateException("ASCII-compatible case folding is not yet ported to MySQL/MariaDB.");
+        }
+        return this == POSTGRESQL
+                ? "LOWER(" + expression + " COLLATE \\"C\\")"
+                : "LOWER(" + expression + ")";
+    }
+
     private static void requireExpression(String expression) {
         if (expression == null || expression.isBlank() || expression.indexOf(';') >= 0) {
             throw new IllegalArgumentException("Invalid SQL cast expression");
