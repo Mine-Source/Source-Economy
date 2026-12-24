@@ -52,8 +52,8 @@ public final class ClusterNodeStore {
                 || pluginVersion == null || pluginVersion.isBlank() || pluginVersion.length() > 2048) {
             throw new IllegalArgumentException("Invalid cluster node heartbeat");
         }
-        // Outbox producers may create an unclaimed placeholder before this process's
-        // first heartbeat. Never refresh or take ownership through this insert path.
+        // Insert a placeholder only when the node row is absent; the subsequent
+        // locked claim below remains the sole path that assigns a process identity.
         Sql.execIgnore(tx,
                 "INSERT INTO cluster_nodes(server_id,started_at,heartbeat_at,state,metadata,instance_id) "
                         + "VALUES(?,?,?,'ONLINE','','')",
