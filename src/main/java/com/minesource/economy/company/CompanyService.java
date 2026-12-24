@@ -1118,7 +1118,7 @@ public final class CompanyService {
             try (guard) {
             long now = Sql.now(tx);
             long periodKey = Math.floorDiv(now, intervalMinutes * 60_000L);
-            for (Company c : Sql.list(tx, tx.dialect().selectForUpdate("SELECT * FROM companies WHERE active=1"), CompanyModels::company)) {
+            for (Company c : Sql.list(tx, tx.dialect().selectForUpdate("SELECT * FROM companies WHERE active=1 ORDER BY id"), CompanyModels::company)) {
                 String operationId = "company-payroll:" + intervalMinutes + ":" + periodKey + ":" + c.id();
                 String fingerprint = OperationStore.fingerprint("COMPANY_PAYROLL", Long.toString(intervalMinutes), Long.toString(periodKey), c.id());
                 if (!OperationStore.begin(tx, operationId, "COMPANY_PAYROLL", fingerprint)) continue;
@@ -1234,7 +1234,7 @@ public final class CompanyService {
             if (guard == null) return null;
             try (guard) {
             long periodKey = Math.floorDiv(Sql.now(tx), intervalHours * 3_600_000L);
-            for (Company c : Sql.list(tx, tx.dialect().selectForUpdate("SELECT * FROM companies WHERE active=1"), CompanyModels::company)) {
+            for (Company c : Sql.list(tx, tx.dialect().selectForUpdate("SELECT * FROM companies WHERE active=1 ORDER BY id"), CompanyModels::company)) {
                 if (c.autoDivPct().signum() <= 0) continue;
                 Long held = Sql.one(tx,
                         "SELECT SUM(shares) FROM ("
