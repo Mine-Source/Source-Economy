@@ -324,18 +324,18 @@ public final class StockService {
      * Resting orders affect displayed depth, never the market quote.
      */
     public void tick() {
+        int windowMinutes = Math.max(1, pl.getConfig().getInt("stocks.price-window-minutes", 60));
+        int maxTrades = Math.max(10, Math.min(5000, pl.getConfig().getInt("stocks.price-max-trades", 500)));
+        BigDecimal smoothing = Money.dec(pl.getConfig().getString("stocks.price-smoothing", "0.35"),
+                new BigDecimal("0.35")).max(BigDecimal.ZERO).min(BigDecimal.ONE);
+        BigDecimal maxStep = Money.dec(pl.getConfig().getString("stocks.max-step", "0.05"),
+                new BigDecimal("0.05")).max(BigDecimal.ZERO).min(BigDecimal.ONE);
+        BigDecimal maxMult = Money.dec(pl.getConfig().getString("stocks.max-price-multiplier", "100"),
+                BigDecimal.valueOf(100)).max(BigDecimal.ONE);
         pl.db().tx(tx -> {
             ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "stock:tick");
             if (guard == null) return null;
             try (guard) {
-            int windowMinutes = Math.max(1, pl.getConfig().getInt("stocks.price-window-minutes", 60));
-            int maxTrades = Math.max(10, Math.min(5000, pl.getConfig().getInt("stocks.price-max-trades", 500)));
-            BigDecimal smoothing = Money.dec(pl.getConfig().getString("stocks.price-smoothing", "0.35"),
-                    new BigDecimal("0.35")).max(BigDecimal.ZERO).min(BigDecimal.ONE);
-            BigDecimal maxStep = Money.dec(pl.getConfig().getString("stocks.max-step", "0.05"),
-                    new BigDecimal("0.05")).max(BigDecimal.ZERO).min(BigDecimal.ONE);
-            BigDecimal maxMult = Money.dec(pl.getConfig().getString("stocks.max-price-multiplier", "100"),
-                    BigDecimal.valueOf(100)).max(BigDecimal.ONE);
             long cutoff = Sql.now(tx) - windowMinutes * 60_000L;
 
             for (Company c : Sql.list(tx, "SELECT * FROM companies WHERE listed=1 AND active=1", CompanyModels::company)) {
@@ -387,13 +387,13 @@ public final class StockService {
 
     /** Stores a history point per company and recomputes the market index (cap-weighted, continuous when the listing set changes). */
     public void snapshot() {
+        long snapshotMinutes = Math.max(1L, Math.min(1_440L,
+                pl.getConfig().getLong("stocks.snapshot-minutes", 10L)));
         pl.db().tx(tx -> {
             ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "stock:snapshot");
             if (guard == null) return null;
             try (guard) {
             long now = Sql.now(tx);
-            long snapshotMinutes = Math.max(1L, Math.min(1_440L,
-                    pl.getConfig().getLong("stocks.snapshot-minutes", 10L)));
             long window = snapshotMinutes * 60_000L;
             BigDecimal cap = BigDecimal.ZERO;
             long vol = 0;
