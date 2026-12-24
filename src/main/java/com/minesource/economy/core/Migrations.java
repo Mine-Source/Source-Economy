@@ -594,6 +594,64 @@ final class Migrations {
     }
 
     /** Partial-index predicates that must remain identical on remote engines. */
+    /** PostgreSQL column types expected after the explicit SQLite-to-PostgreSQL type mapping. */
+    static Map<String, Map<String, String>> expectedPostgreSqlColumnTypes() {
+        Map<String, Map<String, String>> columns = new java.util.LinkedHashMap<>();
+        Map<String, String> meta = new java.util.LinkedHashMap<>();
+        meta.put("key", "text");
+        meta.put("value", "text");
+        columns.put("meta", meta);
+        java.util.regex.Pattern create = java.util.regex.Pattern.compile(
+                "(?is)^\\s*CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)\\s*$");
+        java.util.regex.Pattern alter = java.util.regex.Pattern.compile(
+                "(?is)^\\s*ALTER\\s+TABLE\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+ADD\\s+COLUMN\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b");
+        java.util.regex.Pattern column = java.util.regex.Pattern.compile(
+                "^([A-Za-z_][A-Za-z0-9_]*)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b");
+        for (String[] step : STEPS) {
+            for (String sql : step) {
+                java.util.regex.Matcher table = create.matcher(sql);
+                if (table.matches()) {
+                    String tableName = table.group(1).toLowerCase(java.util.Locale.ROOT);
+                    for (String definition : splitColumnDefinitions(table.group(2))) {
+                        java.util.regex.Matcher parsed = column.matcher(definition.trim());
+                        if (!parsed.find()) continue;
+                        String name = parsed.group(1).toLowerCase(java.util.Locale.ROOT);
+                        String type = postgreSqlType(parsed.group(2), sql);
+                        putExpectedColumnType(columns, tableName, name, type);
+                    }
+                    continue;
+                }
+                java.util.regex.Matcher added = alter.matcher(sql);
+                if (added.find()) {
+                    String type = postgreSqlType(added.group(3), sql);
+                    putExpectedColumnType(columns, added.group(1).toLowerCase(java.util.Locale.ROOT),
+                            added.group(2).toLowerCase(java.util.Locale.ROOT), type);
+                }
+            }
+        }
+        Map<String, Map<String, String>> result = new java.util.LinkedHashMap<>();
+        columns.forEach((table, types) -> result.put(table, Map.copyOf(types)));
+        return Map.copyOf(result);
+    }
+
+    private static String postgreSqlType(String sourceType, String sql) {
+        return switch (sourceType.toUpperCase(java.util.Locale.ROOT)) {
+            case "TEXT" -> "text";
+            case "INTEGER" -> "bigint";
+            case "REAL" -> "double precision";
+            default -> throw new IllegalStateException("Unsupported PostgreSQL column type in migration: " + sql);
+        };
+    }
+
+    private static void putExpectedColumnType(Map<String, Map<String, String>> columns,
+                                              String table, String column, String type) {
+        String previous = columns.computeIfAbsent(table, ignored -> new java.util.LinkedHashMap<>())
+                .putIfAbsent(column, type);
+        if (previous != null && !previous.equals(type)) {
+            throw new IllegalStateException("Column type changes across migrations: " + table + "." + column);
+        }
+    }
+
     /** Required PostgreSQL auto-named CHECK constraints from inline and ALTER DDL. */
     static Map<String, java.util.Set<String>> expectedCheckConstraintNames() {
         Map<String, java.util.Set<String>> constraints = new java.util.LinkedHashMap<>();
