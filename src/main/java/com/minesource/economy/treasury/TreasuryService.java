@@ -144,7 +144,7 @@ public final class TreasuryService {
 
     private void spend(Tx tx, long budgetId, String cur, BigDecimal amt) throws SQLException {
         if (budgetId <= 0) return;
-        Budget b = Sql.one(tx, "SELECT * FROM treasury_budgets WHERE id=?", TreasuryService::budget, budgetId);
+        Budget b = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM treasury_budgets WHERE id=?"), TreasuryService::budget, budgetId);
         if (b == null) throw new EcoException("budget-gone");
         if (!b.currency().equals(cur)) throw new EcoException("budget-currency");
         if (b.left().compareTo(amt) < 0) throw new EcoException("budget-exceeded");
@@ -179,7 +179,7 @@ public final class TreasuryService {
         }
         String actor = p.getName();
         return pl.db().tx(tx -> {
-            Budget b = Sql.one(tx, "SELECT * FROM treasury_budgets WHERE id=?", TreasuryService::budget, id);
+            Budget b = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM treasury_budgets WHERE id=?"), TreasuryService::budget, id);
             if (b == null) throw new EcoException("budget-gone");
             BigDecimal scaled = Money.scale(b.currency(), allocated);
             if (scaled.signum() <= 0) throw new EcoException("invalid-amount");
@@ -438,7 +438,7 @@ public final class TreasuryService {
     public CompletableFuture<Void> vote(Player p, long id, boolean yes) {
         UUID u = p.getUniqueId();
         return pl.db().tx(tx -> {
-            Project pr = Sql.one(tx, "SELECT * FROM treasury_projects WHERE id=?", TreasuryService::project, id);
+            Project pr = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM treasury_projects WHERE id=?"), TreasuryService::project, id);
             if (pr == null) throw new EcoException("project-gone");
             long now = Sql.now(tx);
             if (!pr.status().equals("VOTING") || pr.votingEnds() < now) throw new EcoException("project-closed");
@@ -451,7 +451,7 @@ public final class TreasuryService {
     public CompletableFuture<Void> decide(Player admin, long id, boolean approve) {
         String actor = admin.getName();
         return pl.db().tx(tx -> {
-            Project pr = Sql.one(tx, "SELECT * FROM treasury_projects WHERE id=?", TreasuryService::project, id);
+            Project pr = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM treasury_projects WHERE id=?"), TreasuryService::project, id);
             if (pr == null) throw new EcoException("project-gone");
             if (pr.status().equals("FUNDED") || pr.status().equals("REJECTED")) throw new EcoException("project-closed");
             if (approve) { Sql.exec(tx, "UPDATE treasury_projects SET status='APPROVED' WHERE id=?", id); fund(tx, pr); }
