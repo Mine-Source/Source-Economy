@@ -72,6 +72,10 @@ Estas correcciones son de código y auditoría estática; no habilitan MySQL/Mar
 6. Revisar todos los índices únicos de cada tabla usada por `ON DUPLICATE KEY UPDATE`; MySQL/MariaDB no permiten limitar el conflicto a un target concreto.
 7. Sólo entonces registrar el backend en `StorageBackends` y habilitar el modo cluster.
 
+### Verificación de integridad del esquema remoto
+
+El preflight remoto ahora compara las claves foráneas presentes con un inventario derivado de las migraciones y rechaza relaciones faltantes. MySQL/MariaDB también deben mantener `foreign_key_checks` activo; además se verifica InnoDB, compatibilidad de tipos/collations en las columnas referenciadas y ausencia de índices únicos por prefijo o sobre TEXT. PostgreSQL comprueba constraints validadas, índices válidos, triggers activos y su tabla/función esperadas.
+
 ## Estado operativo
 
 La selección de proveedor sigue bloqueada a SQLite y el modo cluster sigue deshabilitado. Los drivers JDBC y las clases de conexión remota son infraestructura preliminar; no representan soporte remoto funcional. No se han ejecutado builds, tests, simulaciones ni CI.
