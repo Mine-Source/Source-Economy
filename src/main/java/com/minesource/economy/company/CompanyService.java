@@ -606,6 +606,7 @@ public final class CompanyService {
         if (p == null) return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         boolean adminAllowed = authorizedAdmin(p, admin);
         UUID u = p.getUniqueId();
+        int maxMembers = Math.max(1, Math.min(100, pl.getConfig().getInt("companies.max-members", 50)));
         return pl.db().tx(tx -> {
             Company c = load(tx, id);
             Member me = need(tx, id, u, "HIRE", adminAllowed);
@@ -614,7 +615,7 @@ public final class CompanyService {
             if (salary == null || salary.signum() < 0) throw new EcoException("invalid-amount");
             Players.Ref r = Players.require(tx, target);
             if (Sql.count(tx, "SELECT COUNT(*) FROM company_members WHERE company=? AND uuid=?", id, r.uuid().toString()) > 0) throw new EcoException("company-already-member");
-            if (Sql.count(tx, "SELECT COUNT(*) FROM company_members WHERE company=?", id) >= pl.getConfig().getInt("companies.max-members", 50)) throw new EcoException("company-full");
+            if (Sql.count(tx, "SELECT COUNT(*) FROM company_members WHERE company=?", id) >= maxMembers) throw new EcoException("company-full");
             Sql.exec(tx, "INSERT INTO company_members(company,uuid,name,role,salary,flags,hired) VALUES(?,?,?,?,?,?,?)", id, r.uuid(), r.name(), role, Money.scale(c.currency(), salary), CompanyModels.defaultFlags(role), Sql.now(tx));
             tx.afterCommit(() -> { Player tp = Bukkit.getPlayer(r.uuid()); if (tp != null) Msg.send(tp, "company-hired", c.name(), role); });
             return null;
@@ -732,6 +733,7 @@ public final class CompanyService {
         ItemStack normalized = tmpl == null ? null : tmpl.clone();
         if (normalized != null) normalized.setAmount(1);
         String mat = normalized == null ? null : normalized.getType().name();
+        int maxProducts = Math.max(1, Math.min(500, pl.getConfig().getInt("companies.max-products", 100)));
         CompletableFuture<Long> f = pl.db().tx(tx -> {
             Company company = load(tx, id);
             BigDecimal scaledPrice = Money.scale(company.currency(), price);
@@ -961,7 +963,7 @@ public final class CompanyService {
             long now = Sql.now(tx);
             long leaseUntil = now + 60_000L;
             long presenceCutoff = now - 120_000L;
-            String serverId = pl.getConfig().getString("database.cluster.server-id", "local").trim();
+            String serverId = pl.clusterServerId();
             List<ServiceDelivery> candidates = Sql.list(tx,
                     "SELECT d.id,d.player,d.command,d.attempts FROM company_service_deliveries d "
                             + "WHERE d.state='PENDING' AND d.next_attempt<=? AND (d.lease_until=0 OR d.lease_until<=?) "
