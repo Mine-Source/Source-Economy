@@ -34,6 +34,7 @@ import org.bukkit.inventory.ItemStack;
 
 public final class BazaarService {
     private final SourceEconomyPlugin pl;
+    private final Object cacheLock = new Object();
     private final Map<String, String> currencyOf = new ConcurrentHashMap<>();
     private final Map<String, ItemStack> itemTemplates = new ConcurrentHashMap<>();
     private final OrderBook book;
@@ -77,21 +78,54 @@ public final class BazaarService {
     }
 
     private String cur(String product) {
-        String c = currencyOf.get(product);
-        return c == null ? pl.currencies().defId() : c;
+        synchronized (cacheLock) {
+            String c = currencyOf.get(product);
+            return c == null ? pl.currencies().defId() : c;
+        }
     }
 
     public void loadCache() throws Exception {
-        for (Product p : products().get()) {
-            currencyOf.put(p.id(), p.currency());
-            itemTemplates.put(p.id(), Inv.decodeOr(p.itemData(), p.material()));
+        reloadCache().get();
+    }
+
+    /** Rebuilds both local product caches from one database snapshot. */
+    public CompletableFuture<Void> reloadCache() {
+        return products().thenAccept(rows -> {
+            Map<String, String> currencies = new java.util.HashMap<>();
+            Map<String, ItemStack> templates = new java.util.HashMap<>();
+            for (Product p : rows) {
+                currencies.put(p.id(), p.currency());
+                templates.put(p.id(), Inv.decodeOr(p.itemData(), p.material()));
+            }
+            synchronized (cacheLock) {
+                currencyOf.clear();
+                currencyOf.putAll(currencies);
+                itemTemplates.clear();
+                itemTemplates.putAll(templates);
+            }
+        });
+    }
+
+    private void cacheProduct(String id, String currency, ItemStack template) {
+        synchronized (cacheLock) {
+            currencyOf.put(id, currency);
+            if (template != null) itemTemplates.put(id, template.clone());
+        }
+    }
+
+    private void removeCachedProduct(String id) {
+        synchronized (cacheLock) {
+            currencyOf.remove(id);
+            itemTemplates.remove(id);
         }
     }
 
     /** Returns a detached template retaining all custom item metadata. */
     public ItemStack template(String product) {
-        ItemStack cached = itemTemplates.get(product);
-        if (cached != null) return cached.clone();
+        synchronized (cacheLock) {
+            ItemStack cached = itemTemplates.get(product);
+            if (cached != null) return cached.clone();
+        }
         if (product != null && product.startsWith("ITEM_")) throw new EcoException("item-data-corrupt");
         return new ItemStack(mat(product));
     }
@@ -146,8 +180,9 @@ public final class BazaarService {
                 Sql.exec(tx, "INSERT INTO bazaar_products(id,name,material,category,currency,active) VALUES(?,?,?,?,?,1)", id, Inv.pretty(m), id, "misc", currency);
             }
             Audit.log(tx, actor, "bazaar.product.add", id, currency);
+            ClusterEvents.publish(tx, pl, "BAZAAR_CACHE_RELOAD", "");
             return null;
-        }).thenAccept(v -> currencyOf.put(id, currency));
+        }).thenAccept(v -> cacheProduct(id, currency, new ItemStack(m)));
     }
 
     /** Registers a full item variant (name, lore, enchants, components and other serialised metadata). */
@@ -183,11 +218,9 @@ public final class BazaarService {
                         id, name, material, "misc", currency, itemData);
             }
             Audit.log(tx, actor, "bazaar.product.add", id, currency + " " + name);
+            ClusterEvents.publish(tx, pl, "BAZAAR_CACHE_RELOAD", "");
             return null;
-        }).thenAccept(v -> {
-            currencyOf.put(id, currency);
-            itemTemplates.put(id, template.clone());
-        });
+        }).thenAccept(v -> cacheProduct(id, currency, template));
     }
 
     public CompletableFuture<Void> removeProduct(String actor, String id) {
@@ -199,11 +232,9 @@ public final class BazaarService {
             if (Sql.count(tx, "SELECT COUNT(*) FROM bazaar_orders WHERE product=? AND state='OPEN'", id) > 0) throw new EcoException("bazaar-open-orders");
             Sql.exec(tx, "UPDATE bazaar_products SET active=0 WHERE id=?", id);
             Audit.log(tx, actor, "bazaar.product.remove", id, "");
+            ClusterEvents.publish(tx, pl, "BAZAAR_CACHE_RELOAD", "");
             return null;
-        }).thenRun(() -> {
-            currencyOf.remove(id);
-            itemTemplates.remove(id);
-        });
+        }).thenRun(() -> removeCachedProduct(id));
     }
 
     private void checkProduct(Tx tx, String product) throws SQLException {
@@ -307,6 +338,7 @@ public final class BazaarService {
                 if (m == null) continue;
                 Sql.exec(tx, "INSERT INTO bazaar_products(id,name,material,category,currency,active) VALUES(?,?,?,?,?,1)", m.name(), Inv.pretty(m), m.name(), "misc", cur);
             }
+            ClusterEvents.publish(tx, pl, "BAZAAR_CACHE_RELOAD", "");
             return null;
         }).get();
     }
