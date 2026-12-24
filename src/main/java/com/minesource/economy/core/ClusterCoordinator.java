@@ -333,9 +333,11 @@ final class ClusterCoordinator {
 
     private void retry(OutboxStore.Delivery delivery, Throwable failure) {
         long delay = Math.min(60_000L, 1_000L << Math.min(6, delivery.event().attempts()));
-        plugin.db().txCritical(tx -> OutboxStore.retryForConsumer(tx,
-                delivery.event().eventId(), delivery.consumerId(), instanceId,
-                Sql.now(tx), Math.addExact(Sql.now(tx), delay), failure.toString(), 8)).whenComplete((retried, retryFailure) -> {
+        plugin.db().txCritical(tx -> {
+            long now = Sql.now(tx);
+            return OutboxStore.retryForConsumer(tx, delivery.event().eventId(), delivery.consumerId(), instanceId,
+                    now, Math.addExact(now, delay), failure.toString(), 8);
+        }).whenComplete((retried, retryFailure) -> {
             polling.set(false);
             if (retryFailure != null) {
                 immediateDrainCount.set(0);
