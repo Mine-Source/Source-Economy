@@ -45,6 +45,10 @@ public final class JoinListener implements Listener {
     public void onJoin(PlayerJoinEvent e) { prepare(e.getPlayer()); }
 
     public void prepare(Player p) {
+        if (pl.clusterEnabled() && !pl.clusterOperationsReady()) {
+            pl.whenClusterReady(() -> { if (p.isOnline()) prepare(p); });
+            return;
+        }
         UUID id = p.getUniqueId();
         String playerName = p.getName();
         Acct a = Acct.player(id);
@@ -76,11 +80,13 @@ public final class JoinListener implements Listener {
         String uid = e.getPlayer().getUniqueId().toString();
         String serverId = pl.getConfig().getString("database.cluster.server-id", "local").trim();
         boolean clustered = pl.getConfig().getBoolean("database.cluster.enabled", false);
-        pl.db().tx(tx -> {
+        Runnable cleanup = () -> pl.db().tx(tx -> {
             Sql.exec(tx, "UPDATE players SET last_seen=? WHERE uuid=?", Sql.now(tx), uid);
             if (clustered) Sql.exec(tx, "DELETE FROM cluster_player_presence WHERE player_uuid=? AND server_id=?", uid, serverId);
             return null;
         });
+        if (clustered && !pl.clusterOperationsReady()) pl.whenClusterReady(cleanup);
+        else cleanup.run();
     }
 
     public void prepareAll() { for (Player p : Bukkit.getOnlinePlayers()) prepare(p); }
