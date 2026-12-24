@@ -160,7 +160,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             verifyForeignKeyColumnCompatibility(connection);
             verifyRequiredForeignKeys(connection, "SELECT k.table_name,k.column_name,k.referenced_table_name,k.referenced_column_name "
                     + "FROM information_schema.key_column_usage k "
-                    + "WHERE k.constraint_schema=DATABASE() AND k.referenced_table_name IS NOT NULL");
+                    + "WHERE k.constraint_schema=DATABASE() AND k.referenced_table_schema=DATABASE() AND k.referenced_table_name IS NOT NULL");
         } else if (dialect() == SqlDialect.POSTGRESQL) {
             verifySelectedCatalog(connection, "SELECT current_schema()");
             verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
@@ -177,7 +177,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "JOIN information_schema.constraint_column_usage ccu ON tc.constraint_catalog=ccu.constraint_catalog "
                     + "AND tc.constraint_schema=ccu.constraint_schema AND tc.constraint_name=ccu.constraint_name "
                     + "AND kcu.position_in_unique_constraint=ccu.ordinal_position "
-                    + "WHERE tc.constraint_type='FOREIGN KEY' AND tc.constraint_schema=current_schema()");
+                    + "WHERE tc.constraint_type='FOREIGN KEY' AND tc.constraint_schema=current_schema() AND ccu.table_schema=current_schema()");
             verifyPostgreSqlConstraints(connection);
         }
     }
