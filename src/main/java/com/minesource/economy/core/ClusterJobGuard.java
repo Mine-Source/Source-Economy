@@ -27,12 +27,12 @@ public final class ClusterJobGuard implements AutoCloseable {
                 || !jobName.matches("[A-Za-z0-9_.:-]{1,128}")) {
             throw new IllegalArgumentException("Invalid cluster job guard request");
         }
-        if (!plugin.getConfig().getBoolean("database.cluster.enabled", false)) {
+        if (!plugin.clusterEnabled()) {
             return new ClusterJobGuard(tx, null);
         }
 
         long now = Sql.now(tx);
-        String serverId = plugin.getConfig().getString("database.cluster.server-id", "node").trim();
+        String serverId = plugin.clusterServerId();
         if (serverId.length() > 80) serverId = serverId.substring(0, 80);
         String ownerId = serverId + ":" + UUID.randomUUID();
         DistributedLockStore.Lease acquired = DistributedLockStore.acquire(
