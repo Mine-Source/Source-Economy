@@ -43,13 +43,13 @@ public final class ClusterNodeStore {
 
     public static void heartbeat(Tx tx, String serverId, String instanceId,
                                  long startedAt, long now, long staleAfterMillis,
-                                 String state, String metadata) throws SQLException {
+                                 String state, String pluginVersion) throws SQLException {
         if (serverId == null || !serverId.matches("[A-Za-z0-9_.:-]{1,128}")
                 || instanceId == null || !instanceId.matches("[0-9a-fA-F-]{36}")
                 || startedAt < 0 || now < startedAt || staleAfterMillis < 5_000L
                 || staleAfterMillis > 300_000L
                 || !("ONLINE".equals(state) || "DRAINING".equals(state) || "OFFLINE".equals(state))
-                || metadata == null || metadata.isBlank() || metadata.length() > 2048) {
+                || pluginVersion == null || pluginVersion.isBlank() || pluginVersion.length() > 2048) {
             throw new IllegalArgumentException("Invalid cluster node heartbeat");
         }
         // Outbox producers may create an unclaimed placeholder before this process's
@@ -64,7 +64,7 @@ public final class ClusterNodeStore {
                 rs -> new NodeSession(rs.getString(1), rs.getLong(2), rs.getString(3)), serverId);
         if (previous == null) throw new SQLException("Cluster node row disappeared while claiming its identity.");
         String owner = previous.instanceId() == null ? "" : previous.instanceId();
-        assertCompatibleVersion(tx, serverId, metadata, now, staleAfterMillis, !owner.equals(instanceId));
+        assertCompatibleVersion(tx, serverId, pluginVersion, now, staleAfterMillis, !owner.equals(instanceId));
         long staleBefore = Math.max(0L, now - staleAfterMillis);
         boolean previousOwnerActive = "ONLINE".equals(previous.state()) || "DRAINING".equals(previous.state());
         if (!owner.isBlank() && !owner.equals(instanceId)
@@ -73,7 +73,7 @@ public final class ClusterNodeStore {
                     + serverId + "'; assign a unique server-id to each Minecraft instance.");
         }
         if (Sql.exec(tx, "UPDATE cluster_nodes SET started_at=?,heartbeat_at=?,state=?,metadata=?,instance_id=? "
-                        + "WHERE server_id=?", startedAt, now, state, metadata, instanceId, serverId) != 1) {
+                        + "WHERE server_id=?", startedAt, now, state, pluginVersion, instanceId, serverId) != 1) {
             throw new SQLException("Could not claim cluster node identity for " + serverId);
         }
     }
