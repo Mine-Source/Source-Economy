@@ -24,8 +24,8 @@ public final class JoinListener implements Listener {
         List<String> online = Bukkit.getOnlinePlayers().stream()
                 .map(player -> player.getUniqueId().toString()).toList();
         if (online.isEmpty()) return;
-        boolean clustered = pl.getConfig().getBoolean("database.cluster.enabled", false);
-        String serverId = pl.getConfig().getString("database.cluster.server-id", "local").trim();
+        boolean clustered = pl.clusterEnabled();
+        String serverId = pl.clusterServerId();
         pl.db().tx(tx -> {
             long now = Sql.now(tx);
             for (String uuid : online) {
