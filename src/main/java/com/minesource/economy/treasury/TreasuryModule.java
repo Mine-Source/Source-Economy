@@ -34,6 +34,18 @@ public final class TreasuryModule extends Module implements Listener {
         Cmds.register(pl, "treasury", "sourceeconomy.use", true, (s, a) -> open((Player) s, ((Player) s)::closeInventory));
     }
 
+    @Override
+    public java.util.concurrent.CompletableFuture<Void> onClusterEvent(
+            com.minesource.economy.core.ClusterOutboxEvent event) {
+        return svc != null && "TREASURY_REWARDS_RELOAD".equals(event.eventType())
+                ? svc.reloadRewards() : java.util.concurrent.CompletableFuture.completedFuture(null);
+    }
+
+    @Override
+    public java.util.concurrent.CompletableFuture<Void> onClusterReconnect() {
+        return svc == null ? java.util.concurrent.CompletableFuture.completedFuture(null) : svc.reloadRewards();
+    }
+
     @EventHandler
     public void onJoin(PlayerJoinEvent e) {
         Player player = e.getPlayer();
