@@ -2,6 +2,7 @@ package com.minesource.economy.bazaar;
 
 import com.minesource.economy.core.Acct;
 import com.minesource.economy.core.ClusterEvents;
+import com.minesource.economy.core.ClusterNodeStore;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
 import com.minesource.economy.core.SourceEconomyPlugin;
@@ -332,6 +333,7 @@ public final class BazaarService {
     /** Seeds a few common products on first run. */
     public void seed() throws Exception {
         pl.db().tx(tx -> {
+            ClusterNodeStore.lockBootstrap(tx);
             if (Sql.count(tx, "SELECT COUNT(*) FROM bazaar_products") > 0) return null;
             String cur = pl.currencies().defId();
             for (String n : new String[]{"COBBLESTONE", "COAL", "IRON_INGOT", "GOLD_INGOT", "DIAMOND", "EMERALD", "REDSTONE", "LAPIS_LAZULI", "OAK_LOG", "WHEAT", "CARROT", "POTATO", "BONE", "STRING", "GUNPOWDER", "ENDER_PEARL", "BLAZE_ROD", "COPPER_INGOT", "QUARTZ", "SUGAR_CANE"}) {
