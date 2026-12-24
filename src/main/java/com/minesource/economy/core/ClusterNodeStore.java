@@ -67,6 +67,8 @@ public final class ClusterNodeStore {
         long effectiveNow = Sql.now(tx);
         if (effectiveNow < startedAt) throw new SQLException("Database clock moved backwards during cluster heartbeat.");
         assertCompatibleVersion(tx, serverId, pluginVersion, effectiveNow, staleAfterMillis, !owner.equals(instanceId));
+        effectiveNow = Sql.now(tx);
+        if (effectiveNow < startedAt) throw new SQLException("Database clock moved backwards during cluster heartbeat.");
         long staleBefore = Math.max(0L, effectiveNow - staleAfterMillis);
         boolean previousOwnerActive = "ONLINE".equals(previous.state()) || "DRAINING".equals(previous.state());
         if (!owner.isBlank() && !owner.equals(instanceId)
