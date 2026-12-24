@@ -222,14 +222,18 @@ public final class OutboxStore {
     }
 
     public static boolean retryForConsumer(Tx tx, String eventId, String consumerId, String workerId,
-                                           long nextAttempt, String error, int maxAttempts) throws SQLException {
-        if (maxAttempts < 1 || maxAttempts > 100) throw new IllegalArgumentException("Invalid maxAttempts");
+                                           long now, long nextAttempt, String error, int maxAttempts) throws SQLException {
+        if (tx == null || eventId == null || eventId.isBlank() || consumerId == null || consumerId.isBlank()
+                || workerId == null || workerId.isBlank() || now < 0 || nextAttempt < now
+                || maxAttempts < 1 || maxAttempts > 100) {
+            throw new IllegalArgumentException("Invalid per-consumer outbox retry");
+        }
         String safeError = error == null ? "" : error.substring(0, Math.min(1000, error.length()));
         int changed = Sql.exec(tx,
                 "UPDATE cluster_outbox_deliveries SET state=CASE WHEN attempts>=? THEN 'DEAD' ELSE 'PENDING' END,"
                         + "available_at=?,lease_owner='',lease_until=0,last_error=? "
-                        + "WHERE event_id=? AND consumer_id=? AND state='LEASED' AND lease_owner=?",
-                maxAttempts, Math.max(0L, nextAttempt), safeError, eventId, consumerId, workerId);
+                        + "WHERE event_id=? AND consumer_id=? AND state='LEASED' AND lease_owner=? AND lease_until>=?",
+                maxAttempts, nextAttempt, safeError, eventId, consumerId, workerId, now);
         if (changed == 1) {
             Sql.exec(tx, "UPDATE cluster_outbox SET state='DEAD' "
                             + "WHERE event_id=? AND EXISTS(SELECT 1 FROM cluster_outbox_deliveries "
