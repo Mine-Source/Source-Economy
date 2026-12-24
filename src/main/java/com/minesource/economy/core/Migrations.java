@@ -509,7 +509,10 @@ final class Migrations {
                     for (String definition : splitColumnDefinitions(createMatch.group(2))) {
                         String trimmed = definition.trim();
                         java.util.regex.Matcher tableMatch = tableReference.matcher(trimmed);
-                        if (tableMatch.find()) {
+                        if (trimmed.regionMatches(true, 0, "FOREIGN KEY", 0, 11)) {
+                            if (!tableMatch.find()) {
+                                throw new IllegalStateException("Unsupported table-level foreign key definition: " + trimmed);
+                            }
                             keys.add(new ForeignKey(table, tableMatch.group(1).toLowerCase(java.util.Locale.ROOT),
                                     tableMatch.group(2).toLowerCase(java.util.Locale.ROOT),
                                     tableMatch.group(3).toLowerCase(java.util.Locale.ROOT)));
@@ -517,7 +520,12 @@ final class Migrations {
                         }
                         java.util.regex.Matcher column = java.util.regex.Pattern
                                 .compile("^([A-Za-z_][A-Za-z0-9_]*)\\s+").matcher(trimmed);
-                        if (!column.find()) continue;
+                        if (!column.find()) {
+                            if (inlineReference.matcher(trimmed).find()) {
+                                throw new IllegalStateException("Could not identify foreign-key column: " + trimmed);
+                            }
+                            continue;
+                        }
                         java.util.regex.Matcher reference = inlineReference.matcher(trimmed);
                         if (reference.find()) {
                             keys.add(new ForeignKey(table, column.group(1).toLowerCase(java.util.Locale.ROOT),
