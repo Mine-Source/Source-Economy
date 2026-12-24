@@ -5,7 +5,7 @@ Estado: **auditoría estática; no habilita MySQL, MariaDB ni PostgreSQL**.
 Rama auditada: `work/phase1-p0`  
 Fuente de esquema: `src/main/java/com/minesource/economy/core/Migrations.java`  
 Versión observada: `Migrations.currentVersion() = STEPS.length`  
-Tamaño observado: 73,258 caracteres; 34 bloques versionados.
+Tamaño observado: 80,599 caracteres; 34 bloques versionados (revisión estática actual de esta rama).
 
 ## Inventario comprobado
 
