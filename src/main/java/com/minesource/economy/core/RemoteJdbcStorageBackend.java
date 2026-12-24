@@ -646,7 +646,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     private static String normalizeColumnDefault(String expression, String type) {
         if (expression == null) return "";
         String normalized = expression.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
-        normalized = normalized.replaceAll("::(?:text|bigint|integer|smallint|numeric|boolean)(?:\\[\\])?", "");
+        normalized = normalized.replaceAll("::(?:text|bigint|integer|smallint|numeric|boolean|double precision)(?:\\[\\])?", "");
         if (!"text".equals(type)) {
             java.util.regex.Matcher quotedNumber = java.util.regex.Pattern.compile("'(-?\\d+(?:\\.\\d+)?)'").matcher(normalized);
             if (quotedNumber.matches()) normalized = quotedNumber.group(1);
