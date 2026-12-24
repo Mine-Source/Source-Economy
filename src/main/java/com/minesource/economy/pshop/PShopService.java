@@ -78,6 +78,18 @@ public final class PShopService {
         return best;
     }
 
+    /** Resolves the parent first, then locks shop -> item to keep a stable lock order. */
+    private Item loadItemForUpdate(Tx tx, long itemId) throws SQLException {
+        Long shopId = Sql.one(tx, "SELECT shop_id FROM pshop_items WHERE id=?", rs -> rs.getLong(1), itemId);
+        if (shopId == null) throw new EcoException("pshop-gone");
+        load(tx, shopId);
+        Item item = Sql.one(tx, tx.dialect().selectForUpdate(
+                        "SELECT * FROM pshop_items WHERE id=? AND shop_id=?"),
+                PShopService::item, itemId, shopId);
+        if (item == null) throw new EcoException("pshop-gone");
+        return item;
+    }
+
     private boolean canManage(Tx tx, Shop s, UUID u) throws SQLException {
         return s.owner().equals(u.toString()) || Sql.count(tx, "SELECT COUNT(*) FROM pshop_managers WHERE shop_id=? AND uuid=?", s.id(), u.toString()) > 0;
     }
@@ -191,7 +203,7 @@ public final class PShopService {
             String fingerprint = OperationStore.fingerprint("PSHOP_WITHDRAW", id.toString(),
                     Long.toString(itemId), Integer.toString(qty), Boolean.toString(removeEntry));
             if (!OperationStore.begin(tx, operationId, "PSHOP_WITHDRAW", fingerprint)) return null;
-            Item i = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM pshop_items WHERE id=?"), PShopService::item, itemId);
+            Item i = loadItemForUpdate(tx, itemId);
             if (i == null) throw new EcoException("pshop-gone");
             Shop s = load(tx, i.shopId());
             if (!canManage(tx, s, id)) throw new EcoException("no-permission");
@@ -209,7 +221,7 @@ public final class PShopService {
     public CompletableFuture<Void> setPrice(Player p, long itemId, BigDecimal price) {
         UUID id = p.getUniqueId();
         return pl.db().tx(tx -> {
-            Item i = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM pshop_items WHERE id=?"), PShopService::item, itemId);
+            Item i = loadItemForUpdate(tx, itemId);
             if (i == null) throw new EcoException("pshop-gone");
             Shop s = load(tx, i.shopId());
             if (!canManage(tx, s, id)) throw new EcoException("no-permission");
@@ -249,7 +261,7 @@ public final class PShopService {
                 }
             }
             if (qty <= 0 || qty > 100_000) throw new EcoException("invalid-amount");
-            Item i = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM pshop_items WHERE id=?"), PShopService::item, itemId);
+            Item i = loadItemForUpdate(tx, itemId);
             if (i == null) throw new EcoException("pshop-gone");
             Shop s = load(tx, i.shopId());
             if (!s.open()) throw new EcoException("pshop-closed");
