@@ -211,6 +211,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "CROSS JOIN LATERAL unnest(x.indkey) WITH ORDINALITY AS k(attnum,ordinality) "
                     + "LEFT JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.attnum "
                     + "WHERE n.nspname=current_schema() ORDER BY t.relname,i.relname,k.ordinality");
+            verifyPostgreSqlIndexPredicates(connection);
             verifyRequiredForeignKeys(connection, "SELECT tc.table_name,kcu.column_name,ccu.table_name,ccu.column_name "
                     + "FROM information_schema.table_constraints tc "
                     + "JOIN information_schema.key_column_usage kcu ON tc.constraint_catalog=kcu.constraint_catalog "
@@ -285,6 +286,37 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         + "' (unique=" + shouldBeUnique + ").");
             }
         }
+    }
+
+    private void verifyPostgreSqlIndexPredicates(Connection connection) throws SQLException {
+        java.util.Map<String, String> actual = new java.util.HashMap<>();
+        String query = "SELECT i.relname,pg_get_expr(x.indpred,x.indrelid) FROM pg_index x "
+                + "JOIN pg_class i ON i.oid=x.indexrelid JOIN pg_class t ON t.oid=x.indrelid "
+                + "JOIN pg_namespace n ON n.oid=t.relnamespace "
+                + "WHERE n.nspname=current_schema() AND x.indpred IS NOT NULL";
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String name = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                String predicate = rs.getString(2);
+                if (actual.putIfAbsent(name, normalizeIndexPredicate(predicate)) != null) {
+                    throw new SQLException("PostgreSQL contains duplicate partial-index names: " + name);
+                }
+            }
+        }
+        java.util.Map<String, String> expected = Migrations.expectedIndexPredicates();
+        for (java.util.Map.Entry<String, java.util.List<String>> index : Migrations.expectedIndexColumns().entrySet()) {
+            String name = index.getKey();
+            String expectedPredicate = expected.get(name);
+            String actualPredicate = actual.get(name);
+            if (expectedPredicate == null ? actual.containsKey(name) : actualPredicate == null
+                    || expectedPredicate != null && !normalizeIndexPredicate(expectedPredicate).equals(actualPredicate)) {
+                throw new SQLException("PostgreSQL index predicate differs from the migration definition: " + name);
+            }
+        }
+    }
+
+    private static String normalizeIndexPredicate(String predicate) {
+        return predicate == null ? "" : predicate.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
     }
 
     private void verifyRequiredIndexColumns(Connection connection, String query) throws SQLException {
