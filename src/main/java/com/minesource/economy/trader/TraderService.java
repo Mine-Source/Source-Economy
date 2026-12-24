@@ -253,7 +253,7 @@ public final class TraderService {
             String fingerprint = OperationStore.fingerprint("TRADER_EXECUTE", id.toString(), Long.toString(pre.id()));
             if (!OperationStore.begin(tx, operationId, "TRADER_EXECUTE", fingerprint)) return false;
 
-            Offer o = Sql.one(tx, "SELECT * FROM trader_offers WHERE id=?", TraderService::offer, pre.id());
+            Offer o = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM trader_offers WHERE id=?"), TraderService::offer, pre.id());
             if (o == null || !o.enabled()) throw new EcoException("trade-gone");
             Trader t = Sql.one(tx, "SELECT * FROM traders WHERE id=?", TraderService::trader, o.trader());
             if (t == null || !t.enabled()) throw new EcoException("trade-gone");
