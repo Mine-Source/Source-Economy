@@ -56,6 +56,17 @@ public final class BankService {
         return a;
     }
 
+    /** Locks multiple account rows in a stable order so reciprocal bank transfers cannot deadlock. */
+    private void lockAccounts(Tx tx, String... ids) throws SQLException {
+        java.util.TreeSet<String> ordered = new java.util.TreeSet<>();
+        if (ids != null) for (String id : ids) if (id != null && !id.isBlank()) ordered.add(id);
+        if (ordered.isEmpty()) return;
+        String placeholders = String.join(",", java.util.Collections.nCopies(ordered.size(), "?"));
+        Sql.list(tx, tx.dialect().selectForUpdate(
+                        "SELECT id FROM bank_accounts WHERE id IN (" + placeholders + ") ORDER BY id"),
+                rs -> rs.getString(1), ordered.toArray());
+    }
+
     /** Locks the account row before any transaction reads and mutates account-scoped state. */
     private Account loadForUpdate(Tx tx, String id, UUID viewer, boolean admin) throws SQLException {
         Account a = Sql.one(tx, tx.dialect().selectForUpdate(
@@ -165,9 +176,14 @@ public final class BankService {
                 if (previous == null) throw new EcoException("operation-incomplete");
                 return previous;
             }
+            String targetBankId = target.matches("(?i)B\\d+") ? target.toUpperCase(java.util.Locale.ROOT) : null;
+            if (targetBankId == null) lockAccounts(tx, id);
+            else lockAccounts(tx, id, targetBankId);
             Account a = loadForUpdate(tx, id, u, false);
             if (!a.canWithdraw()) throw new EcoException("no-permission");
-            Account other = target.matches("(?i)B\\d+") ? Sql.one(tx, tx.dialect().selectForUpdate(SEL + "'' AS role FROM bank_accounts a WHERE a.id=?"), BankService::map, target.toUpperCase()) : null;
+            Account other = targetBankId != null ? Sql.one(tx,
+                    tx.dialect().selectForUpdate(SEL + "'' AS role FROM bank_accounts a WHERE a.id=?"),
+                    BankService::map, targetBankId) : null;
             String recipientName;
             if (other != null) {
                 if (!other.currency().equals(a.currency())) throw new EcoException("bank-currency-mismatch");
