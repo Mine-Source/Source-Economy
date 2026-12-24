@@ -1021,9 +1021,21 @@ final class Migrations {
             }
         }
         if (!clusterTableExists) return;
+        boolean hasInstanceId;
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=current_schema() "
+                        + "AND table_name=? AND column_name=?")) {
+            statement.setString(1, "cluster_nodes");
+            statement.setString(2, "instance_id");
+            try (ResultSet rs = statement.executeQuery()) {
+                hasInstanceId = rs.next() && rs.getLong(1) > 0;
+            }
+        }
+        String activeNodeQuery = hasInstanceId
+                ? "SELECT server_id FROM cluster_nodes WHERE instance_id<>'' AND state IN ('ONLINE','DRAINING') ORDER BY server_id LIMIT 1"
+                : "SELECT server_id FROM cluster_nodes WHERE state IN ('ONLINE','DRAINING') ORDER BY server_id LIMIT 1";
         try (Statement statement = connection.createStatement();
-             ResultSet rs = statement.executeQuery("SELECT server_id FROM cluster_nodes "
-                     + "WHERE instance_id<>'' AND state IN ('ONLINE','DRAINING') ORDER BY server_id LIMIT 1")) {
+             ResultSet rs = statement.executeQuery(activeNodeQuery)) {
             if (rs.next()) {
                 throw new SQLException("PostgreSQL schema upgrade is blocked while cluster node '"
                         + rs.getString(1) + "' is still marked ONLINE/DRAINING. Stop every Source Economy node cleanly before upgrading the shared schema.");
