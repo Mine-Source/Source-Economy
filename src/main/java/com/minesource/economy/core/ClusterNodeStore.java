@@ -113,6 +113,18 @@ public final class ClusterNodeStore {
                 && "ONLINE".equals(current.state()) && current.heartbeatAt() >= staleBefore;
     }
 
+    /** Removes presence owned by nodes that are offline, unclaimed, or past their heartbeat lease. */
+    public static int purgeStalePresence(Tx tx, long now, long staleAfterMillis) throws SQLException {
+        if (tx == null || now < 0 || staleAfterMillis < 5_000L || staleAfterMillis > 300_000L) {
+            throw new IllegalArgumentException("Invalid stale presence cleanup request");
+        }
+        long cutoff = Math.max(0L, now - staleAfterMillis);
+        return Sql.exec(tx, "DELETE FROM cluster_player_presence WHERE NOT EXISTS("
+                        + "SELECT 1 FROM cluster_nodes n WHERE n.server_id=cluster_player_presence.server_id "
+                        + "AND n.state='ONLINE' AND n.instance_id<>'' AND n.heartbeat_at>=?)",
+                cutoff);
+    }
+
     private record NodeSession(String instanceId, long heartbeatAt, String state) {}
 
     /** Ensures the producer is included before its first heartbeat without stealing another process's identity. */
