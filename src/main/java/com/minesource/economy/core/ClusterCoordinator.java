@@ -69,6 +69,14 @@ final class ClusterCoordinator {
     /** Starts cache recovery and event delivery only after all module listeners exist. */
     void startAfterModules() {
         if (stopped.get() || !dispatchStarted.compareAndSet(false, true)) return;
+        try {
+            // The main thread cannot run the scheduled heartbeat while onEnable is blocked;
+            // verify ownership again after all synchronous module startup work.
+            heartbeat().get(10, TimeUnit.SECONDS);
+        } catch (Exception failure) {
+            if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw new IllegalStateException("Cluster node identity was lost during module startup.", failure);
+        }
         if (plugin.getConfig().getBoolean("database.redis.enabled", false)) {
             try {
                 redisBus = new RedisSignalBus(plugin, this::poll);
