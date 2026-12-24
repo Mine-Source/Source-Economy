@@ -307,3 +307,14 @@ Cada bloque de migración también revierte ante fallos SQL o unchecked (`Runtim
 La ruta de migración PostgreSQL sólo admite un schema destino vacío para la instalación inicial: además de tablas, la guarda rechaza vistas, vistas materializadas, secuencias y tablas foráneas preexistentes (excepto la tabla `meta` que gestiona el plugin). Un advisory lock de sesión PostgreSQL serializa la instalación entre nodos y permanece adquirido a través de los commits por versión; la adquisición usa `pg_try_advisory_lock` y falla rápido si otra instancia está migrando, y una conexión perdida libera el lock automáticamente. DDL y avance de versión se ejecutan por bloque versionado dentro de transacciones PostgreSQL; una caída revierte el bloque completo. `meta.schema_install_state=IN_PROGRESS` permite reanudar una instalación inicial si el proceso cae entre bloques; sólo se marca `COMPLETE` después de aplicar todas las versiones, y una base que ya declara la versión final pero carece de ese marcador se rechaza. Las actualizaciones de un schema PostgreSQL ya completado quedan bloqueadas hasta que el operador realice y verifique una copia nativa: no se simula un backup local ni se continúa a ciegas. No se importa automáticamente una base SQLite existente a PostgreSQL.
 
 **Estado:** el DDL PostgreSQL ya tiene una primera ruta de traducción integrada, pero esto no habilita el provider. Sigue pendiente la auditoría/port de cada consulta runtime sobre PostgreSQL, la revisión de semántica de tipos y constraints y la validación completa. MySQL/MariaDB todavía requieren su DDL y su journal/recovery para DDL no transaccional.
+
+
+## Fase 6.1 — cierre de auditoría estática PostgreSQL
+
+Estado: **cerrada en alcance de auditoría del esquema y preflight; PostgreSQL continúa deshabilitado**.
+
+El preflight de PostgreSQL deriva su contrato de las migraciones y verifica tablas/columnas/tipos, claves primarias y UNIQUE, orden y dirección de claves de índices, unicidad, expresiones NOCASE, predicados parciales, claves foráneas y sus acciones, CHECK requeridos y columnas referenciadas, constraints validadas/no diferibles, índices válidos/listos/vivos, ausencia de RLS y un inventario exacto de triggers con sus funciones y literales.
+
+La auditoría de compatibilidad SQL de todos los servicios, la equivalencia semántica exacta de los cuerpos de CHECK, y la validación contra un servidor PostgreSQL real quedan fuera de este cierre y se trasladan a la Fase 6.2. No se ejecutaron tests, builds, simulaciones ni conexiones de prueba, de acuerdo con la instrucción de posponer esas verificaciones.
+
+Este cierre **no certifica soporte PostgreSQL ni autoriza activar el proveedor**. SQLite sigue siendo el único backend habilitado.
