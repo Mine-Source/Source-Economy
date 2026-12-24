@@ -315,7 +315,7 @@ public final class TraderService {
             long now = Sql.now(tx);
             long leaseUntil = now + 60_000L;
             long presenceCutoff = now - 120_000L;
-            String serverId = pl.getConfig().getString("database.cluster.server-id", "local").trim();
+            String serverId = pl.clusterServerId();
             List<CommandDelivery> candidates = Sql.list(tx,
                     "SELECT d.id,d.operation_id,d.ordinal,d.player,d.player_name,d.command,d.attempts "
                             + "FROM trader_command_deliveries d WHERE d.state='PENDING' AND d.next_attempt<=? "
