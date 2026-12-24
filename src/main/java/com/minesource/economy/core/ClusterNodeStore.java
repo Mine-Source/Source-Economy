@@ -76,6 +76,12 @@ public final class ClusterNodeStore {
             throw new SQLException("Duplicate active database.cluster.server-id detected for node '"
                     + serverId + "'; assign a unique server-id to each Minecraft instance.");
         }
+        if (!owner.isBlank() && !owner.equals(instanceId)) {
+            // A stale previous process may have crashed without deleting its player-presence rows.
+            // Clear its ownership before this instance is marked ONLINE; live players are
+            // republished by JoinListener after cache recovery completes.
+            Sql.exec(tx, "DELETE FROM cluster_player_presence WHERE server_id=?", serverId);
+        }
         if (Sql.exec(tx, "UPDATE cluster_nodes SET started_at=?,heartbeat_at=?,state=?,metadata=?,instance_id=? "
                         + "WHERE server_id=?", startedAt, effectiveNow, state, pluginVersion, instanceId, serverId) != 1) {
             throw new SQLException("Could not claim cluster node identity for " + serverId);
