@@ -661,9 +661,10 @@ final class Migrations {
                         translatedExpression = true;
                     } else {
                         java.util.regex.Matcher column = java.util.regex.Pattern.compile(
-                                "(?i)^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(?:ASC|DESC))?\\s*$").matcher(definition);
+                                "(?i)^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(ASC|DESC))?\\s*$").matcher(definition);
                         if (!column.matches()) throw new IllegalStateException("Unsupported PostgreSQL index expression in migration: " + sql);
-                        expressions.add(column.group(1).toLowerCase(java.util.Locale.ROOT));
+                        String name = column.group(1).toLowerCase(java.util.Locale.ROOT);
+                        expressions.add("DESC".equalsIgnoreCase(column.group(2)) ? name + " desc" : name);
                     }
                 }
                 if (translatedExpression) indexes.put(match.group(1).toLowerCase(java.util.Locale.ROOT), List.copyOf(expressions));
