@@ -205,6 +205,20 @@ public final class OutboxStore {
         return new Delivery(leased, consumerId);
     }
 
+    /** Extends a delivery only while this exact process still owns an unexpired lease. */
+    public static boolean renewForConsumer(Tx tx, String eventId, String consumerId, String workerId,
+                                           long now, long leaseMillis) throws SQLException {
+        if (tx == null || eventId == null || eventId.isBlank() || consumerId == null || consumerId.isBlank()
+                || workerId == null || workerId.isBlank() || now < 0
+                || leaseMillis < 1_000L || leaseMillis > 300_000L) {
+            throw new IllegalArgumentException("Invalid per-consumer outbox lease renewal");
+        }
+        return Sql.exec(tx, "UPDATE cluster_outbox_deliveries SET lease_until=? "
+                        + "WHERE event_id=? AND consumer_id=? AND state='LEASED' "
+                        + "AND lease_owner=? AND lease_until>=?",
+                Math.addExact(now, leaseMillis), eventId, consumerId, workerId, now) == 1;
+    }
+
     public static boolean acknowledgeForConsumer(Tx tx, String eventId, String consumerId,
                                                  String workerId, long now) throws SQLException {
         int changed = Sql.exec(tx,
