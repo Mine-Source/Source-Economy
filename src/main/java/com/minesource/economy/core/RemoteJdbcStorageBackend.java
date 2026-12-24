@@ -441,7 +441,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private void verifyRequiredForeignKeys(Connection connection, String query) throws SQLException {
-        java.util.Set<Migrations.ForeignKey> actual = new java.util.HashSet<>();
+        java.util.Set<String> actual = new java.util.HashSet<>();
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(query)) {
             while (rs.next()) {
