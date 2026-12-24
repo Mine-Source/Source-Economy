@@ -47,14 +47,15 @@ public final class ClusterNodeStore {
 
     /** Locks the node row for the duration of a write transaction, preventing split-brain writes. */
     static boolean lockCurrentInstance(Tx tx, String serverId, String instanceId,
-                                       long now, long staleAfterMillis) throws SQLException {
+                                       long staleAfterMillis) throws SQLException {
         if (tx == null || serverId == null || serverId.isBlank() || instanceId == null || instanceId.isBlank()
-                || now < 0 || staleAfterMillis < 5_000L || staleAfterMillis > 300_000L) {
+                || staleAfterMillis < 5_000L || staleAfterMillis > 300_000L) {
             throw new IllegalArgumentException("Invalid cluster write identity check");
         }
         NodeSession current = Sql.one(tx, tx.dialect().selectForUpdate(
                         "SELECT instance_id,heartbeat_at,state FROM cluster_nodes WHERE server_id=?"),
                 rs -> new NodeSession(rs.getString(1), rs.getLong(2), rs.getString(3)), serverId);
+        long now = Sql.now(tx);
         long staleBefore = Math.max(0L, now - staleAfterMillis);
         return current != null && instanceId.equals(current.instanceId())
                 && "ONLINE".equals(current.state()) && current.heartbeatAt() >= staleBefore;
