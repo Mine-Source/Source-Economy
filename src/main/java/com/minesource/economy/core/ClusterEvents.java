@@ -14,15 +14,15 @@ public final class ClusterEvents {
                 || payload == null || payload.length() > 4096) {
             throw new IllegalArgumentException("Invalid cluster event");
         }
-        if (!plugin.getConfig().getBoolean("database.cluster.enabled", false)) return;
+        if (!plugin.clusterEnabled()) return;
 
         long now = Sql.now(tx);
-        String serverId = plugin.getConfig().getString("database.cluster.server-id", "").trim();
+        String serverId = plugin.clusterServerId();
         ClusterNodeStore.touchOnline(tx, serverId, now);
         String eventId = "cluster-event:" + eventType.toLowerCase(java.util.Locale.ROOT)
                 + ":" + UUID.randomUUID();
         OutboxStore.enqueue(tx, eventId, eventType, payload, now, now);
-        OutboxStore.fanOutToOnlineNodes(tx, eventId, now, 45_000L);
+        OutboxStore.fanOutToOnlineNodes(tx, eventId, now, plugin.clusterOnlineWindowMillis());
         tx.afterCommit(() -> {
             if (plugin.isEnabled()) plugin.signalClusterEvent(eventId);
         });
