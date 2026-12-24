@@ -334,3 +334,22 @@ Correcciones aplicadas:
 - El traductor rechaza más construcciones SQLite no portadas en futuras migraciones.
 
 Quedan fuera de este cierre: comparar semánticamente el cuerpo de cada CHECK, validación de consultas contra un servidor PostgreSQL real y pruebas de concurrencia/durabilidad. PostgreSQL continúa deshabilitado hasta cerrar esos bloqueos y la validación final.
+
+
+## Fase 6.3 — coordinación multiserver y fencing
+
+Estado: **endurecimiento estático aplicado; aún no certificado en un clúster real**.
+
+Cambios aplicados:
+- Cada transacción de escritura en modo clúster bloquea la fila de identidad de su propio nodo (cluster_nodes ... FOR UPDATE) y exige instancia actual, estado ONLINE y heartbeat reciente. Una instancia antigua no puede seguir escribiendo después de que otra reclame su identidad.
+- Solo el heartbeat y el apagado limpio usan el canal interno txClusterControl; las operaciones normales, outbox y mantenimiento pasan por la validación de identidad.
+- Los trabajos distribuidos verifican la identidad fresca antes y después de adquirir el lock, usan fencing tokens y mantienen la transacción SQL como límite de sus efectos.
+- Los leases del outbox usan el UUID de proceso, no el server-id, como propietario. Claim, renovación, retry y ACK verifican la identidad actual bajo bloqueo de fila; retry y ACK rechazan leases vencidos.
+- El dispatcher renueva el lease antes de entregar el evento, comprueba la disponibilidad del clúster antes de ejecutarlo y espera a que se reconstruyan las cachés.
+- La preparación de jugadores, limpieza de presencia y recompensas de entrada se difieren hasta que la recuperación de cachés termina.
+- El heartbeat registra la versión exacta del plugin. Los nodos activos con versiones distintas se rechazan; los primeros claims se serializan mediante meta.cluster:plugin-version.
+- Una actualización de esquema PostgreSQL se rechaza mientras exista cualquier nodo marcado ONLINE/DRAINING. Todos los nodos deben apagarse limpiamente antes de aplicar migraciones.
+
+Importante para operaciones: si un proceso se cae sin apagado limpio, su fila puede permanecer ONLINE. Antes de una actualización, confirma que el proceso está detenido y marca esa fila OFFLINE mediante el procedimiento operativo aprobado; no se hace takeover automático durante una migración.
+
+Pendiente antes de habilitar PostgreSQL/clúster: validación real multi-nodo de contención, reinicio, partición de red, expiración de leases, fencing y recuperación; revisión de compatibilidad de versiones antiguas que no escribían metadatos de versión. Los proveedores remotos siguen deshabilitados.
