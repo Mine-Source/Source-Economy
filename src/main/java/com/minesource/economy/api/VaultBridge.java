@@ -400,7 +400,7 @@ public final class VaultBridge implements InvocationHandler {
             return cached == null ? null : java.util.Optional.of(cached);
         }
         return block(pl.db().tx(tx -> {
-            String[] row = Sql.one(tx, "SELECT id,currency FROM bank_accounts WHERE LOWER(name)=LOWER(?)",
+            String[] row = Sql.one(tx, "SELECT id,currency FROM bank_accounts WHERE " + tx.dialect().lower("name") + "=" + tx.dialect().lower("?"),
                     rs -> new String[]{rs.getString(1), rs.getString(2)}, name);
             if (row == null) return java.util.Optional.empty();
             return java.util.Optional.of(new BankBalance(row[1], Ledger.bal(tx, Acct.bank(row[0]), row[1])));
@@ -414,7 +414,7 @@ public final class VaultBridge implements InvocationHandler {
         String ownerName = owner.getName() == null ? owner.getUniqueId().toString() : owner.getName();
         UUID ownerId = owner.getUniqueId();
         Out<String> o = confirmed(tx -> {
-            if (Sql.count(tx, "SELECT COUNT(*) FROM bank_accounts WHERE LOWER(name)=LOWER(?)", name) > 0) throw new com.minesource.economy.core.EcoException("bank-exists");
+            if (Sql.count(tx, "SELECT COUNT(*) FROM bank_accounts WHERE " + tx.dialect().lower("name") + "=" + tx.dialect().lower("?"), name) > 0) throw new com.minesource.economy.core.EcoException("bank-exists");
             Long mx = Sql.one(tx, "SELECT MAX(" + tx.dialect().castInteger("SUBSTR(id,2)") + ") FROM bank_accounts", rs -> rs.getLong(1));
             String nid = "B" + ((mx == null || mx < 1000 ? 1000 : mx) + 1);
             Sql.exec(tx, "INSERT INTO bank_accounts(id,name,type,owner,currency,created) VALUES(?,?,'SHARED',?,?,?)", nid, name, ownerId.toString(), c, System.currentTimeMillis());
@@ -434,7 +434,7 @@ public final class VaultBridge implements InvocationHandler {
     private Object deleteBank(String name) {
         if (name == null || name.isBlank()) return resp(0, 0, "FAILURE", "Banco no encontrado");
         Out<Boolean> o = confirmed(tx -> {
-            String[] row = Sql.one(tx, "SELECT id,currency FROM bank_accounts WHERE LOWER(name)=LOWER(?)",
+            String[] row = Sql.one(tx, "SELECT id,currency FROM bank_accounts WHERE " + tx.dialect().lower("name") + "=" + tx.dialect().lower("?"),
                     rs -> new String[]{rs.getString(1), rs.getString(2)}, name);
             if (row == null) throw new com.minesource.economy.core.EcoException("bank-not-found", name);
             String id = row[0], currency = row[1];
@@ -477,7 +477,7 @@ public final class VaultBridge implements InvocationHandler {
         if (name == null || name.isBlank()) return resp(0, 0, "FAILURE", "Banco no encontrado");
         if (badAmount(d)) return resp(0, 0, "FAILURE", "Cantidad inválida");
         Out<BigDecimal> o = confirmed(tx -> {
-            String[] row = Sql.one(tx, "SELECT id,currency FROM bank_accounts WHERE LOWER(name)=LOWER(?)",
+            String[] row = Sql.one(tx, "SELECT id,currency FROM bank_accounts WHERE " + tx.dialect().lower("name") + "=" + tx.dialect().lower("?"),
                     rs -> new String[]{rs.getString(1), rs.getString(2)}, name);
             if (row == null) throw new com.minesource.economy.core.EcoException("bank-not-found", name);
             String id = row[0], currency = row[1];
@@ -508,7 +508,7 @@ public final class VaultBridge implements InvocationHandler {
                     : (member ? "SUCCESS" : "FAILURE"), null);
         }
         Long n = block(pl.db().tx(tx -> {
-            String id = Sql.one(tx, "SELECT id FROM bank_accounts WHERE LOWER(name)=LOWER(?)", rs -> rs.getString(1), name);
+            String id = Sql.one(tx, "SELECT id FROM bank_accounts WHERE " + tx.dialect().lower("name") + "=" + tx.dialect().lower("?"), rs -> rs.getString(1), name);
             if (id == null) return 0L;
             return Sql.count(tx, ownerOnly
                     ? "SELECT COUNT(*) FROM bank_members WHERE account=? AND uuid=? AND role='OWNER'"
