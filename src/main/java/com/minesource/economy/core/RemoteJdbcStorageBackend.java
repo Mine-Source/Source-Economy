@@ -627,15 +627,17 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private void verifyRequiredCheckConstraints(Connection connection) throws SQLException {
-        java.util.Map<String, java.util.List<String>> actual = new java.util.HashMap<>();
+        record ActualCheck(java.util.List<String> columns, String definition) {}
+        java.util.Map<String, ActualCheck> actual = new java.util.HashMap<>();
         String query = "SELECT c.relname,con.conname,"
-                + "COALESCE(string_agg(a.attname::text, ',' ORDER BY k.ordinality),'') "
+                + "COALESCE(string_agg(a.attname::text, ',' ORDER BY k.ordinality),''),"
+                + "pg_get_constraintdef(con.oid) "
                 + "FROM pg_constraint con "
                 + "JOIN pg_class c ON c.oid=con.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace "
                 + "LEFT JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS k(attnum,ordinality) ON TRUE "
                 + "LEFT JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.attnum "
                 + "WHERE n.nspname=current_schema() AND con.contype='c' "
-                + "GROUP BY c.relname,con.conname";
+                + "GROUP BY c.relname,con.conname,con.oid";
         try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
             while (rs.next()) {
                 String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
@@ -644,18 +646,47 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 java.util.List<String> columns = columnList == null || columnList.isBlank() ? java.util.List.of()
                         : java.util.Arrays.stream(columnList.split(","))
                                 .map(value -> value.toLowerCase(java.util.Locale.ROOT)).toList();
-                actual.put(table + "." + name, columns);
+                actual.put(table + "." + name, new ActualCheck(columns, rs.getString(4)));
             }
         }
+        java.util.Set<String> expectedKeys = new java.util.HashSet<>();
         for (Migrations.CheckConstraint expected : Migrations.expectedCheckConstraints()) {
             String key = expected.table() + "." + expected.name();
-            java.util.List<String> actualColumns = actual.get(key);
-            if (!expected.columns().equals(actualColumns)) {
+            expectedKeys.add(key);
+            ActualCheck found = actual.get(key);
+            if (found == null || !expected.columns().equals(found.columns())) {
                 throw new SQLException("PostgreSQL CHECK constraint is missing or references different columns: "
-                        + key + " (expected " + expected.columns() + ", found " + actualColumns + ").");
+                        + key + " (expected " + expected.columns() + ", found "
+                        + (found == null ? null : found.columns()) + ").");
+            }
+            String expectedExpression = normalizeCheckExpression(
+                    PostgreSqlMigrationDialect.translateCheckExpression(expected.expression()));
+            String actualExpression = normalizeCheckExpression(found.definition());
+            if (!expectedExpression.equals(actualExpression)) {
+                throw new SQLException("PostgreSQL CHECK constraint expression differs from migration DDL for "
+                        + key + ": expected " + expectedExpression + " but found " + actualExpression + ".");
+            }
+        }
+        java.util.Set<String> pluginTables = Migrations.expectedColumns().keySet();
+        for (String key : actual.keySet()) {
+            String table = key.substring(0, key.indexOf('.'));
+            if (pluginTables.contains(table) && !expectedKeys.contains(key)) {
+                throw new SQLException("PostgreSQL contains an unexpected CHECK constraint on plugin table: " + key);
             }
         }
     }
+
+    private static String normalizeCheckExpression(String definition) {
+        if (definition == null) return "";
+        String expression = definition.trim();
+        java.util.regex.Matcher check = java.util.regex.Pattern.compile("(?is)^CHECK\\s*\\((.*)\\)$").matcher(expression);
+        if (check.matches()) expression = check.group(1);
+        expression = expression.replaceAll("(?i)::(?:text|bigint|integer|smallint|numeric|boolean)(?:\\[\\])?", "");
+        expression = expression.replaceAll("(?i)=\\s*ANY\\s*\\(\\s*ARRAY\\s*\\[", " IN (");
+        expression = expression.replaceAll("\\]\\s*\\)", ")");
+        return normalizeIndexPredicate(expression);
+    }
+
 
     private void verifyPostgreSqlConstraints(Connection connection) throws SQLException {
         String invalidIndex = "SELECT i.relname FROM pg_index x "
