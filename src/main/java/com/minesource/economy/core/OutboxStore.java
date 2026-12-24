@@ -155,7 +155,8 @@ public final class OutboxStore {
         }
         long cutoff = Math.max(0L, now - heartbeatWindowMillis);
         java.util.List<String> consumers = Sql.list(tx,
-                "SELECT server_id FROM cluster_nodes WHERE state='ONLINE' AND heartbeat_at>=? ORDER BY server_id",
+                "SELECT server_id FROM cluster_nodes WHERE state='ONLINE' AND instance_id<>'' "
+                        + "AND heartbeat_at>=? ORDER BY server_id",
                 rs -> rs.getString(1), cutoff);
         int created = 0;
         for (String consumer : consumers) {
