@@ -178,10 +178,10 @@ public final class Currencies {
             ClusterJobGuard guard = ClusterJobGuard.acquire(tx, plugin, "currencies:mutate");
             if (guard == null) throw new IllegalStateException("Currency changes are already running on another server");
             try (guard) {
-            if (Sql.count(tx, "SELECT COUNT(*) FROM currencies WHERE id<>? AND LOWER(symbol)=LOWER(?)", cur.id(), cur.symbol()) > 0) {
+            if (Sql.count(tx, "SELECT COUNT(*) FROM currencies WHERE id<>? AND " + tx.dialect().lower("symbol") + "=" + tx.dialect().lower("?"), cur.id(), cur.symbol()) > 0) {
                 throw new EcoException("currency-symbol-used", cur.symbol());
             }
-            if (Sql.count(tx, "SELECT COUNT(*) FROM currencies WHERE id<>? AND LOWER(name)=LOWER(?)", cur.id(), cur.name()) > 0) {
+            if (Sql.count(tx, "SELECT COUNT(*) FROM currencies WHERE id<>? AND " + tx.dialect().lower("name") + "=" + tx.dialect().lower("?"), cur.id(), cur.name()) > 0) {
                 throw new EcoException("currency-name-used", cur.name());
             }
             if (cur.isDefault()) Sql.exec(tx, "UPDATE currencies SET is_default=0");
