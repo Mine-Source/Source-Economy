@@ -566,29 +566,87 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private void verifyPostgreSqlColumnTypes(Connection connection) throws SQLException {
-        java.util.Map<String, java.util.Map<String, String>> actual = new java.util.HashMap<>();
-        String query = "SELECT table_name,column_name,data_type FROM information_schema.columns "
-                + "WHERE table_schema=current_schema()";
+        record ActualColumn(String type, boolean notNull, String defaultExpression,
+                            boolean identity, String identityGeneration) {}
+        java.util.Map<String, java.util.Map<String, ActualColumn>> actual = new java.util.HashMap<>();
+        String query = "SELECT table_name,column_name,data_type,is_nullable,column_default,is_identity,identity_generation "
+                + "FROM information_schema.columns WHERE table_schema=current_schema()";
         try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
             while (rs.next()) {
                 String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
                 String column = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
                 String type = rs.getString(3).toLowerCase(java.util.Locale.ROOT);
-                actual.computeIfAbsent(table, ignored -> new java.util.HashMap<>()).put(column, type);
+                boolean notNull = "NO".equalsIgnoreCase(rs.getString(4));
+                String defaultExpression = rs.getString(5);
+                boolean identity = "YES".equalsIgnoreCase(rs.getString(6));
+                String generation = rs.getString(7);
+                actual.computeIfAbsent(table, ignored -> new java.util.HashMap<>())
+                        .put(column, new ActualColumn(type, notNull, defaultExpression, identity, generation));
             }
         }
-        for (java.util.Map.Entry<String, java.util.Map<String, String>> table
-                : Migrations.expectedPostgreSqlColumnTypes().entrySet()) {
-            java.util.Map<String, String> actualColumns = actual.getOrDefault(table.getKey(), java.util.Map.of());
-            for (java.util.Map.Entry<String, String> expected : table.getValue().entrySet()) {
-                String actualType = actualColumns.get(expected.getKey());
-                if (!expected.getValue().equals(actualType)) {
-                    throw new SQLException("PostgreSQL column type mismatch for " + table.getKey() + "."
-                            + expected.getKey() + ": expected " + expected.getValue() + " but found " + actualType + ".");
+        java.util.Map<String, java.util.Map<String, Migrations.PostgreSqlColumnDefinition>> expectedColumns =
+                Migrations.expectedPostgreSqlColumnDefinitions();
+        for (java.util.Map.Entry<String, java.util.Map<String, Migrations.PostgreSqlColumnDefinition>> table
+                : expectedColumns.entrySet()) {
+            java.util.Map<String, ActualColumn> actualColumns = actual.getOrDefault(table.getKey(), java.util.Map.of());
+            for (java.util.Map.Entry<String, Migrations.PostgreSqlColumnDefinition> expected : table.getValue().entrySet()) {
+                ActualColumn found = actualColumns.get(expected.getKey());
+                Migrations.PostgreSqlColumnDefinition definition = expected.getValue();
+                if (found == null || !definition.type().equals(found.type())
+                        || definition.notNull() != found.notNull()
+                        || definition.identity() != found.identity()) {
+                    throw new SQLException("PostgreSQL column definition mismatch for " + table.getKey() + "."
+                            + expected.getKey() + ": expected " + definition + " but found " + found + ".");
+                }
+                if (definition.identity()) {
+                    if (!"BY DEFAULT".equalsIgnoreCase(found.identityGeneration())) {
+                        throw new SQLException("PostgreSQL identity generation mode mismatch for "
+                                + table.getKey() + "." + expected.getKey() + ": expected BY DEFAULT but found "
+                                + found.identityGeneration() + ".");
+                    }
+                } else if (!normalizeColumnDefault(definition.defaultExpression())
+                        .equals(normalizeColumnDefault(found.defaultExpression()))) {
+                    throw new SQLException("PostgreSQL column default mismatch for " + table.getKey() + "."
+                            + expected.getKey() + ": expected " + definition.defaultExpression()
+                            + " but found " + found.defaultExpression() + ".");
+                }
+            }
+        }
+        java.util.Set<String> pluginTables = expectedColumns.keySet();
+        for (java.util.Map.Entry<String, java.util.Map<String, ActualColumn>> table : actual.entrySet()) {
+            if (!pluginTables.contains(table.getKey())) continue;
+            java.util.Set<String> expectedNames = expectedColumns.get(table.getKey()).keySet();
+            for (String actualName : table.getValue().keySet()) {
+                if (!expectedNames.contains(actualName)) {
+                    throw new SQLException("PostgreSQL contains an unexpected column on plugin table: "
+                            + table.getKey() + "." + actualName + ".");
                 }
             }
         }
     }
+
+    private static String normalizeColumnDefault(String expression) {
+        if (expression == null) return "";
+        String normalized = expression.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
+        normalized = normalized.replaceAll("::(?:text|bigint|integer|smallint|numeric|boolean)(?:\\[\\])?", "");
+        while (normalized.length() > 2 && normalized.charAt(0) == '('
+                && normalized.charAt(normalized.length() - 1) == ')') {
+            int depth = 0;
+            boolean wrapsWholeExpression = true;
+            for (int i = 0; i < normalized.length(); i++) {
+                char ch = normalized.charAt(i);
+                if (ch == '(') depth++;
+                else if (ch == ')' && --depth == 0 && i < normalized.length() - 1) {
+                    wrapsWholeExpression = false;
+                    break;
+                }
+            }
+            if (!wrapsWholeExpression || depth != 0) break;
+            normalized = normalized.substring(1, normalized.length() - 1).trim();
+        }
+        return normalized;
+    }
+
 
     private void verifyRequiredKeyConstraints(Connection connection) throws SQLException {
         java.util.Map<String, java.util.Map<Integer, String>> columns = new java.util.HashMap<>();
