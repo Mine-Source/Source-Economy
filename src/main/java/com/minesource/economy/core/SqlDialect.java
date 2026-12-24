@@ -70,15 +70,22 @@ public enum SqlDialect {
                 : this == POSTGRESQL ? " AS BIGINT)" : " AS INTEGER)");
     }
 
-    /** ASCII-compatible case folding matching SQLite NOCASE/LOWER semantics. */
+    /** ASCII-only case folding matching SQLite NOCASE/LOWER semantics. */
     public String lower(String expression) {
         requireExpression(expression);
+        if (this == POSTGRESQL) return "LOWER(" + expression + " COLLATE \"C\")";
         if (this == MYSQL || this == MARIADB) {
-            throw new IllegalStateException("ASCII-compatible case folding is not yet ported to MySQL/MariaDB.");
+            // LOWER() on utf8mb4 performs Unicode folding, unlike SQLite NOCASE.
+            // Replace only the 26 ASCII uppercase bytes on a binary string instead.
+            String folded = "CAST(" + expression + " AS BINARY)";
+            for (char letter = 'A'; letter <= 'Z'; letter++) {
+                String upperHex = String.format(java.util.Locale.ROOT, "%02X", (int) letter);
+                String lowerHex = String.format(java.util.Locale.ROOT, "%02X", (int) (letter + ('a' - 'A')));
+                folded = "REPLACE(" + folded + ",X'" + upperHex + "',X'" + lowerHex + "')";
+            }
+            return folded;
         }
-        return this == POSTGRESQL
-                ? "LOWER(" + expression + " COLLATE \"C\")"
-                : "LOWER(" + expression + ")";
+        return "LOWER(" + expression + ")";
     }
 
     private static void requireExpression(String expression) {
