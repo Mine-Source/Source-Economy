@@ -613,7 +613,9 @@ final class Migrations {
                 if (table.matches()) {
                     String tableName = table.group(1).toLowerCase(java.util.Locale.ROOT);
                     for (String definition : splitColumnDefinitions(table.group(2))) {
-                        java.util.regex.Matcher parsed = column.matcher(definition.trim());
+                        String trimmed = definition.trim();
+                        if (trimmed.matches("(?is)^(?:PRIMARY|UNIQUE|FOREIGN|CHECK|CONSTRAINT)\\b[\\s\\S]*")) continue;
+                        java.util.regex.Matcher parsed = column.matcher(trimmed);
                         if (!parsed.find()) continue;
                         String name = parsed.group(1).toLowerCase(java.util.Locale.ROOT);
                         String type = postgreSqlType(parsed.group(2), sql);
