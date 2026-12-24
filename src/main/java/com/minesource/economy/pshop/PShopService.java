@@ -187,7 +187,6 @@ public final class PShopService {
         if (operationId == null || operationId.isBlank() || operationId.length() > 96) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
-        BigDecimal commissionPercent = Money.dec(pl.getConfig().getString("playershops.commission-percent", "2"), BigDecimal.ZERO);
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("PSHOP_WITHDRAW", id.toString(),
                     Long.toString(itemId), Integer.toString(qty), Boolean.toString(removeEntry));
@@ -232,6 +231,7 @@ public final class PShopService {
         if (operationId == null || operationId.isBlank() || operationId.length() > 96) {
             return CompletableFuture.failedFuture(new EcoException("invalid-amount"));
         }
+        BigDecimal commissionPercent = Money.dec(pl.getConfig().getString("playershops.commission-percent", "2"), BigDecimal.ZERO);
         return pl.db().tx(tx -> {
             String fingerprint = OperationStore.fingerprint("PSHOP_BUY", id.toString(),
                     Long.toString(itemId), Integer.toString(qty));
