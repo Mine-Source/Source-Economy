@@ -197,6 +197,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             verifyRequiredForeignKeys(connection, "SELECT k.table_name,k.column_name,k.referenced_table_name,k.referenced_column_name "
                     + "FROM information_schema.key_column_usage k "
                     + "WHERE k.constraint_schema=DATABASE() AND k.referenced_table_schema=DATABASE() AND k.referenced_table_name IS NOT NULL");
+            verifyMySqlForeignKeyActions(connection);
         } else if (dialect() == SqlDialect.POSTGRESQL) {
             verifySelectedCatalog(connection, "SELECT current_schema()");
             verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
@@ -471,6 +472,71 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 throw new SQLException(id() + " contains an unexpected foreign key on plugin table: " + key + ".");
             }
         }
+    }
+
+    private void verifyMySqlForeignKeyActions(Connection connection) throws SQLException {
+        java.util.Set<Migrations.ForeignKey> actual = new java.util.HashSet<>();
+        String query = "SELECT k.table_name,k.column_name,k.referenced_table_name,k.referenced_column_name,"
+                + "r.delete_rule,r.update_rule FROM information_schema.key_column_usage k "
+                + "JOIN information_schema.referential_constraints r "
+                + "ON r.constraint_schema=k.constraint_schema AND r.table_name=k.table_name "
+                + "AND r.constraint_name=k.constraint_name "
+                + "WHERE k.constraint_schema=DATABASE() AND k.table_name IN " + expectedPluginTableList() + " "
+                + "AND k.referenced_table_name IS NOT NULL";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                actual.add(new Migrations.ForeignKey(
+                        rs.getString(1).toLowerCase(java.util.Locale.ROOT),
+                        rs.getString(2).toLowerCase(java.util.Locale.ROOT),
+                        rs.getString(3).toLowerCase(java.util.Locale.ROOT),
+                        rs.getString(4).toLowerCase(java.util.Locale.ROOT),
+                        mysqlForeignKeyActionCode(rs.getString(5)),
+                        mysqlForeignKeyActionCode(rs.getString(6))));
+            }
+        }
+        java.util.Set<Migrations.ForeignKey> expected = new java.util.HashSet<>(Migrations.expectedForeignKeys());
+        for (Migrations.ForeignKey key : expected) {
+            boolean found = actual.stream().anyMatch(candidate ->
+                    candidate.table().equals(key.table()) && candidate.column().equals(key.column())
+                            && candidate.referencedTable().equals(key.referencedTable())
+                            && candidate.referencedColumn().equals(key.referencedColumn())
+                            && mysqlActionsEquivalent(key.deleteAction(), candidate.deleteAction())
+                            && mysqlActionsEquivalent(key.updateAction(), candidate.updateAction()));
+            if (!found) {
+                throw new SQLException(id() + " has missing or incompatible foreign-key actions for "
+                        + key.table() + "." + key.column() + " -> " + key.referencedTable() + "."
+                        + key.referencedColumn() + ".");
+            }
+        }
+        for (Migrations.ForeignKey found : actual) {
+            boolean known = expected.stream().anyMatch(key ->
+                    key.table().equals(found.table()) && key.column().equals(found.column())
+                            && key.referencedTable().equals(found.referencedTable())
+                            && key.referencedColumn().equals(found.referencedColumn()));
+            if (!known) {
+                throw new SQLException(id() + " contains an unexpected foreign key on plugin table "
+                        + found.table() + "." + found.column() + ".");
+            }
+        }
+    }
+
+    private static String mysqlForeignKeyActionCode(String action) throws SQLException {
+        if (action == null) throw new SQLException("MySQL-family server returned a null foreign-key action.");
+        return switch (action.trim().toUpperCase(java.util.Locale.ROOT).replaceAll("\\s+", " ")) {
+            case "NO ACTION" -> "a";
+            case "RESTRICT" -> "r";
+            case "CASCADE" -> "c";
+            case "SET NULL" -> "n";
+            case "SET DEFAULT" -> "d";
+            default -> throw new SQLException("Unsupported MySQL-family foreign-key action: " + action);
+        };
+    }
+
+    private static boolean mysqlActionsEquivalent(String expected, String actual) {
+        // InnoDB reports RESTRICT for an omitted NO ACTION clause; both are immediate
+        // rejection semantics for this schema because no deferrable constraints exist.
+        return expected.equals(actual) || "a".equals(expected) && "r".equals(actual);
     }
 
     private void verifyPostgreSqlForeignKeyActions(Connection connection) throws SQLException {
