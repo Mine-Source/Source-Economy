@@ -1010,11 +1010,6 @@ final class Migrations {
         }
     }
 
-    /**
-     * Executes only a dialect with an explicit migration path. PostgreSQL receives
-     * translated, fail-closed DDL; MySQL/MariaDB remain rejected until their
-     * non-transactional migration journal and complete schema port are implemented.
-     */
     /** Schema changes are never applied while another cluster process is marked live. */
     private static void rejectActiveClusterNodesBeforeUpgrade(Connection connection) throws SQLException {
         boolean clusterTableExists;
@@ -1036,6 +1031,11 @@ final class Migrations {
         }
     }
 
+    /**
+     * Executes only a dialect with an explicit migration path. PostgreSQL receives
+     * translated, fail-closed DDL; MySQL/MariaDB remain rejected until their
+     * non-transactional migration journal and complete schema port are implemented.
+     */
     private static void runMigrations(Db db, Connection c, SqlDialect dialect) throws SQLException {
         if (dialect != SqlDialect.SQLITE && dialect != SqlDialect.POSTGRESQL) {
             throw new SQLException("No complete migration set exists for SQL dialect '"
