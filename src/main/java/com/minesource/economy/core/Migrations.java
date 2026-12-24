@@ -668,18 +668,24 @@ final class Migrations {
 
     /** Partial-index predicates that must remain identical on remote engines. */
     /** PostgreSQL column types expected after the explicit SQLite-to-PostgreSQL type mapping. */
-    static Map<String, Map<String, String>> expectedPostgreSqlColumnTypes() {
-        Map<String, Map<String, String>> columns = new java.util.LinkedHashMap<>();
-        Map<String, String> meta = new java.util.LinkedHashMap<>();
-        meta.put("key", "text");
-        meta.put("value", "text");
-        columns.put("meta", meta);
+    record PostgreSqlColumnDefinition(String type, boolean notNull, String defaultExpression, boolean identity) {}
+
+    /** Full PostgreSQL column contract derived from every table and ALTER migration. */
+    static Map<String, Map<String, PostgreSqlColumnDefinition>> expectedPostgreSqlColumnDefinitions() {
+        Map<String, Map<String, PostgreSqlColumnDefinition>> columns = new java.util.LinkedHashMap<>();
+        putExpectedColumnDefinition(columns, "meta", "key",
+                new PostgreSqlColumnDefinition("text", true, null, false));
+        putExpectedColumnDefinition(columns, "meta", "value",
+                new PostgreSqlColumnDefinition("text", false, null, false));
         java.util.regex.Pattern create = java.util.regex.Pattern.compile(
                 "(?is)^\\s*CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)\\s*$");
         java.util.regex.Pattern alter = java.util.regex.Pattern.compile(
-                "(?is)^\\s*ALTER\\s+TABLE\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+ADD\\s+COLUMN\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b");
+                "(?is)^\\s*ALTER\\s+TABLE\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+ADD\\s+COLUMN\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b(.*)$");
         java.util.regex.Pattern column = java.util.regex.Pattern.compile(
                 "^([A-Za-z_][A-Za-z0-9_]*)\\s+([A-Za-z_][A-Za-z0-9_]*)\\b");
+        java.util.regex.Pattern notNull = java.util.regex.Pattern.compile("(?i)\\bNOT\\s+NULL\\b");
+        java.util.regex.Pattern primaryKey = java.util.regex.Pattern.compile("(?i)\\bPRIMARY\\s+KEY\\b");
+        java.util.regex.Pattern identity = java.util.regex.Pattern.compile("(?i)\\bAUTOINCREMENT\\b");
         for (String[] step : STEPS) {
             for (String sql : step) {
                 java.util.regex.Matcher table = create.matcher(sql);
@@ -692,30 +698,100 @@ final class Migrations {
                         if (!parsed.find()) continue;
                         String name = parsed.group(1).toLowerCase(java.util.Locale.ROOT);
                         String type = postgreSqlType(parsed.group(2), sql);
-                        putExpectedColumnType(columns, tableName, name, type);
+                        boolean required = notNull.matcher(trimmed).find() || primaryKey.matcher(trimmed).find();
+                        boolean generated = identity.matcher(trimmed).find();
+                        String defaultValue = extractDefaultExpression(trimmed, sql);
+                        putExpectedColumnDefinition(columns, tableName, name,
+                                new PostgreSqlColumnDefinition(type, required, defaultValue, generated));
                     }
                     continue;
                 }
                 java.util.regex.Matcher added = alter.matcher(sql);
-                if (added.find()) {
+                if (added.matches()) {
+                    String tableName = added.group(1).toLowerCase(java.util.Locale.ROOT);
+                    String name = added.group(2).toLowerCase(java.util.Locale.ROOT);
                     String type = postgreSqlType(added.group(3), sql);
-                    putExpectedColumnType(columns, added.group(1).toLowerCase(java.util.Locale.ROOT),
-                            added.group(2).toLowerCase(java.util.Locale.ROOT), type);
+                    String options = added.group(4);
+                    boolean required = notNull.matcher(options).find() || primaryKey.matcher(options).find();
+                    boolean generated = identity.matcher(options).find();
+                    String defaultValue = extractDefaultExpression(options, sql);
+                    putExpectedColumnDefinition(columns, tableName, name,
+                            new PostgreSqlColumnDefinition(type, required, defaultValue, generated));
                 }
             }
         }
+        for (KeyConstraint key : expectedKeyConstraints()) {
+            if (!"p".equals(key.kind())) continue;
+            for (String name : key.columns()) {
+                Map<String, PostgreSqlColumnDefinition> table = columns.get(key.table());
+                PostgreSqlColumnDefinition current = table == null ? null : table.get(name);
+                if (current == null) throw new IllegalStateException("Primary key column is missing from migration definitions: "
+                        + key.table() + "." + name);
+                table.put(name, new PostgreSqlColumnDefinition(current.type(), true,
+                        current.defaultExpression(), current.identity()));
+            }
+        }
         for (Map.Entry<String, List<String>> expected : expectedColumns().entrySet()) {
-            Map<String, String> actual = columns.get(expected.getKey());
+            Map<String, PostgreSqlColumnDefinition> actual = columns.get(expected.getKey());
             for (String name : expected.getValue()) {
                 if (actual == null || !actual.containsKey(name)) {
-                    throw new IllegalStateException("Could not derive PostgreSQL type for migrated column "
+                    throw new IllegalStateException("Could not derive PostgreSQL column definition for migrated column "
                             + expected.getKey() + "." + name);
                 }
             }
         }
-        Map<String, Map<String, String>> result = new java.util.LinkedHashMap<>();
-        columns.forEach((table, types) -> result.put(table, Map.copyOf(types)));
+        Map<String, Map<String, PostgreSqlColumnDefinition>> result = new java.util.LinkedHashMap<>();
+        columns.forEach((table, definitions) -> result.put(table, Map.copyOf(definitions)));
         return Map.copyOf(result);
+    }
+
+    static Map<String, Map<String, String>> expectedPostgreSqlColumnTypes() {
+        Map<String, Map<String, String>> types = new java.util.LinkedHashMap<>();
+        expectedPostgreSqlColumnDefinitions().forEach((table, definitions) -> {
+            Map<String, String> tableTypes = new java.util.LinkedHashMap<>();
+            definitions.forEach((column, definition) -> tableTypes.put(column, definition.type()));
+            types.put(table, Map.copyOf(tableTypes));
+        });
+        return Map.copyOf(types);
+    }
+
+    private static String extractDefaultExpression(String definition, String sql) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+                "(?is)\\bDEFAULT\\s+('(?:''|[^'])*'|-?\\d+(?:\\.\\d+)?|NULL)(?=\\s|,|\\)|$)")
+                .matcher(definition);
+        if (!matcher.find()) {
+            if (java.util.regex.Pattern.compile("(?i)\\bDEFAULT\\b").matcher(definition).find()) {
+                throw new IllegalStateException("Unsupported PostgreSQL default expression in migration: " + sql);
+            }
+            return null;
+        }
+        String value = matcher.group(1).trim();
+        if (matcher.find()) throw new IllegalStateException("Multiple defaults in migration column definition: " + sql);
+        return value;
+    }
+
+    private static void putExpectedColumnDefinition(
+            Map<String, Map<String, PostgreSqlColumnDefinition>> columns,
+            String table, String column, PostgreSqlColumnDefinition definition) {
+        Map<String, PostgreSqlColumnDefinition> tableColumns =
+                columns.computeIfAbsent(table, ignored -> new java.util.LinkedHashMap<>());
+        PostgreSqlColumnDefinition previous = tableColumns.get(column);
+        if (previous == null) {
+            tableColumns.put(column, definition);
+            return;
+        }
+        if (!previous.type().equals(definition.type())
+                || (previous.defaultExpression() != null && definition.defaultExpression() != null
+                    && !previous.defaultExpression().equals(definition.defaultExpression()))
+                || (previous.identity() && !definition.identity())
+                || (definition.identity() && !previous.identity())) {
+            throw new IllegalStateException("Column definition changes across migrations: " + table + "." + column);
+        }
+        String defaultValue = previous.defaultExpression() == null
+                ? definition.defaultExpression() : previous.defaultExpression();
+        tableColumns.put(column, new PostgreSqlColumnDefinition(previous.type(),
+                previous.notNull() || definition.notNull(), defaultValue,
+                previous.identity() || definition.identity()));
     }
 
     private static String postgreSqlType(String sourceType, String sql) {
