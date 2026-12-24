@@ -327,6 +327,9 @@ Estado: **cerrada en alcance de revisión estática; no equivale a validación e
 Se revisaron los 139 archivos Java de producción buscando construcciones SQL específicas de SQLite y diferencias comunes de sintaxis. No se encontró SQL SQLite sin adaptar en las consultas de los servicios; las apariciones restantes están confinadas a ramas explícitas de SQLite o al traductor de migraciones. También se revisaron los usos de inserciones con claves generadas, INSERT IGNORE/upsert con objetivos de conflicto, y los SELECT FOR UPDATE: sus objetivos corresponden a claves únicas/primarias declaradas y los bloqueos se aplican a búsquedas de fila concreta.
 
 Correcciones aplicadas:
+- Se añadieron los aliases explícitos que PostgreSQL exige en las tablas derivadas de dividendos y dividendos automáticos de empresas.
+- Se corrigió la consulta de matching del OrderBook para construir el orden decimal con el dialecto activo, manteniendo POSITION/SUBSTRING en PostgreSQL.
+- Se cotejaron los destinos de INSERT IGNORE/upsert contra las claves primarias o restricciones UNIQUE declaradas: cuentas bancarias, cooldowns, órdenes de trader, outbox, recibos de consumidor, locks, límites de mercado, historial bursátil y hallazgos de integridad.
 - El binder JDBC envía Double y Float como parámetros numéricos, necesario para la columna de ordenación pnum (DOUBLE PRECISION en PostgreSQL).
 - La conversión de enteros conserva el ancho de 64 bits de SQLite.
 - El reloj PostgreSQL trunca explícitamente a milisegundos, evitando el redondeo de CAST.
@@ -349,28 +352,9 @@ Cambios aplicados:
 - La preparación de jugadores, limpieza de presencia y recompensas de entrada se difieren hasta que la recuperación de cachés termina.
 - El heartbeat registra la versión exacta del plugin. Los nodos activos con versiones distintas se rechazan; los primeros claims se serializan mediante meta.cluster:plugin-version.
 - Una actualización de esquema PostgreSQL se rechaza mientras exista cualquier nodo marcado ONLINE/DRAINING. Todos los nodos deben apagarse limpiamente antes de aplicar migraciones.
+- Se reforzaron bloqueos de fila en operaciones que compiten entre instancias: subastas y liquidaciones, matching/cancelación de órdenes, productos Bazaar y Market, inventario de tiendas de jugadores, ofertas de trader, cuentas bancarias, presupuestos/proyectos/subsidios de tesorería y empresas/bolsa.
+- Los bloqueos de transferencias entre cuentas bancarias siguen orden estable por ID; las tiendas de jugadores bloquean primero la tienda y después el artículo para mantener un orden padre-hijo consistente.
 
 Importante para operaciones: si un proceso se cae sin apagado limpio, su fila puede permanecer ONLINE. Antes de una actualización, confirma que el proceso está detenido y marca esa fila OFFLINE mediante el procedimiento operativo aprobado; no se hace takeover automático durante una migración.
 
 Pendiente antes de habilitar PostgreSQL/clúster: validación real multi-nodo de contención, reinicio, partición de red, expiración de leases, fencing y recuperación; revisión de compatibilidad de versiones antiguas que no escribían metadatos de versión. Los proveedores remotos siguen deshabilitados.
-
-## Fase 6.2 — Compatibilidad SQL de ejecución (en curso)
-
-La revisión estática de consultas runtime continúa separada de la auditoría DDL de la Fase 6.1. El proveedor PostgreSQL permanece deshabilitado; estos cambios no habilitan su uso.
-
-### Compatibilidad revisada
-
-- Se revisaron los helpers JDBC y las capacidades de SqlDialect: parámetros tipados, claves generadas, INSERT ... ON CONFLICT, upsert, LOWER con collation C, concatenación, conversiones y reloj de base de datos.
-- Se revisaron consultas de economía, ledger, subastas, bancos, tesorería, mercado, tiendas de jugadores, bolsa, buzón, outbox e integridad. Las funciones específicas de SQLite observadas en Currencies e IntegrityAuditor permanecen aisladas en ramas de dialecto SQLite.
-- Se corrigieron aliases requeridos por PostgreSQL en las tablas derivadas de dividendos de empresas.
-- Se reforzaron los bloqueos de filas para las transacciones que leen y modifican inventario, subastas, órdenes, cuentas bancarias, presupuestos/proyectos de tesorería y registros de empresas. Las consultas de bloqueo usan SELECT ... FOR UPDATE solo en transacciones de escritura; las lecturas permanecen sin bloqueo.
-- Los bloqueos de transferencias entre cuentas bancarias se adquieren en orden estable por ID para reducir deadlocks recíprocos.
-
-### Pendiente antes de cerrar 6.2
-
-- Completar el inventario de consultas y operaciones de lectura-modificación-escritura de todos los módulos restantes, incluidas entregas, buzón, trader, empresas y trabajos programados.
-- Revisar cada destino de conflicto de execIgnore/execUpsert contra una clave única real del esquema PostgreSQL.
-- Revisar en todos los servicios el tratamiento de NULL, claves generadas y valores decimales enlazados por JDBC.
-- Mantener cualquier diferencia que requiera coordinación entre instancias para la Fase 6.3; no confundir compatibilidad SQL con cierre de multiserver.
-
-No se ejecutaron pruebas, compilaciones ni simulaciones. La Fase 6.2 sigue abierta y PostgreSQL no está habilitado.
