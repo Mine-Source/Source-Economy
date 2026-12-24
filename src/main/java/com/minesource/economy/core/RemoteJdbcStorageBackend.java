@@ -212,6 +212,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "CROSS JOIN LATERAL unnest(x.indkey) WITH ORDINALITY AS k(attnum,ordinality) "
                     + "WHERE n.nspname=current_schema() ORDER BY t.relname,i.relname,k.ordinality");
             verifyPostgreSqlIndexPredicates(connection);
+            verifyRequiredKeyConstraints(connection);
             verifyRequiredForeignKeys(connection, "SELECT tc.table_name,kcu.column_name,ccu.table_name,ccu.column_name "
                     + "FROM information_schema.table_constraints tc "
                     + "JOIN information_schema.key_column_usage kcu ON tc.constraint_catalog=kcu.constraint_catalog "
@@ -508,6 +509,42 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     throw new SQLException("PostgreSQL column type mismatch for " + table.getKey() + "."
                             + expected.getKey() + ": expected " + expected.getValue() + " but found " + actualType + ".");
                 }
+            }
+        }
+    }
+
+    private void verifyRequiredKeyConstraints(Connection connection) throws SQLException {
+        java.util.Map<String, java.util.Map<Integer, String>> columns = new java.util.HashMap<>();
+        java.util.Map<String, String[]> metadata = new java.util.HashMap<>();
+        String query = "SELECT c.relname,con.conname,con.contype,a.attname,k.ordinality "
+                + "FROM pg_constraint con JOIN pg_class c ON c.oid=con.conrelid "
+                + "JOIN pg_namespace n ON n.oid=c.relnamespace "
+                + "CROSS JOIN LATERAL unnest(con.conkey) WITH ORDINALITY AS k(attnum,ordinality) "
+                + "JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.attnum "
+                + "WHERE n.nspname=current_schema() AND con.contype IN ('p','u') "
+                + "ORDER BY c.relname,con.conname,k.ordinality";
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                String name = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
+                String kind = rs.getString(3);
+                String key = table + "." + name;
+                metadata.put(key, new String[]{table, kind});
+                columns.computeIfAbsent(key, ignored -> new java.util.TreeMap<>())
+                        .put(rs.getInt(5), rs.getString(4).toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        java.util.Set<Migrations.KeyConstraint> actual = new java.util.HashSet<>();
+        for (java.util.Map.Entry<String, java.util.Map<Integer, String>> entry : columns.entrySet()) {
+            String[] details = metadata.get(entry.getKey());
+            actual.add(new Migrations.KeyConstraint(details[0], details[1],
+                    java.util.List.copyOf(entry.getValue().values())));
+        }
+        for (Migrations.KeyConstraint expected : Migrations.expectedKeyConstraints()) {
+            if (!actual.contains(expected)) {
+                throw new SQLException("PostgreSQL is missing required "
+                        + ("p".equals(expected.kind()) ? "PRIMARY KEY " : "UNIQUE constraint ")
+                        + expected.table() + expected.columns() + ".");
             }
         }
     }
