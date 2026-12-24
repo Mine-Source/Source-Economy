@@ -26,7 +26,8 @@ public final class ClusterNodeStore {
         long staleBefore = Math.max(0L, now - staleAfterMillis);
         String incompatibleNode = Sql.one(tx,
                 "SELECT server_id FROM cluster_nodes WHERE server_id<>? "
-                        + "AND state IN ('ONLINE','DRAINING') AND heartbeat_at>=? AND metadata<>? "
+                        + "AND state IN ('ONLINE','DRAINING') AND heartbeat_at>=? "
+                        + "AND (instance_id='' OR metadata<>?) "
                         + "ORDER BY server_id LIMIT 1",
                 rs -> rs.getString(1), serverId, staleBefore, version);
         if (incompatibleNode != null) {
