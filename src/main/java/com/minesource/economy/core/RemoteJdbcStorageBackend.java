@@ -653,7 +653,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 + "JOIN pg_class i ON i.oid=x.indexrelid "
                 + "JOIN pg_class t ON t.oid=x.indrelid "
                 + "JOIN pg_namespace n ON n.oid=t.relnamespace "
-                + "WHERE n.nspname=current_schema() AND (NOT x.indisvalid OR NOT x.indisready) LIMIT 1";
+                + "WHERE n.nspname=current_schema() AND (NOT x.indisvalid OR NOT x.indisready OR NOT x.indislive) LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(invalidIndex)) {
             if (rs.next()) throw new SQLException("PostgreSQL contains an invalid or not-ready index: " + rs.getString(1));
@@ -679,6 +679,26 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
              java.sql.ResultSet rs = statement.executeQuery(sql)) {
             if (rs.next()) {
                 throw new SQLException("PostgreSQL contains an unvalidated constraint: " + rs.getString(1));
+            }
+        }
+        String deferrableConstraint = "SELECT conname FROM pg_constraint "
+                + "WHERE connamespace=current_schema()::regnamespace AND (condeferrable OR condeferred) LIMIT 1";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(deferrableConstraint)) {
+            if (rs.next()) {
+                throw new SQLException("PostgreSQL constraint " + rs.getString(1)
+                        + " is deferrable; Source Economy requires immediate integrity enforcement.");
+            }
+        }
+        String rowLevelSecurity = "SELECT c.relname FROM pg_class c "
+                + "JOIN pg_namespace n ON n.oid=c.relnamespace "
+                + "WHERE n.nspname=current_schema() AND c.relkind IN ('r','p') "
+                + "AND (c.relrowsecurity OR c.relforcerowsecurity) LIMIT 1";
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(rowLevelSecurity)) {
+            if (rs.next()) {
+                throw new SQLException("PostgreSQL table " + rs.getString(1)
+                        + " has row-level security enabled; economy writes must not be filtered by external policies.");
             }
         }
         String disabledTrigger = "SELECT t.tgname FROM pg_trigger t "
@@ -713,6 +733,14 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         java.util.Map<String, PostgreSqlMigrationDialect.TriggerDefinition> expectedDefinitions =
                 Migrations.expectedTriggerDefinitions();
         java.util.Map<String, String> expectedBodies = Migrations.expectedTriggerFunctionBodies();
+        if (!actualTriggers.keySet().equals(expectedDefinitions.keySet())) {
+            java.util.Set<String> unexpected = new java.util.HashSet<>(actualTriggers.keySet());
+            unexpected.removeAll(expectedDefinitions.keySet());
+            java.util.Set<String> missing = new java.util.HashSet<>(expectedDefinitions.keySet());
+            missing.removeAll(actualTriggers.keySet());
+            throw new SQLException("PostgreSQL trigger inventory differs from Source Economy migrations; unexpected="
+                    + unexpected + ", missing=" + missing + ".");
+        }
         for (java.util.Map.Entry<String, PostgreSqlMigrationDialect.TriggerDefinition> expected
                 : expectedDefinitions.entrySet()) {
             String[] actual = actualTriggers.get(expected.getKey());
@@ -722,8 +750,9 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + " ON " + definition.table() + " FOR EACH ROW ").toUpperCase(java.util.Locale.ROOT);
             String actualDefinition = actual == null || actual[2] == null ? ""
                     : actual[2].toUpperCase(java.util.Locale.ROOT);
-            String actualBody = actual == null || actual[3] == null ? "" : extractPostgreSqlFunctionBody(actual[3]);
-            String expectedBody = expectedBodies.get(expected.getKey());
+            String actualBody = actual == null || actual[3] == null ? ""
+                    : normalizeSqlFragment(extractPostgreSqlFunctionBody(actual[3]));
+            String expectedBody = normalizeSqlFragment(expectedBodies.get(expected.getKey()));
             if (actual == null || !definition.table().equals(actual[0])
                     || !expectedFunction.equals(actual[1]) || !actualDefinition.contains(signature)
                     || expectedBody == null || !expectedBody.equals(actualBody)) {
