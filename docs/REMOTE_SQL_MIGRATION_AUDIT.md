@@ -242,9 +242,9 @@ Esto afecta tanto a DDL inicial como a migraciones de columnas `ALTER TABLE` añ
 
 El soporte remoto no debe aceptar cualquier servidor que responda al handshake JDBC. Antes de migrar o habilitar operaciones económicas, el backend debe validar capacidades reales:
 - MySQL debe ser una versión que aplique realmente las restricciones `CHECK`; no basta con que el parser acepte la sintaxis.
-- MariaDB y PostgreSQL deben comprobar la aplicación efectiva de `CHECK`, foreign keys, savepoints, aislamiento `READ_COMMITTED`, locks de fila y claves generadas.
+- MySQL/MariaDB deben comprobar por conexión el enforcement efectivo de `CHECK` y foreign keys; PostgreSQL debe comprobar por conexión que los triggers no estén omitidos mediante `session_replication_role`. Todos deben confirmar savepoints, aislamiento `READ_COMMITTED`, locks de fila y claves generadas.
 - MySQL/MariaDB deben confirmar InnoDB para todas las tablas económicas, sin motores no transaccionales.
-- La codificación y collation de las columnas de claves/índices deben ser compatibles entre tablas padre e hija, deterministas y case-sensitivity consciente.
+- La codificación y collation de las columnas de claves/índices deben ser compatibles entre tablas padre e hija y preservar igualdad byte-exacta, incluidos acentos y espacios finales; en MySQL/MariaDB se exige collation binaria `NO PAD`.
 - Debe verificarse el límite de tamaño de índices de InnoDB para la combinación de charset, row format y page size configurada.
 - La comprobación de capacidades debe fallar cerrada antes de aplicar la primera migración si alguna regla de integridad pudiera ser ignorada o degradada.
 
