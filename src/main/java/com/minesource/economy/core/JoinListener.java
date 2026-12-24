@@ -21,6 +21,7 @@ public final class JoinListener implements Listener {
 
     /** Keeps shared last_seen accurate for players online on any cluster node. */
     private void touchOnlinePlayers() {
+        if (pl.clusterEnabled() && !pl.clusterOperationsReady()) return;
         List<String> online = Bukkit.getOnlinePlayers().stream()
                 .map(player -> player.getUniqueId().toString()).toList();
         if (online.isEmpty()) return;
