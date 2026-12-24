@@ -386,7 +386,7 @@ public final class Db {
     private void enforceClusterWriteIdentity(Tx tx) throws SQLException {
         if (!plugin.clusterEnabled()) return;
         String instanceId = plugin.clusterInstanceId();
-        if (instanceId == null) return; // Startup writes before the coordinator claims its node row are idempotent seeds only.
+        if (instanceId == null) return; // Startup journal recovery and seed writes before node claim are independently idempotent.
         if (!ClusterNodeStore.lockCurrentInstance(tx, plugin.clusterServerId(), instanceId,
                 plugin.clusterOnlineWindowMillis())) {
             throw new SQLException("This Source Economy process no longer owns a fresh ONLINE cluster identity; write rejected.");
