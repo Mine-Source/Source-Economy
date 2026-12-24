@@ -125,7 +125,6 @@ public class SourceEconomyPlugin extends JavaPlugin {
         currencies = new Currencies(this);
         try {
             db.open();
-            currencies.load(db.raw());
         } catch (Exception e) {
             getLogger().log(java.util.logging.Level.SEVERE, "No se pudo abrir la base de datos; Source Economy se desactiva.", e);
             getServer().getPluginManager().disablePlugin(this);
@@ -144,9 +143,11 @@ public class SourceEconomyPlugin extends JavaPlugin {
         // The outbox dispatcher itself starts later, after all module listeners are registered.
         try {
             cluster = ClusterCoordinator.claimIfEnabled(this);
+            currencies.load();
         } catch (Exception failure) {
             getLogger().log(java.util.logging.Level.SEVERE,
-                    "No se pudo reclamar la identidad del clúster; Source Economy se desactiva.", failure);
+                    "No se pudo reclamar la identidad del clúster o cargar el registro de divisas; Source Economy se desactiva.",
+                    failure);
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
