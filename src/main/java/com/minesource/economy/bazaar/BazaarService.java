@@ -134,7 +134,7 @@ public final class BazaarService {
         }
         String id = m.name();
         return pl.db().tx(tx -> {
-            String existingCurrency = Sql.one(tx, "SELECT currency FROM bazaar_products WHERE id=?", rs -> rs.getString(1), id);
+            String existingCurrency = Sql.one(tx, tx.dialect().selectForUpdate("SELECT currency FROM bazaar_products WHERE id=?"), rs -> rs.getString(1), id);
             if (existingCurrency != null) {
                 boolean hasOpenOrders = Sql.count(tx,
                         "SELECT COUNT(*) FROM bazaar_orders WHERE product=? AND state='OPEN'", id) > 0;
@@ -172,7 +172,7 @@ public final class BazaarService {
         String name = Inv.name(template);
         String material = template.getType().name();
         return pl.db().tx(tx -> {
-            String existingCurrency = Sql.one(tx, "SELECT currency FROM bazaar_products WHERE id=?", rs -> rs.getString(1), id);
+            String existingCurrency = Sql.one(tx, tx.dialect().selectForUpdate("SELECT currency FROM bazaar_products WHERE id=?"), rs -> rs.getString(1), id);
             if (existingCurrency != null) {
                 boolean hasOpenOrders = Sql.count(tx, "SELECT COUNT(*) FROM bazaar_orders WHERE product=? AND state='OPEN'", id) > 0;
                 if (hasOpenOrders && !currency.equals(existingCurrency)) throw new EcoException("bazaar-open-orders");
@@ -192,6 +192,10 @@ public final class BazaarService {
 
     public CompletableFuture<Void> removeProduct(String actor, String id) {
         return pl.db().tx(tx -> {
+            String existing = Sql.one(tx, tx.dialect().selectForUpdate(
+                            "SELECT id FROM bazaar_products WHERE id=?"),
+                    rs -> rs.getString(1), id);
+            if (existing == null) throw new EcoException("bazaar-no-product");
             if (Sql.count(tx, "SELECT COUNT(*) FROM bazaar_orders WHERE product=? AND state='OPEN'", id) > 0) throw new EcoException("bazaar-open-orders");
             Sql.exec(tx, "UPDATE bazaar_products SET active=0 WHERE id=?", id);
             Audit.log(tx, actor, "bazaar.product.remove", id, "");
@@ -203,7 +207,10 @@ public final class BazaarService {
     }
 
     private void checkProduct(Tx tx, String product) throws SQLException {
-        if (Sql.count(tx, "SELECT COUNT(*) FROM bazaar_products WHERE id=? AND active=1", product) == 0) throw new EcoException("bazaar-no-product");
+        String currency = Sql.one(tx, tx.dialect().selectForUpdate(
+                        "SELECT currency FROM bazaar_products WHERE id=? AND active=1"),
+                rs -> rs.getString(1), product);
+        if (currency == null) throw new EcoException("bazaar-no-product");
     }
 
     /** side BUY: limit/market buy; SELL: inventory custody is journaled before the order transaction. */
