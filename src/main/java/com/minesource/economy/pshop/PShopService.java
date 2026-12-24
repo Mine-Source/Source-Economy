@@ -155,7 +155,7 @@ public final class PShopService {
         }
         ItemStack normalized = tmpl.clone();
         normalized.setAmount(1);
-        int maxItems = Math.max(1, Math.min(500, maxItems));
+        int maxItems = Math.max(1, Math.min(500, pl.getConfig().getInt("playershops.max-items", 45)));
         CompletableFuture<Void> f = pl.db().tx(tx -> {
             Shop s = load(tx, shopId);
             if (!canManage(tx, s, id)) throw new EcoException("no-permission");
@@ -166,7 +166,7 @@ public final class PShopService {
             Long existing = Sql.one(tx, "SELECT id FROM pshop_items WHERE shop_id=? AND item_data=? AND price=?", rs -> rs.getLong(1), shopId, operation.itemData(), Money.scale(s.currency(), price));
             if (existing != null) Sql.exec(tx, "UPDATE pshop_items SET stock=stock+? WHERE id=?", qty, existing);
             else {
-                if (Sql.count(tx, "SELECT COUNT(*) FROM pshop_items WHERE shop_id=?", shopId) >= pl.getConfig().getInt("playershops.max-items", 45)) throw new EcoException("pshop-full");
+                if (Sql.count(tx, "SELECT COUNT(*) FROM pshop_items WHERE shop_id=?", shopId) >= maxItems) throw new EcoException("pshop-full");
                 Sql.exec(tx, "INSERT INTO pshop_items(shop_id,item_data,material,item_name,price,stock) VALUES(?,?,?,?,?,?)",
                         shopId, operation.itemData(), normalized.getType().name(), Inv.name(normalized), Money.scale(s.currency(), price), qty);
             }
