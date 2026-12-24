@@ -56,7 +56,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
         return active == null ? configuredClusterHeartbeatMillis * 3L : active.onlineWindowMillis();
     }
 
-    private void refreshClusterHeartbeatConfig() {
+    private void loadClusterStartupConfig() {
         long seconds = Math.max(5L, Math.min(30L,
                 getConfig().getLong("database.cluster.heartbeat-seconds", 15L)));
         configuredClusterHeartbeatMillis = seconds * 1_000L;
@@ -86,7 +86,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
         Cfg.mergeDefaults(this, "config.yml");
         Cfg.mergeDefaults(this, "messages.yml");
         reloadConfig();
-        refreshClusterHeartbeatConfig();
+        loadClusterStartupConfig();
         Msg.load(this);
         com.minesource.economy.gui.MenuCfg.load(this);
 
@@ -229,7 +229,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
         Cfg.mergeDefaults(this, "config.yml");
         Cfg.mergeDefaults(this, "messages.yml");
         reloadConfig();
-        refreshClusterHeartbeatConfig();
+
         Msg.load(this);
         com.minesource.economy.gui.MenuCfg.load(this);
     }
