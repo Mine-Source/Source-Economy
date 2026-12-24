@@ -68,8 +68,7 @@ final class PostgreSqlMigrationDialect {
         return Map.copyOf(definitions);
     }
 
-    static Map<String, String> collectTriggerFunctionBodies(String[][] steps,
-                                                              Map<String, String> triggerTables) throws SQLException {
+    static Map<String, String> collectTriggerFunctionBodies(String[][] steps) throws SQLException {
         Map<String, String> bodies = new HashMap<>();
         Pattern bodyPattern = Pattern.compile("(?is)\\bAS\\s+\\$\\$(.*)\\$\\$\\s*$");
         for (String[] step : steps) {
