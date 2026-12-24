@@ -160,12 +160,13 @@ final class PostgreSqlMigrationDialect {
     }
 
     private static void assertPortable(String translated, String source) throws SQLException {
-        if (translated.matches("(?is).*\\b(?:AUTOINCREMENT|GLOB|PRAGMA|IFNULL|RAISE\\s*\\(|sqlite_master|REPLACE\\s+INTO|INSERT\\s+OR\\s+(?:IGNORE|REPLACE))\\b.*")
+        if (translated.matches("(?is).*\\b(?:AUTOINCREMENT|GLOB|PRAGMA|IFNULL|RAISE\\s*\\(|sqlite_master|sqlite_sequence|last_insert_rowid\\s*\\(|changes\\s*\\(|REPLACE\\s+INTO|INSERT\\s+OR\\s+(?:ABORT|FAIL|IGNORE|REPLACE|ROLLBACK)|UPDATE\\s+OR\\s+(?:ABORT|FAIL|IGNORE|REPLACE|ROLLBACK)|DELETE\\s+OR\\s+(?:ABORT|FAIL|IGNORE|REPLACE|ROLLBACK))\\b.*")
                 || translated.matches("(?is).*\\b(?:CREATE|DROP)\\s+(?:TEMP(?:ORARY)?\\s+)?TRIGGER\\b.*")
                 || translated.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*")
                 || translated.matches("(?is).*\\bIS\\s+NOT\\s+(?!NULL\\b).*")
                 || translated.matches("(?is).*\\bMAX\\s*\\([^(),]+,.*")
-                || translated.matches("(?is).*\\bprintf\\s*\\(.*")) {
+                || translated.matches("(?is).*\\b(?:printf|julianday|strftime|unixepoch|randomblob|zeroblob|json_extract|json_each|group_concat)\\s*\\(.*")
+                || translated.matches("(?is).*\\bWITHOUT\\s+ROWID\\b.*")) {
             throw new SQLException("Untranslated SQLite-only migration syntax remains: " + source);
         }
     }
