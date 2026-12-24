@@ -43,6 +43,22 @@ public enum SqlDialect {
     boolean supportsTransactionalDdl() { return supportsTransactionalDdl; }
     String identityPrimaryKey() { return identityPrimaryKey; }
 
+    /** Concatenates trusted SQL expressions using the active engine's string operator. */
+    String concat(String... expressions) {
+        if (expressions == null || expressions.length < 2) {
+            throw new IllegalArgumentException("At least two SQL expressions are required");
+        }
+        for (String expression : expressions) {
+            if (expression == null || expression.isBlank() || expression.indexOf(';') >= 0) {
+                throw new IllegalArgumentException("Invalid SQL concatenation expression");
+            }
+        }
+        if (this == MYSQL || this == MARIADB) {
+            return "CONCAT(" + String.join(",", expressions) + ")";
+        }
+        return "(" + String.join(" || ", expressions) + ")";
+    }
+
     String selectForUpdate(String selectSql) {
         if (selectSql == null || !selectSql.stripLeading().regionMatches(true, 0, "SELECT", 0, 6)) {
             throw new IllegalArgumentException("A SELECT statement is required");
