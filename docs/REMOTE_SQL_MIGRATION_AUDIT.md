@@ -48,7 +48,7 @@ No es aceptable eliminar estas reglas para conseguir que el DDL arranque. En cad
 
 Se revisaron en la rama indicada los servicios de subastas, analítica, bancos, bazar, empresas, mercados, tiendas de jugador, vitrinas, bolsa, comerciantes, tesorería, economía, y stores de monedas, integridad, mailbox, jugadores, ledger, operaciones, outbox, nodos, locks y SQL.
 
-En esa muestra no aparecieron usos directos de `INSERT OR REPLACE`, `INSERT OR IGNORE`, `ON CONFLICT`, `PRAGMA`, `GLOB`, `COLLATE NOCASE`, `AUTOINCREMENT`, `REPLACE INTO`, `IFNULL` ni `printf` en las rutas de servicio examinadas, salvo:
+La primera muestra no detectó usos directos de `INSERT OR REPLACE`, `INSERT OR IGNORE`, `ON CONFLICT`, `PRAGMA`, `GLOB`, `COLLATE NOCASE`, `AUTOINCREMENT`, `REPLACE INTO`, `IFNULL` ni `printf` en las rutas de servicio examinadas. Una pasada posterior completa sí encontró un `ON CONFLICT` directo en `SinkSettings`; ya fue reemplazado por `Sql.execUpsert`. Las excepciones SQLite que permanecen son:
 - `Currencies`: referencia a `sqlite_master` en la rama de introspección SQLite; el código también dispone de ruta basada en `DatabaseMetaData`.
 - `IntegrityAuditor`: `GLOB` en predicados específicos del dialecto SQLite.
 
