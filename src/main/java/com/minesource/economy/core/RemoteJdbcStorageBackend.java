@@ -645,25 +645,14 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
 
     private static String normalizeColumnDefault(String expression, String type) {
         if (expression == null) return "";
-        String normalized = expression.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
+        String normalized = expression.trim();
         normalized = normalized.replaceAll("::(?:text|bigint|integer|smallint|numeric|boolean|double precision)(?:\\[\\])?", "");
         if (!"text".equals(type)) {
             java.util.regex.Matcher quotedNumber = java.util.regex.Pattern.compile("'(-?\\d+(?:\\.\\d+)?)'").matcher(normalized);
             if (quotedNumber.matches()) normalized = quotedNumber.group(1);
         }
-        while (normalized.length() > 2 && normalized.charAt(0) == '('
-                && normalized.charAt(normalized.length() - 1) == ')') {
-            int depth = 0;
-            boolean wrapsWholeExpression = true;
-            for (int i = 0; i < normalized.length(); i++) {
-                char ch = normalized.charAt(i);
-                if (ch == '(') depth++;
-                else if (ch == ')' && --depth == 0 && i < normalized.length() - 1) {
-                    wrapsWholeExpression = false;
-                    break;
-                }
-            }
-            if (!wrapsWholeExpression || depth != 0) break;
+        normalized = normalizeSqlFragment(normalized);
+        while (hasSingleOuterParenthesisPair(normalized)) {
             normalized = normalized.substring(1, normalized.length() - 1).trim();
         }
         return normalized;
