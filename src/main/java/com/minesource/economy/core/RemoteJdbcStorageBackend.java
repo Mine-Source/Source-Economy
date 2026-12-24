@@ -186,6 +186,9 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE table_schema=DATABASE()");
             verifyRequiredIndexes(connection, "SELECT table_name,index_name,MIN(non_unique) FROM information_schema.statistics "
                     + "WHERE table_schema=DATABASE() GROUP BY table_name,index_name");
+            verifyRequiredIndexColumns(connection, "SELECT table_name,index_name,seq_in_index,column_name "
+                    + "FROM information_schema.statistics WHERE table_schema=DATABASE() "
+                    + "ORDER BY table_name,index_name,seq_in_index");
             verifyTransactionalStorageEngines(connection);
             verifyForeignKeyEnforcement(connection);
             verifyCaseSensitiveTextCollation(connection);
@@ -202,6 +205,12 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE table_schema=current_schema()");
             verifyRequiredIndexes(connection, "SELECT tablename,indexname,CASE WHEN indexdef ILIKE 'CREATE UNIQUE INDEX%' THEN 0 ELSE 1 END "
                     + "FROM pg_indexes WHERE schemaname=current_schema()");
+            verifyRequiredIndexColumns(connection, "SELECT t.relname,i.relname,k.ordinality,a.attname "
+                    + "FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid "
+                    + "JOIN pg_class t ON t.oid=x.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace "
+                    + "CROSS JOIN LATERAL unnest(x.indkey) WITH ORDINALITY AS k(attnum,ordinality) "
+                    + "LEFT JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.attnum "
+                    + "WHERE n.nspname=current_schema() ORDER BY t.relname,i.relname,k.ordinality");
             verifyRequiredForeignKeys(connection, "SELECT tc.table_name,kcu.column_name,ccu.table_name,ccu.column_name "
                     + "FROM information_schema.table_constraints tc "
                     + "JOIN information_schema.key_column_usage kcu ON tc.constraint_catalog=kcu.constraint_catalog "
@@ -278,6 +287,23 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
     }
 
+    private void verifyRequiredIndexColumns(Connection connection, String query) throws SQLException {
+        java.util.Map<String, java.util.Map<Integer, String>> actual = new java.util.HashMap<>();
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String index = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
+                String column = rs.getString(4);
+                actual.computeIfAbsent(index, ignored -> new java.util.TreeMap<>()).put(rs.getInt(3),
+                        column == null ? "" : column.toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        for (java.util.Map.Entry<String, java.util.List<String>> expected : Migrations.expectedIndexColumns().entrySet()) {
+            java.util.Map<Integer, String> indexed = actual.get(expected.getKey());
+            java.util.List<String> columns = indexed == null ? java.util.List.of() : java.util.List.copyOf(indexed.values());
+            if (!expected.getValue().equals(columns)) throw new SQLException(id() + " has a missing or incompatible index column order for '"
+                    + expected.getKey() + "': expected " + expected.getValue() + " but found " + columns + ".");
+        }
+    }
     private void verifySelectedCatalog(Connection connection, String query) throws SQLException {
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(query)) {
