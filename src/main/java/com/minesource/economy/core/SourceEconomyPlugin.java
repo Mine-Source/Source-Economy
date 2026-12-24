@@ -73,7 +73,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
         ClusterCoordinator active = cluster;
         return active != null && active.readyForOperations();
     }
-    void whenClusterReady(Runnable action) {
+    public void whenClusterReady(Runnable action) {
         if (action == null || !isEnabled()) return;
         if (!clusterEnabled()) {
             Tasks.syncOrThrow(action);
