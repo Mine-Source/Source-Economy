@@ -39,7 +39,7 @@ final class ClusterCoordinator {
         long heartbeatSeconds = Math.max(5L,
                 Math.min(30L, plugin.getConfig().getLong("database.cluster.heartbeat-seconds", 15L)));
         this.heartbeatMillis = heartbeatSeconds * 1_000L;
-        this.leaseMillis = Math.max(10_000L, Math.min(60_000L, heartbeatMillis * 2L));
+        this.leaseMillis = Math.max(45_000L, Math.min(60_000L, heartbeatMillis * 3L));
     }
 
     static ClusterCoordinator startIfEnabled(SourceEconomyPlugin plugin) {
@@ -228,7 +228,7 @@ final class ClusterCoordinator {
         if (!readyForDispatch.get() || stopped.get()) return;
         if (!polling.compareAndSet(false, true)) return;
         plugin.db().txCritical(tx ->
-                OutboxStore.claimForConsumer(tx, serverId, serverId, Sql.now(tx), leaseMillis, 8))
+                OutboxStore.claimForConsumer(tx, serverId, instanceId, Sql.now(tx), leaseMillis, 8))
                 .whenComplete((delivery, failure) -> {
                     if (failure != null) {
                         polling.set(false);
@@ -280,11 +280,15 @@ final class ClusterCoordinator {
             }
             try {
                 Tasks.syncOrThrow(() -> {
+                    if (!readyForDispatch.get() || stopped.get()) {
+                        polling.set(false);
+                        return;
+                    }
                     try {
                         plugin.getServer().getPluginManager().callEvent(
                                 new ClusterOutboxEvent(delivery.event(), delivery.consumerId()));
                         plugin.db().txCritical(tx -> OutboxStore.acknowledgeForConsumer(tx,
-                                delivery.event().eventId(), delivery.consumerId(), serverId, Sql.now(tx)))
+                                delivery.event().eventId(), delivery.consumerId(), instanceId, Sql.now(tx)))
                                 .whenComplete((acknowledged, failure) -> {
                                     polling.set(false);
                                     if (failure != null) {
@@ -330,8 +334,8 @@ final class ClusterCoordinator {
     private void retry(OutboxStore.Delivery delivery, Throwable failure) {
         long delay = Math.min(60_000L, 1_000L << Math.min(6, delivery.event().attempts()));
         plugin.db().txCritical(tx -> OutboxStore.retryForConsumer(tx,
-                delivery.event().eventId(), delivery.consumerId(), serverId,
-                Math.addExact(Sql.now(tx), delay), failure.toString(), 8)).whenComplete((retried, retryFailure) -> {
+                delivery.event().eventId(), delivery.consumerId(), instanceId,
+                Sql.now(tx), Math.addExact(Sql.now(tx), delay), failure.toString(), 8)).whenComplete((retried, retryFailure) -> {
             polling.set(false);
             if (retryFailure != null) {
                 immediateDrainCount.set(0);
