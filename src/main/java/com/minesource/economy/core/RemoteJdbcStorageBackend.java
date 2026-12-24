@@ -136,6 +136,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         // the startup writer connection.
         if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
             verifyCheckConstraintEnforcement(connection);
+            verifyForeignKeyEnforcement(connection);
         }
         connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
         if (connection.getTransactionIsolation() != Connection.TRANSACTION_READ_COMMITTED) {
