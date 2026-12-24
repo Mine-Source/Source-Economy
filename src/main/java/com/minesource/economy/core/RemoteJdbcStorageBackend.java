@@ -316,7 +316,24 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private static String normalizeIndexPredicate(String predicate) {
-        return predicate == null ? "" : predicate.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
+        if (predicate == null) return "";
+        String normalized = predicate.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
+        while (normalized.length() > 2 && normalized.charAt(0) == '('
+                && normalized.charAt(normalized.length() - 1) == ')') {
+            int depth = 0;
+            boolean wrapsWholeExpression = true;
+            for (int i = 0; i < normalized.length(); i++) {
+                char ch = normalized.charAt(i);
+                if (ch == '(') depth++;
+                else if (ch == ')' && --depth == 0 && i < normalized.length() - 1) {
+                    wrapsWholeExpression = false;
+                    break;
+                }
+            }
+            if (!wrapsWholeExpression || depth != 0) break;
+            normalized = normalized.substring(1, normalized.length() - 1).trim();
+        }
+        return normalized;
     }
 
     private void verifyRequiredIndexColumns(Connection connection, String query) throws SQLException {
