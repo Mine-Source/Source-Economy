@@ -280,7 +280,7 @@ Se añadió `StorageBackend.verifySchema(Connection)`, invocado por `Db.open()` 
 - PostgreSQL: se rechazan collations no deterministas que podrían alterar igualdad textual.
 - MySQL/MariaDB: ninguna columna `TEXT`/variación `TEXT` puede formar parte de una clave única, ya que los índices de prefijo no preservan la misma unicidad.
 - MySQL/MariaDB: las columnas de cada FK deben coincidir en tipo completo y collation con sus columnas referenciadas.
-- PostgreSQL: no se acepta ninguna constraint no validada, trigger de usuario deshabilitado/limitado al modo replica ni la ausencia de cualquiera de los triggers de integridad requeridos por el catálogo, ni que un trigger requerido apunte a otra tabla o función.
+- PostgreSQL: no se acepta ninguna constraint no validada, trigger de usuario deshabilitado/limitado al modo replica ni la ausencia de cualquiera de los triggers de integridad requeridos por el catálogo. La verificación compara además la tabla, función, timing, evento, lista exacta de columnas `UPDATE OF` y alcance `FOR EACH ROW` de cada trigger contra la definición fuente de las migraciones.
 
 Estas comprobaciones detectan degradaciones después de crear el esquema; no generan las migraciones ni sustituyen la verificación de las 93 reglas de triggers. Siguen siendo una defensa adicional y no una habilitación de los proveedores remotos.
 
