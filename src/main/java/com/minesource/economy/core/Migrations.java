@@ -573,7 +573,8 @@ final class Migrations {
         java.util.regex.Pattern inlineReference = java.util.regex.Pattern.compile(
                 "(?i)\\bREFERENCES\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)");
         java.util.regex.Pattern tableReference = java.util.regex.Pattern.compile(
-                "(?i)^\\s*FOREIGN\\s+KEY\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)\\s*REFERENCES\\s+"
+                "(?i)^\\s*(?:CONSTRAINT\\s+[A-Za-z_][A-Za-z0-9_]*\\s+)?FOREIGN\\s+KEY\\s*"
+                        + "\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)\\s*REFERENCES\\s+"
                         + "([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)");
         for (String[] step : STEPS) {
             for (String sql : step) {
@@ -583,7 +584,7 @@ final class Migrations {
                     for (String definition : splitColumnDefinitions(createMatch.group(2))) {
                         String trimmed = definition.trim();
                         java.util.regex.Matcher tableMatch = tableReference.matcher(trimmed);
-                        if (trimmed.regionMatches(true, 0, "FOREIGN KEY", 0, 11)) {
+                        if (trimmed.matches("(?is)^(?:CONSTRAINT\\s+[A-Za-z_][A-Za-z0-9_]*\\s+)?FOREIGN\\s+KEY\\b[\\s\\S]*")) {
                             if (!tableMatch.find()) {
                                 throw new IllegalStateException("Unsupported table-level foreign key definition: " + trimmed);
                             }
