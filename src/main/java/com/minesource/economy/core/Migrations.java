@@ -831,7 +831,7 @@ final class Migrations {
                     java.util.regex.Matcher expression = noCase.matcher(definition);
                     if (expression.matches()) {
                         String translated = "lower(" + expression.group(1).toLowerCase(java.util.Locale.ROOT)
-                                + " collate \"c\")";
+                                + " collate \"C\")";
                         if ("DESC".equalsIgnoreCase(expression.group(2))) translated += " desc";
                         expressions.add(translated);
                         continue;
