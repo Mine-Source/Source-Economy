@@ -312,7 +312,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
              java.sql.ResultSet rs = statement.executeQuery(invalidIndex)) {
             if (rs.next()) throw new SQLException("PostgreSQL contains an invalid or not-ready index: " + rs.getString(1));
         }
-        String nondeterministicCollation = "SELECT c.relname,a.attname,co.collname FROM pg_attribute a 
+        String nondeterministicCollation = "SELECT c.relname,a.attname,co.collname FROM pg_attribute a "
                 + "JOIN pg_class c ON c.oid=a.attrelid "
                 + "JOIN pg_namespace n ON n.oid=c.relnamespace "
                 + "JOIN pg_collation co ON co.oid=a.attcollation "
