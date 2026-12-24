@@ -791,34 +791,38 @@ final class Migrations {
         }
         return Map.copyOf(indexes);
     }
-    /** PostgreSQL's NOCASE port is a LOWER(... COLLATE "C") expression index. */
+    /** PostgreSQL index keys, including translated expressions and explicit sort direction. */
     static Map<String, List<String>> expectedPostgreSqlIndexColumns() {
-        Map<String, List<String>> indexes = new java.util.LinkedHashMap<>(expectedIndexColumns());
+        Map<String, List<String>> indexes = new java.util.LinkedHashMap<>();
         java.util.regex.Pattern index = java.util.regex.Pattern.compile(
                 "(?is)^\\s*CREATE\\s+(?:UNIQUE\\s+)?INDEX(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+"
                         + "([A-Za-z_][A-Za-z0-9_]*)\\s+ON\\s+[A-Za-z_][A-Za-z0-9_]*\\s*\\(([^)]*)\\)");
         java.util.regex.Pattern noCase = java.util.regex.Pattern.compile(
-                "(?i)^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s+COLLATE\\s+NOCASE\\s*$");
+                "(?i)^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s+COLLATE\\s+NOCASE(?:\\s+(ASC|DESC))?\\s*$");
+        java.util.regex.Pattern column = java.util.regex.Pattern.compile(
+                "(?i)^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+COLLATE\\s+[A-Za-z_][A-Za-z0-9_]*)?(?:\\s+(ASC|DESC))?\\s*$");
         for (String[] step : STEPS) {
             for (String sql : step) {
                 java.util.regex.Matcher match = index.matcher(sql);
                 if (!match.find()) continue;
                 List<String> expressions = new java.util.ArrayList<>();
-                boolean translatedExpression = false;
                 for (String definition : splitColumnDefinitions(match.group(2))) {
                     java.util.regex.Matcher expression = noCase.matcher(definition);
                     if (expression.matches()) {
-                        expressions.add("lower(" + expression.group(1).toLowerCase(java.util.Locale.ROOT) + " collate \"c\")");
-                        translatedExpression = true;
-                    } else {
-                        java.util.regex.Matcher column = java.util.regex.Pattern.compile(
-                                "(?i)^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(ASC|DESC))?\\s*$").matcher(definition);
-                        if (!column.matches()) throw new IllegalStateException("Unsupported PostgreSQL index expression in migration: " + sql);
-                        String name = column.group(1).toLowerCase(java.util.Locale.ROOT);
-                        expressions.add("DESC".equalsIgnoreCase(column.group(2)) ? name + " desc" : name);
+                        String translated = "lower(" + expression.group(1).toLowerCase(java.util.Locale.ROOT)
+                                + " collate \"c\")";
+                        if ("DESC".equalsIgnoreCase(expression.group(2))) translated += " desc";
+                        expressions.add(translated);
+                        continue;
                     }
+                    java.util.regex.Matcher parsed = column.matcher(definition);
+                    if (!parsed.matches()) {
+                        throw new IllegalStateException("Unsupported PostgreSQL index expression in migration: " + sql);
+                    }
+                    String name = parsed.group(1).toLowerCase(java.util.Locale.ROOT);
+                    expressions.add("DESC".equalsIgnoreCase(parsed.group(2)) ? name + " desc" : name);
                 }
-                if (translatedExpression) indexes.put(match.group(1).toLowerCase(java.util.Locale.ROOT), List.copyOf(expressions));
+                indexes.put(match.group(1).toLowerCase(java.util.Locale.ROOT), List.copyOf(expressions));
             }
         }
         return Map.copyOf(indexes);
