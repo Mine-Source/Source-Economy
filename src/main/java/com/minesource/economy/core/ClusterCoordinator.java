@@ -136,7 +136,7 @@ final class ClusterCoordinator {
             long now = Sql.now(tx);
             if (startedAt < 0) startedAt = now;
             ClusterNodeStore.heartbeat(tx, serverId, instanceId, startedAt, now,
-                    heartbeatMillis * 3L, "ONLINE", "");
+                    heartbeatMillis * 3L, "ONLINE", plugin.getDescription().getVersion());
             return null;
         });
         result.whenComplete((ignored, failure) -> {
