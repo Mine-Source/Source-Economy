@@ -133,7 +133,8 @@ public final class Ledger {
                         from.type(), from.id(), to.type(), to.id(), cur, amt, fee, tax, note, operationId));
             }
         });
-        BigDecimal th = Money.dec(SourceEconomyPlugin.get().getConfig().getString("analytics.alerts.large-transfer", "1000000"), null);
+        SourceEconomyPlugin plugin = SourceEconomyPlugin.get();
+        BigDecimal th = plugin == null ? null : Money.dec(plugin.largeTransferAlertThreshold(), null);
         if (th != null && amt.compareTo(th) >= 0 && !from.isSystem() && !to.isSystem()) {
             Alerts.raise(tx, "WARN", "large-transfer", type + ": " + Money.plain(cur, amt) + " " + from.type() + ":" + shortId(from) + " -> " + to.type() + ":" + shortId(to));
         }
