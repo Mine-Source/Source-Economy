@@ -114,12 +114,16 @@ final class PostgreSqlMigrationDialect {
                         + "WHERE n.nspname=current_schema() AND t.tgname=? AND NOT t.tgisinternal")) {
             statement.setString(1, name);
             try (java.sql.ResultSet rs = statement.executeQuery()) {
-                if (!rs.next()) return false;
-                String actualTable = rs.getString(1);
-                if (!expectedTable.equalsIgnoreCase(actualTable)) {
-                    throw new SQLException("PostgreSQL trigger '" + name + "' already exists on unexpected table '"
-                            + actualTable + "'; migration expects '" + expectedTable + "'.");
+                boolean found = false;
+                while (rs.next()) {
+                    found = true;
+                    String actualTable = rs.getString(1);
+                    if (!expectedTable.equalsIgnoreCase(actualTable)) {
+                        throw new SQLException("PostgreSQL trigger '" + name + "' already exists on unexpected table '"
+                                + actualTable + "'; migration expects '" + expectedTable + "'.");
+                    }
                 }
+                if (!found) return false;
                 if (ifNotExists) return true;
                 throw new SQLException("PostgreSQL trigger '" + name + "' already exists but migration does not declare IF NOT EXISTS.");
             }
