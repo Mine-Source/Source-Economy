@@ -1015,6 +1015,27 @@ final class Migrations {
      * translated, fail-closed DDL; MySQL/MariaDB remain rejected until their
      * non-transactional migration journal and complete schema port are implemented.
      */
+    /** Schema changes are never applied while another cluster process is marked live. */
+    private static void rejectActiveClusterNodesBeforeUpgrade(Connection connection) throws SQLException {
+        boolean clusterTableExists;
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name=?")) {
+            statement.setString(1, "cluster_nodes");
+            try (ResultSet rs = statement.executeQuery()) {
+                clusterTableExists = rs.next() && rs.getLong(1) > 0;
+            }
+        }
+        if (!clusterTableExists) return;
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery("SELECT server_id FROM cluster_nodes "
+                     + "WHERE instance_id<>'' AND state IN ('ONLINE','DRAINING') ORDER BY server_id LIMIT 1")) {
+            if (rs.next()) {
+                throw new SQLException("PostgreSQL schema upgrade is blocked while cluster node '"
+                        + rs.getString(1) + "' is still marked ONLINE/DRAINING. Stop every Source Economy node cleanly before upgrading the shared schema.");
+            }
+        }
+    }
+
     private static void runMigrations(Db db, Connection c, SqlDialect dialect) throws SQLException {
         if (dialect != SqlDialect.SQLITE && dialect != SqlDialect.POSTGRESQL) {
             throw new SQLException("No complete migration set exists for SQL dialect '"
@@ -1041,6 +1062,7 @@ final class Migrations {
         if (cur > STEPS.length) throw new SQLException("Database schema version " + cur
                 + " is newer than this plugin supports (" + STEPS.length + "); upgrade the plugin before opening this database.");
         if (dialect == SqlDialect.POSTGRESQL) {
+            if (cur > 0 && cur < STEPS.length) rejectActiveClusterNodesBeforeUpgrade(c);
             if (installState != null && !installState.equals("IN_PROGRESS") && !installState.equals("COMPLETE")) {
                 throw new SQLException("Unknown PostgreSQL schema_install_state; refusing to continue migrations.");
             }
