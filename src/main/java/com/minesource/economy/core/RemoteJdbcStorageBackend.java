@@ -205,11 +205,10 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE table_schema=current_schema()");
             verifyRequiredIndexes(connection, "SELECT tablename,indexname,CASE WHEN indexdef ILIKE 'CREATE UNIQUE INDEX%' THEN 0 ELSE 1 END "
                     + "FROM pg_indexes WHERE schemaname=current_schema()");
-            verifyRequiredIndexColumns(connection, "SELECT t.relname,i.relname,k.ordinality,a.attname "
+            verifyRequiredIndexColumns(connection, "SELECT t.relname,i.relname,k.ordinality,pg_get_indexdef(x.indexrelid,k.ordinality::integer,true) "
                     + "FROM pg_index x JOIN pg_class i ON i.oid=x.indexrelid "
                     + "JOIN pg_class t ON t.oid=x.indrelid JOIN pg_namespace n ON n.oid=t.relnamespace "
                     + "CROSS JOIN LATERAL unnest(x.indkey) WITH ORDINALITY AS k(attnum,ordinality) "
-                    + "LEFT JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=k.attnum "
                     + "WHERE n.nspname=current_schema() ORDER BY t.relname,i.relname,k.ordinality");
             verifyPostgreSqlIndexPredicates(connection);
             verifyRequiredForeignKeys(connection, "SELECT tc.table_name,kcu.column_name,ccu.table_name,ccu.column_name "
@@ -336,6 +335,10 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         return normalized;
     }
 
+    private static String normalizeIndexColumn(String column) {
+        return column == null ? "" : column.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
     private void verifyRequiredIndexColumns(Connection connection, String query) throws SQLException {
         java.util.Map<String, java.util.Map<Integer, String>> actual = new java.util.HashMap<>();
         try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
@@ -346,11 +349,16 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         column == null ? "" : column.toLowerCase(java.util.Locale.ROOT));
             }
         }
-        for (java.util.Map.Entry<String, java.util.List<String>> expected : Migrations.expectedIndexColumns().entrySet()) {
+        java.util.Map<String, java.util.List<String>> expectedIndexes = dialect() == SqlDialect.POSTGRESQL
+                ? Migrations.expectedPostgreSqlIndexColumns() : Migrations.expectedIndexColumns();
+        for (java.util.Map.Entry<String, java.util.List<String>> expected : expectedIndexes.entrySet()) {
             java.util.Map<Integer, String> indexed = actual.get(expected.getKey());
-            java.util.List<String> columns = indexed == null ? java.util.List.of() : java.util.List.copyOf(indexed.values());
-            if (!expected.getValue().equals(columns)) throw new SQLException(id() + " has a missing or incompatible index column order for '"
-                    + expected.getKey() + "': expected " + expected.getValue() + " but found " + columns + ".");
+            java.util.List<String> columns = indexed == null ? java.util.List.of() : indexed.values().stream()
+                    .map(RemoteJdbcStorageBackend::normalizeIndexColumn).toList();
+            java.util.List<String> expectedColumns = expected.getValue().stream()
+                    .map(RemoteJdbcStorageBackend::normalizeIndexColumn).toList();
+            if (!expectedColumns.equals(columns)) throw new SQLException(id() + " has a missing or incompatible index column order for '"
+                    + expected.getKey() + "': expected " + expectedColumns + " but found " + columns + ".");
         }
     }
     private void verifySelectedCatalog(Connection connection, String query) throws SQLException {
