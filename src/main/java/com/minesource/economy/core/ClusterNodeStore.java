@@ -9,6 +9,38 @@ public final class ClusterNodeStore {
     public record Node(String serverId, long startedAt, long heartbeatAt, String state, String metadata) {}
 
 
+    /** Serializes new node claims and rejects mixed plugin versions among live cluster members. */
+    private static void assertCompatibleVersion(Tx tx, String serverId, String version,
+                                                long now, long staleAfterMillis,
+                                                boolean firstClaim) throws SQLException {
+        String versionKey = "cluster:plugin-version";
+        String storedVersion = null;
+        if (firstClaim) {
+            Sql.execIgnore(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", versionKey, version);
+            storedVersion = Sql.one(tx, tx.dialect().selectForUpdate(
+                            "SELECT value FROM meta WHERE key=?"),
+                    rs -> rs.getString(1), versionKey);
+            if (storedVersion == null) throw new SQLException("Cluster version marker could not be locked.");
+            now = Sql.now(tx);
+        }
+        long staleBefore = Math.max(0L, now - staleAfterMillis);
+        String incompatibleNode = Sql.one(tx,
+                "SELECT server_id FROM cluster_nodes WHERE server_id<>? AND instance_id<>'' "
+                        + "AND state IN ('ONLINE','DRAINING') AND heartbeat_at>=? AND metadata<>? "
+                        + "ORDER BY server_id LIMIT 1",
+                rs -> rs.getString(1), serverId, staleBefore, version);
+        if (incompatibleNode != null) {
+            String activeVersion = Sql.one(tx, "SELECT metadata FROM cluster_nodes WHERE server_id=?",
+                    rs -> rs.getString(1), incompatibleNode);
+            throw new SQLException("Cluster version mismatch: active node '" + incompatibleNode
+                    + "' runs Source Economy '" + activeVersion + "' while this node runs '"
+                    + version + "'. All active nodes must use the same exact plugin version.");
+        }
+        if (firstClaim && !version.equals(storedVersion)) {
+            Sql.exec(tx, "UPDATE meta SET value=? WHERE key=?", version, versionKey);
+        }
+    }
+
     public static void heartbeat(Tx tx, String serverId, String instanceId,
                                  long startedAt, long now, long staleAfterMillis,
                                  String state, String metadata) throws SQLException {
@@ -17,7 +49,7 @@ public final class ClusterNodeStore {
                 || startedAt < 0 || now < startedAt || staleAfterMillis < 5_000L
                 || staleAfterMillis > 300_000L
                 || !("ONLINE".equals(state) || "DRAINING".equals(state) || "OFFLINE".equals(state))
-                || metadata == null || metadata.length() > 2048) {
+                || metadata == null || metadata.isBlank() || metadata.length() > 2048) {
             throw new IllegalArgumentException("Invalid cluster node heartbeat");
         }
         // Outbox producers may create an unclaimed placeholder before this process's
@@ -32,6 +64,7 @@ public final class ClusterNodeStore {
                 rs -> new NodeSession(rs.getString(1), rs.getLong(2), rs.getString(3)), serverId);
         if (previous == null) throw new SQLException("Cluster node row disappeared while claiming its identity.");
         String owner = previous.instanceId() == null ? "" : previous.instanceId();
+        assertCompatibleVersion(tx, serverId, metadata, now, staleAfterMillis, !owner.equals(instanceId));
         long staleBefore = Math.max(0L, now - staleAfterMillis);
         boolean previousOwnerActive = "ONLINE".equals(previous.state()) || "DRAINING".equals(previous.state());
         if (!owner.isBlank() && !owner.equals(instanceId)
