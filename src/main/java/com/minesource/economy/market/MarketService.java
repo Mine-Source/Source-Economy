@@ -172,7 +172,7 @@ public final class MarketService {
                 }
             }
             if (qty <= 0 || qty > 100_000) throw new EcoException("invalid-amount");
-            Product pr = Sql.one(tx, "SELECT * FROM market_products WHERE id=?", MarketModels::product, productId);
+            Product pr = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM market_products WHERE id=?"), MarketModels::product, productId);
             if (pr == null) throw new EcoException("product-gone");
             Market m = loadMarket(tx, pr.market(), bypass);
             if (!pr.active() || (!pr.inRotation() && !bypass)) throw new EcoException("product-unavailable");
@@ -213,7 +213,7 @@ public final class MarketService {
 
     private SellResult sellTx(Tx tx, UUID id, UUID taxSub, boolean bypass, Product given, int qty,
                               String operationId) throws SQLException {
-        Product pr = Sql.one(tx, "SELECT * FROM market_products WHERE id=?", MarketModels::product, given.id());
+        Product pr = Sql.one(tx, tx.dialect().selectForUpdate("SELECT * FROM market_products WHERE id=?"), MarketModels::product, given.id());
         if (pr == null) throw new EcoException("product-gone");
         Market m = loadMarket(tx, pr.market(), bypass);
         if (!pr.active()) throw new EcoException("product-unavailable");
