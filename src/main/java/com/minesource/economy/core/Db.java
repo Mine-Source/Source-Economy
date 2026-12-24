@@ -387,6 +387,9 @@ public final class Db {
         if (!plugin.clusterEnabled()) return;
         String instanceId = plugin.clusterInstanceId();
         if (instanceId == null) return; // Startup journal recovery and seed writes before node claim are independently idempotent.
+        if (!plugin.clusterOperationsReady()) {
+            throw new SQLException("Shared database writes are paused until this node completes cluster cache recovery.");
+        }
         if (!ClusterNodeStore.lockCurrentInstance(tx, plugin.clusterServerId(), instanceId,
                 plugin.clusterOnlineWindowMillis())) {
             throw new SQLException("This Source Economy process no longer owns a fresh ONLINE cluster identity; write rejected.");
