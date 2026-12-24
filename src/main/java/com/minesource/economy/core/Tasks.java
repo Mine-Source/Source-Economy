@@ -20,6 +20,24 @@ public final class Tasks {
         try { Bukkit.getScheduler().runTaskAsynchronously(plugin, r); } catch (Exception ignored) {}
     }
 
+    /** Schedules critical work without hiding rejection or shutdown races from its caller. */
+    static void syncOrThrow(Runnable r) {
+        SourceEconomyPlugin current = plugin;
+        if (current == null || !current.isEnabled()) {
+            throw new IllegalStateException("Cannot schedule main-thread work while SourceEconomy is disabled.");
+        }
+        Bukkit.getScheduler().runTask(current, r);
+    }
+
+    /** Schedules critical background work without hiding rejection or shutdown races. */
+    static void asyncOrThrow(Runnable r) {
+        SourceEconomyPlugin current = plugin;
+        if (current == null || !current.isEnabled()) {
+            throw new IllegalStateException("Cannot schedule async work while SourceEconomy is disabled.");
+        }
+        Bukkit.getScheduler().runTaskAsynchronously(current, r);
+    }
+
     public static void later(long ticks, Runnable r) {
         if (plugin == null || !plugin.isEnabled()) return;
         try { Bukkit.getScheduler().runTaskLater(plugin, r, ticks); } catch (Exception ignored) {}
