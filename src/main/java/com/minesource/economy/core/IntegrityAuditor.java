@@ -375,7 +375,7 @@ public final class IntegrityAuditor {
                         + "WHERE m.id IS NULL ORDER BY p.id LIMIT 8", now);
         auditRelation(tx, "market_categories_market", "Market categories without a market",
                 "SELECT COUNT(*) FROM market_categories c LEFT JOIN markets m ON m.id=c.market WHERE m.id IS NULL",
-                "SELECT CONCAT(c.market,'/',c.id) FROM market_categories c LEFT JOIN markets m ON m.id=c.market "
+                 "SELECT " + tx.dialect().concat("c.market", "'/'", "c.id") + " FROM market_categories c LEFT JOIN markets m ON m.id=c.market "
                         + "WHERE m.id IS NULL ORDER BY c.market,c.id LIMIT 8", now);
         auditRelation(tx, "trader_uses_offer", "Trader usage records without an offer",
                 "SELECT COUNT(*) FROM trader_uses u LEFT JOIN trader_offers o ON o.id=u.offer_id WHERE o.id IS NULL",
@@ -403,16 +403,16 @@ public final class IntegrityAuditor {
                 "SELECT owner_id FROM balances WHERE owner_type='SYSTEM' AND owner_id<>'server' ORDER BY owner_id LIMIT 8", now);
         auditRelation(tx, "bank_members_account", "Bank members without an account",
                 "SELECT COUNT(*) FROM bank_members m LEFT JOIN bank_accounts a ON a.id=m.account WHERE a.id IS NULL",
-                "SELECT CONCAT(m.account,'/',m.uuid) FROM bank_members m LEFT JOIN bank_accounts a ON a.id=m.account "
+                 "SELECT " + tx.dialect().concat("m.account", "'/'", "m.uuid") + " FROM bank_members m LEFT JOIN bank_accounts a ON a.id=m.account "
                         + "WHERE a.id IS NULL ORDER BY m.account,m.uuid LIMIT 8", now);
         auditRelation(tx, "bank_interest_runs_account", "Bank interest runs without an account",
                 "SELECT COUNT(*) FROM bank_interest_runs r LEFT JOIN bank_accounts a ON a.id=r.account WHERE a.id IS NULL",
-                "SELECT CONCAT(r.account,'/',r.period_key) FROM bank_interest_runs r LEFT JOIN bank_accounts a ON a.id=r.account "
+                 "SELECT " + tx.dialect().concat("r.account", "'/'", "r.period_key") + " FROM bank_interest_runs r LEFT JOIN bank_accounts a ON a.id=r.account "
                         + "WHERE a.id IS NULL ORDER BY r.account,r.period_key LIMIT 8", now);
         auditRelation(tx, "bank_interest_runs_invalid", "Invalid bank interest payout receipts",
                 "SELECT COUNT(*) FROM bank_interest_runs WHERE period_key<0 OR " + invalidPositiveDecimal(tx, "amount") + " "
                         + "OR operation_id IS NULL OR trim(operation_id)=''",
-                "SELECT CONCAT(account,'/',period_key) FROM bank_interest_runs WHERE period_key<0 "
+                 "SELECT " + tx.dialect().concat("account", "'/'", "period_key") + " FROM bank_interest_runs WHERE period_key<0 "
                         + "OR " + invalidPositiveDecimal(tx, "amount") + " OR operation_id IS NULL OR trim(operation_id)='' "
                         + "ORDER BY account,period_key LIMIT 8", now);
         auditRelation(tx, "company_service_deliveries_invalid", "Invalid durable company service deliveries",
@@ -439,7 +439,7 @@ public final class IntegrityAuditor {
                         + "WHERE t.id IS NULL ORDER BY o.id LIMIT 8", now);
         auditRelation(tx, "company_members_company", "Company members without a company",
                 "SELECT COUNT(*) FROM company_members m LEFT JOIN companies c ON c.id=m.company WHERE c.id IS NULL",
-                "SELECT CONCAT(m.company,'/',m.uuid) FROM company_members m LEFT JOIN companies c ON c.id=m.company "
+                 "SELECT " + tx.dialect().concat("m.company", "'/'", "m.uuid") + " FROM company_members m LEFT JOIN companies c ON c.id=m.company "
                         + "WHERE c.id IS NULL ORDER BY m.company,m.uuid LIMIT 8", now);
         auditRelation(tx, "company_products_company", "Company products without a company",
                 "SELECT COUNT(*) FROM company_products p LEFT JOIN companies c ON c.id=p.company WHERE c.id IS NULL",
@@ -464,7 +464,7 @@ public final class IntegrityAuditor {
                         + "WHERE c.id IS NULL ORDER BY l.id LIMIT 8", now);
         auditRelation(tx, "holdings_company", "Share holdings without a company",
                 "SELECT COUNT(*) FROM holdings h LEFT JOIN companies c ON c.id=h.company WHERE c.id IS NULL",
-                "SELECT CONCAT(h.owner,'/',h.company) FROM holdings h LEFT JOIN companies c ON c.id=h.company "
+                 "SELECT " + tx.dialect().concat("h.owner", "'/'", "h.company") + " FROM holdings h LEFT JOIN companies c ON c.id=h.company "
                         + "WHERE c.id IS NULL ORDER BY h.company,h.owner LIMIT 8", now);
         auditRelation(tx, "stock_trades_company", "Stock trades without a company",
                 "SELECT COUNT(*) FROM stock_trades t LEFT JOIN companies c ON c.id=t.company WHERE c.id IS NULL",
@@ -544,7 +544,7 @@ public final class IntegrityAuditor {
         auditRelation(tx, "bank_interest_operation_receipt", "Bank interest payouts without a committed operation receipt",
                 "SELECT COUNT(*) FROM bank_interest_runs r LEFT JOIN economic_operations o ON o.operation_id=r.operation_id "
                         + "WHERE r.operation_id IS NULL OR o.operation_id IS NULL OR o.state<>'COMMITTED'",
-                "SELECT CONCAT(r.account,'/',r.period_key) FROM bank_interest_runs r "
+                 "SELECT " + tx.dialect().concat("r.account", "'/'", "r.period_key") + " FROM bank_interest_runs r "
                         + "LEFT JOIN economic_operations o ON o.operation_id=r.operation_id "
                         + "WHERE r.operation_id IS NULL OR o.operation_id IS NULL OR o.state<>'COMMITTED' "
                         + "ORDER BY r.account,r.period_key LIMIT 8", now);
@@ -601,7 +601,7 @@ public final class IntegrityAuditor {
                         + "ORDER BY id LIMIT 8", now);
         auditRelation(tx, "stock_negative_holdings", "Negative share holdings",
                 "SELECT COUNT(*) FROM holdings WHERE shares<0",
-                "SELECT CONCAT(owner,'/',company) FROM holdings WHERE shares<0 ORDER BY company,owner LIMIT 8", now);
+                 "SELECT " + tx.dialect().concat("owner", "'/'", "company") + " FROM holdings WHERE shares<0 ORDER BY company,owner LIMIT 8", now);
         auditRelation(tx, "stock_negative_company_supply", "Companies with negative issued or IPO share counts",
                 "SELECT COUNT(*) FROM companies WHERE total_shares<0 OR ipo_remaining<0",
                 "SELECT id FROM companies WHERE total_shares<0 OR ipo_remaining<0 ORDER BY id LIMIT 8", now);
