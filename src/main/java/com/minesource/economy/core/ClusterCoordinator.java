@@ -269,7 +269,9 @@ final class ClusterCoordinator {
             ClusterJobGuard guard = ClusterJobGuard.acquire(tx, plugin, "outbox-retention");
             if (guard == null) return 0;
             try (guard) {
-                return OutboxStore.purgeDelivered(tx, Sql.now(tx), retentionMillis, 100);
+                long now = Sql.now(tx);
+                ClusterNodeStore.purgeStalePresence(tx, now, onlineWindowMillis());
+                return OutboxStore.purgeDelivered(tx, now, retentionMillis, 100);
             }
         }).whenComplete((removed, failure) -> {
             if (failure != null) plugin.getLogger().log(Level.WARNING,
