@@ -631,6 +631,15 @@ final class Migrations {
                 }
             }
         }
+        for (Map.Entry<String, List<String>> expected : expectedColumns().entrySet()) {
+            Map<String, String> actual = columns.get(expected.getKey());
+            for (String name : expected.getValue()) {
+                if (actual == null || !actual.containsKey(name)) {
+                    throw new IllegalStateException("Could not derive PostgreSQL type for migrated column "
+                            + expected.getKey() + "." + name);
+                }
+            }
+        }
         Map<String, Map<String, String>> result = new java.util.LinkedHashMap<>();
         columns.forEach((table, types) -> result.put(table, Map.copyOf(types)));
         return Map.copyOf(result);
