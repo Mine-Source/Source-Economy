@@ -185,10 +185,11 @@ public final class OutboxStore {
             throw new IllegalArgumentException("Invalid per-server outbox lease");
         }
         if (!ownsConsumerIdentity(tx, consumerId, workerId)) return null;
+        long effectiveNow = Sql.now(tx);
         Sql.exec(tx, "UPDATE cluster_outbox_deliveries SET state='DEAD',lease_owner='',lease_until=0,"
                         + "last_error='Lease expired after maximum attempts' "
                         + "WHERE consumer_id=? AND state='LEASED' AND lease_until<=? AND attempts>=?",
-                consumerId, now, maxAttempts);
+                consumerId, effectiveNow, maxAttempts);
         Sql.exec(tx, "UPDATE cluster_outbox SET state='DEAD' WHERE state<>'DELIVERED' "
                         + "AND EXISTS(SELECT 1 FROM cluster_outbox_deliveries d "
                         + "WHERE d.event_id=cluster_outbox.event_id AND d.state='DEAD')");
@@ -200,16 +201,16 @@ public final class OutboxStore {
                         + "ORDER BY o.created_at,o.event_id LIMIT 1",
                 rs -> new Event(rs.getString(1), rs.getString(2), rs.getString(3),
                         rs.getLong(4), rs.getInt(5), rs.getString(6), rs.getLong(7)),
-                consumerId, maxAttempts, now, now);
+                consumerId, maxAttempts, effectiveNow, effectiveNow);
         if (event == null) return null;
-        long until = Math.addExact(now, leaseMillis);
+        long until = Math.addExact(effectiveNow, leaseMillis);
         int changed = Sql.exec(tx,
                 "UPDATE cluster_outbox_deliveries SET state='LEASED',lease_owner=?,lease_until=?,attempts=attempts+1 "
                         + "WHERE event_id=? AND consumer_id=? AND attempts<? AND "
                         + "((state='PENDING' AND available_at<=?) OR (state='LEASED' AND lease_until<=?)) "
                         + "AND EXISTS(SELECT 1 FROM cluster_nodes n WHERE n.server_id=? "
                         + "AND n.instance_id=? AND n.state='ONLINE')",
-                workerId, until, event.eventId(), consumerId, maxAttempts, now, now, consumerId, workerId);
+                workerId, until, event.eventId(), consumerId, maxAttempts, effectiveNow, effectiveNow, consumerId, workerId);
         if (changed != 1) return null;
         Event leased = new Event(event.eventId(), event.eventType(), event.payload(),
                 event.createdAt(), event.attempts() + 1, workerId, until);
@@ -225,12 +226,14 @@ public final class OutboxStore {
             throw new IllegalArgumentException("Invalid per-consumer outbox lease renewal");
         }
         if (!ownsConsumerIdentity(tx, consumerId, workerId)) return false;
+        long effectiveNow = Sql.now(tx);
         return Sql.exec(tx, "UPDATE cluster_outbox_deliveries SET lease_until=? "
                         + "WHERE event_id=? AND consumer_id=? AND state='LEASED' "
                         + "AND lease_owner=? AND lease_until>=? "
                         + "AND EXISTS(SELECT 1 FROM cluster_nodes n WHERE n.server_id=? "
                         + "AND n.instance_id=? AND n.state='ONLINE')",
-                Math.addExact(now, leaseMillis), eventId, consumerId, workerId, now, consumerId, workerId) == 1;
+                Math.addExact(effectiveNow, leaseMillis), eventId, consumerId, workerId,
+                effectiveNow, consumerId, workerId) == 1;
     }
 
     public static boolean acknowledgeForConsumer(Tx tx, String eventId, String consumerId,
@@ -238,13 +241,14 @@ public final class OutboxStore {
         if (tx == null || eventId == null || eventId.isBlank() || consumerId == null || consumerId.isBlank()
                 || workerId == null || workerId.isBlank() || now < 0
                 || !ownsConsumerIdentity(tx, consumerId, workerId)) return false;
+        long effectiveNow = Sql.now(tx);
         int changed = Sql.exec(tx,
                 "UPDATE cluster_outbox_deliveries SET state='DELIVERED',delivered_at=?,lease_owner='',"
                         + "lease_until=0,last_error='' WHERE event_id=? AND consumer_id=? "
                         + "AND state='LEASED' AND lease_owner=? AND lease_until>=? "
                         + "AND EXISTS(SELECT 1 FROM cluster_nodes n WHERE n.server_id=? "
                         + "AND n.instance_id=? AND n.state='ONLINE')",
-                now, eventId, consumerId, workerId, now, consumerId, workerId);
+                effectiveNow, eventId, consumerId, workerId, effectiveNow, consumerId, workerId);
         if (changed == 1) {
             Sql.exec(tx, "UPDATE cluster_outbox SET state='DELIVERED',delivered_at=? "
                             + "WHERE event_id=? AND NOT EXISTS(SELECT 1 FROM cluster_outbox_deliveries "
@@ -262,6 +266,7 @@ public final class OutboxStore {
             throw new IllegalArgumentException("Invalid per-consumer outbox retry");
         }
         if (!ownsConsumerIdentity(tx, consumerId, workerId)) return false;
+        long effectiveNow = Sql.now(tx);
         String safeError = error == null ? "" : error.substring(0, Math.min(1000, error.length()));
         int changed = Sql.exec(tx,
                 "UPDATE cluster_outbox_deliveries SET state=CASE WHEN attempts>=? THEN 'DEAD' ELSE 'PENDING' END,"
@@ -269,7 +274,8 @@ public final class OutboxStore {
                         + "WHERE event_id=? AND consumer_id=? AND state='LEASED' AND lease_owner=? AND lease_until>=? "
                         + "AND EXISTS(SELECT 1 FROM cluster_nodes n WHERE n.server_id=? "
                         + "AND n.instance_id=? AND n.state='ONLINE')",
-                maxAttempts, nextAttempt, safeError, eventId, consumerId, workerId, now, consumerId, workerId);
+                maxAttempts, Math.max(effectiveNow, nextAttempt), safeError, eventId, consumerId, workerId,
+                effectiveNow, consumerId, workerId);
         if (changed == 1) {
             Sql.exec(tx, "UPDATE cluster_outbox SET state='DEAD' "
                             + "WHERE event_id=? AND EXISTS(SELECT 1 FROM cluster_outbox_deliveries "
