@@ -204,6 +204,12 @@ final class PostgreSqlMigrationDialect {
         }
     }
 
+    static String translateCheckExpression(String expression) throws SQLException {
+        String translated = translateExpressions(expression);
+        assertPortable(translated, expression);
+        return translated;
+    }
+
     private static String translateExpressions(String sql) throws SQLException {
         Matcher glob = GLOB.matcher(sql);
         StringBuffer globbed = new StringBuffer();
