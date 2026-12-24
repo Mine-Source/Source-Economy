@@ -630,7 +630,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         String normalized = expression.replaceAll("\\s+", " ").trim().toLowerCase(java.util.Locale.ROOT);
         normalized = normalized.replaceAll("::(?:text|bigint|integer|smallint|numeric|boolean)(?:\\[\\])?", "");
         if (!"text".equals(type)) {
-            java.util.regex.Matcher quotedNumber = java.util.regex.Pattern.compile("'(-?\\\\d+(?:\\\\.\\\\d+)?)'").matcher(normalized);
+            java.util.regex.Matcher quotedNumber = java.util.regex.Pattern.compile("'(-?\\d+(?:\\.\\d+)?)'").matcher(normalized);
             if (quotedNumber.matches()) normalized = quotedNumber.group(1);
         }
         while (normalized.length() > 2 && normalized.charAt(0) == '('
