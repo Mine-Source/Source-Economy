@@ -83,7 +83,7 @@ final class ClusterCoordinator {
         RedisSignalBus bus = redisBus;
         if (bus == null || stopped.get() || !wakeupPending.compareAndSet(false, true)) return;
         try {
-            Tasks.async(() -> {
+            Tasks.asyncOrThrow(() -> {
                 try { bus.publish(eventId); }
                 catch (Exception failure) {
                     plugin.getLogger().log(Level.FINE, "Redis wake-up publish failed; SQL polling will recover the event.", failure);
@@ -138,7 +138,7 @@ final class ClusterCoordinator {
 
     private void recoverCaches(long generation) {
         try {
-            Tasks.sync(() -> {
+            Tasks.syncOrThrow(() -> {
                 if (!plugin.isEnabled() || stopped.get()) return;
                 Ledger.CACHE.clear();
                 List<CompletableFuture<?>> recoveries = new ArrayList<>();
@@ -240,7 +240,7 @@ final class ClusterCoordinator {
                         return;
                     }
                     try {
-                        Tasks.sync(() -> dispatch(delivery));
+                        Tasks.syncOrThrow(() -> dispatch(delivery));
                     } catch (RuntimeException schedulingFailure) {
                         retry(delivery, schedulingFailure);
                     }
@@ -272,7 +272,7 @@ final class ClusterCoordinator {
                 return;
             }
             try {
-                Tasks.sync(() -> {
+                Tasks.syncOrThrow(() -> {
                     try {
                         plugin.getServer().getPluginManager().callEvent(
                                 new ClusterOutboxEvent(delivery.event(), delivery.consumerId()));
