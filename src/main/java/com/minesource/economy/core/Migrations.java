@@ -594,6 +594,42 @@ final class Migrations {
     }
 
     /** Partial-index predicates that must remain identical on remote engines. */
+    /** Required PostgreSQL auto-named CHECK constraints from inline and ALTER DDL. */
+    static Map<String, java.util.Set<String>> expectedCheckConstraintNames() {
+        Map<String, java.util.Set<String>> constraints = new java.util.LinkedHashMap<>();
+        java.util.regex.Pattern create = java.util.regex.Pattern.compile(
+                "(?is)^\\s*CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)\\s*$");
+        java.util.regex.Pattern alter = java.util.regex.Pattern.compile(
+                "(?is)^\\s*ALTER\\s+TABLE\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+ADD\\s+COLUMN\\s+([A-Za-z_][A-Za-z0-9_]*)\\b(.*)$");
+        java.util.regex.Pattern check = java.util.regex.Pattern.compile("(?is)\\bCHECK\\s*\\(");
+        java.util.regex.Pattern column = java.util.regex.Pattern.compile("^([A-Za-z_][A-Za-z0-9_]*)\\s+");
+        for (String[] step : STEPS) {
+            for (String sql : step) {
+                java.util.regex.Matcher table = create.matcher(sql);
+                if (table.matches()) {
+                    String tableName = table.group(1).toLowerCase(java.util.Locale.ROOT);
+                    for (String definition : splitColumnDefinitions(table.group(2))) {
+                        if (!check.matcher(definition).find()) continue;
+                        java.util.regex.Matcher columnName = column.matcher(definition.trim());
+                        if (!columnName.find()) throw new IllegalStateException("Could not identify CHECK constraint column: " + definition);
+                        String name = tableName + "_" + columnName.group(1).toLowerCase(java.util.Locale.ROOT) + "_check";
+                        constraints.computeIfAbsent(tableName, ignored -> new java.util.LinkedHashSet<>()).add(name);
+                    }
+                    continue;
+                }
+                java.util.regex.Matcher added = alter.matcher(sql);
+                if (added.matches() && check.matcher(added.group(3)).find()) {
+                    String tableName = added.group(1).toLowerCase(java.util.Locale.ROOT);
+                    String name = tableName + "_" + added.group(2).toLowerCase(java.util.Locale.ROOT) + "_check";
+                    constraints.computeIfAbsent(tableName, ignored -> new java.util.LinkedHashSet<>()).add(name);
+                }
+            }
+        }
+        Map<String, java.util.Set<String>> result = new java.util.LinkedHashMap<>();
+        constraints.forEach((table, names) -> result.put(table, java.util.Set.copyOf(names)));
+        return Map.copyOf(result);
+    }
+
     static Map<String, String> expectedIndexPredicates() {
         Map<String, String> predicates = new java.util.LinkedHashMap<>();
         java.util.regex.Pattern index = java.util.regex.Pattern.compile(
