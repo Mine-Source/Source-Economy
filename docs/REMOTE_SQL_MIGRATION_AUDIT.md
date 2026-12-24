@@ -318,3 +318,19 @@ El preflight de PostgreSQL deriva su contrato de las migraciones y verifica tabl
 La auditoría de compatibilidad SQL de todos los servicios, la equivalencia semántica exacta de los cuerpos de CHECK, y la validación contra un servidor PostgreSQL real quedan fuera de este cierre y se trasladan a la Fase 6.2. No se ejecutaron tests, builds, simulaciones ni conexiones de prueba, de acuerdo con la instrucción de posponer esas verificaciones.
 
 Este cierre **no certifica soporte PostgreSQL ni autoriza activar el proveedor**. SQLite sigue siendo el único backend habilitado.
+
+
+## Fase 6.2 — auditoría estática de consultas PostgreSQL
+
+Estado: **cerrada en alcance de revisión estática; no equivale a validación en servidor real**.
+
+Se revisaron los 139 archivos Java de producción buscando construcciones SQL específicas de SQLite y diferencias comunes de sintaxis. No se encontró SQL SQLite sin adaptar en las consultas de los servicios; las apariciones restantes están confinadas a ramas explícitas de SQLite o al traductor de migraciones. También se revisaron los usos de inserciones con claves generadas, INSERT IGNORE/upsert con objetivos de conflicto, y los SELECT FOR UPDATE: sus objetivos corresponden a claves únicas/primarias declaradas y los bloqueos se aplican a búsquedas de fila concreta.
+
+Correcciones aplicadas:
+- El binder JDBC envía Double y Float como parámetros numéricos, necesario para la columna de ordenación pnum (DOUBLE PRECISION en PostgreSQL).
+- La conversión de enteros conserva el ancho de 64 bits de SQLite.
+- El reloj PostgreSQL trunca explícitamente a milisegundos, evitando el redondeo de CAST.
+- Se documentó que las excepciones de triggers PostgreSQL abortan la transacción completa; las operaciones actuales dejan escapar el SQLException para que Db revierta la transacción, sin continuar dentro de una transacción abortada.
+- El traductor rechaza más construcciones SQLite no portadas en futuras migraciones.
+
+Quedan fuera de este cierre: comparar semánticamente el cuerpo de cada CHECK, validación de consultas contra un servidor PostgreSQL real y pruebas de concurrencia/durabilidad. PostgreSQL continúa deshabilitado hasta cerrar esos bloqueos y la validación final.
