@@ -364,4 +364,4 @@ Cambios aplicados:
 
 Importante para operaciones: si un proceso se cae sin apagado limpio, su fila puede permanecer ONLINE. Antes de una actualización, confirma que el proceso está detenido y marca esa fila OFFLINE mediante el procedimiento operativo aprobado; no se hace takeover automático durante una migración.
 
-Pendiente antes de habilitar PostgreSQL/clúster: validación real multi-nodo de contención, reinicio, partición de red, expiración de leases, fencing y recuperación; revisión de compatibilidad de versiones antiguas que no escribían metadatos de versión. Los proveedores remotos siguen deshabilitados.
+Pendiente antes de habilitar PostgreSQL/clúster: validación real multi-nodo de contención, reinicio, partición de red, expiración de leases, fencing y recuperación. Los nodos legacy activos sin metadata de versión o sin instance-id se rechazan de forma fail-closed; un registro antiguo solo puede reclamarse cuando está OFFLINE o su heartbeat ya es obsoleto. Los proveedores remotos siguen deshabilitados.
