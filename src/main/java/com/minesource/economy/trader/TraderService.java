@@ -141,6 +141,9 @@ public final class TraderService {
             ClusterJobGuard guard = ClusterJobGuard.acquire(tx, pl, "traders:bindings");
             if (guard == null) throw new IllegalStateException("Trader bindings are being changed on another server");
             try (guard) {
+            Sql.list(tx, tx.dialect().selectForUpdate(
+                            "SELECT id FROM trader_offers WHERE trader=? ORDER BY id"),
+                    rs -> rs.getLong(1), id);
             Sql.exec(tx, "DELETE FROM trader_uses WHERE offer_id IN (SELECT id FROM trader_offers WHERE trader=?)", id);
             Sql.exec(tx, "DELETE FROM trader_offers WHERE trader=?", id);
             Sql.exec(tx, "DELETE FROM trader_bindings WHERE trader=?", id);
