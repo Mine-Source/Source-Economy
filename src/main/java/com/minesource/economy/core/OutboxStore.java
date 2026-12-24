@@ -197,8 +197,10 @@ public final class OutboxStore {
         int changed = Sql.exec(tx,
                 "UPDATE cluster_outbox_deliveries SET state='LEASED',lease_owner=?,lease_until=?,attempts=attempts+1 "
                         + "WHERE event_id=? AND consumer_id=? AND attempts<? AND "
-                        + "((state='PENDING' AND available_at<=?) OR (state='LEASED' AND lease_until<=?))",
-                workerId, until, event.eventId(), consumerId, maxAttempts, now, now);
+                        + "((state='PENDING' AND available_at<=?) OR (state='LEASED' AND lease_until<=?)) "
+                        + "AND EXISTS(SELECT 1 FROM cluster_nodes n WHERE n.server_id=? "
+                        + "AND n.instance_id=? AND n.state='ONLINE')",
+                workerId, until, event.eventId(), consumerId, maxAttempts, now, now, consumerId, workerId);
         if (changed != 1) return null;
         Event leased = new Event(event.eventId(), event.eventType(), event.payload(),
                 event.createdAt(), event.attempts() + 1, workerId, until);
@@ -215,8 +217,10 @@ public final class OutboxStore {
         }
         return Sql.exec(tx, "UPDATE cluster_outbox_deliveries SET lease_until=? "
                         + "WHERE event_id=? AND consumer_id=? AND state='LEASED' "
-                        + "AND lease_owner=? AND lease_until>=?",
-                Math.addExact(now, leaseMillis), eventId, consumerId, workerId, now) == 1;
+                        + "AND lease_owner=? AND lease_until>=? "
+                        + "AND EXISTS(SELECT 1 FROM cluster_nodes n WHERE n.server_id=? "
+                        + "AND n.instance_id=? AND n.state='ONLINE')",
+                Math.addExact(now, leaseMillis), eventId, consumerId, workerId, now, consumerId, workerId) == 1;
     }
 
     public static boolean acknowledgeForConsumer(Tx tx, String eventId, String consumerId,
@@ -224,8 +228,10 @@ public final class OutboxStore {
         int changed = Sql.exec(tx,
                 "UPDATE cluster_outbox_deliveries SET state='DELIVERED',delivered_at=?,lease_owner='',"
                         + "lease_until=0,last_error='' WHERE event_id=? AND consumer_id=? "
-                        + "AND state='LEASED' AND lease_owner=? AND lease_until>=?",
-                now, eventId, consumerId, workerId, now);
+                        + "AND state='LEASED' AND lease_owner=? AND lease_until>=? "
+                        + "AND EXISTS(SELECT 1 FROM cluster_nodes n WHERE n.server_id=? "
+                        + "AND n.instance_id=? AND n.state='ONLINE')",
+                now, eventId, consumerId, workerId, now, consumerId, workerId);
         if (changed == 1) {
             Sql.exec(tx, "UPDATE cluster_outbox SET state='DELIVERED',delivered_at=? "
                             + "WHERE event_id=? AND NOT EXISTS(SELECT 1 FROM cluster_outbox_deliveries "
@@ -246,8 +252,10 @@ public final class OutboxStore {
         int changed = Sql.exec(tx,
                 "UPDATE cluster_outbox_deliveries SET state=CASE WHEN attempts>=? THEN 'DEAD' ELSE 'PENDING' END,"
                         + "available_at=?,lease_owner='',lease_until=0,last_error=? "
-                        + "WHERE event_id=? AND consumer_id=? AND state='LEASED' AND lease_owner=? AND lease_until>=?",
-                maxAttempts, nextAttempt, safeError, eventId, consumerId, workerId, now);
+                        + "WHERE event_id=? AND consumer_id=? AND state='LEASED' AND lease_owner=? AND lease_until>=? "
+                        + "AND EXISTS(SELECT 1 FROM cluster_nodes n WHERE n.server_id=? "
+                        + "AND n.instance_id=? AND n.state='ONLINE')",
+                maxAttempts, nextAttempt, safeError, eventId, consumerId, workerId, now, consumerId, workerId);
         if (changed == 1) {
             Sql.exec(tx, "UPDATE cluster_outbox SET state='DEAD' "
                             + "WHERE event_id=? AND EXISTS(SELECT 1 FROM cluster_outbox_deliveries "
