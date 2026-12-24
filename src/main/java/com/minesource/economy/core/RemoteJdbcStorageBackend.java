@@ -184,6 +184,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE'");
             verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
                     + "WHERE table_schema=DATABASE()");
+            verifyMySqlColumnDefinitions(connection);
             verifyRequiredIndexes(connection, "SELECT table_name,index_name,MIN(non_unique) FROM information_schema.statistics "
                     + "WHERE table_schema=DATABASE() GROUP BY table_name,index_name");
             verifyRequiredIndexColumns(connection, "SELECT table_name,index_name,seq_in_index,column_name "
@@ -668,6 +669,88 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         + rs.getString(3) + "." + rs.getString(4) + ".");
             }
         }
+    }
+
+    private void verifyMySqlColumnDefinitions(Connection connection) throws SQLException {
+        record ActualColumn(String type, boolean notNull, String defaultExpression, boolean identity) {}
+        java.util.Map<String, java.util.Map<String, ActualColumn>> actual = new java.util.HashMap<>();
+        String query = "SELECT table_name,column_name,data_type,is_nullable,column_default,extra "
+                + "FROM information_schema.columns WHERE table_schema=DATABASE() "
+                + "AND table_name IN " + expectedPluginTableList();
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                String column = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
+                String type = rs.getString(3).toLowerCase(java.util.Locale.ROOT);
+                boolean notNull = "NO".equalsIgnoreCase(rs.getString(4));
+                String defaultExpression = rs.getString(5);
+                String extra = rs.getString(6);
+                boolean identity = extra != null && extra.toLowerCase(java.util.Locale.ROOT).contains("auto_increment");
+                actual.computeIfAbsent(table, ignored -> new java.util.HashMap<>())
+                        .put(column, new ActualColumn(type, notNull, defaultExpression, identity));
+            }
+        }
+        java.util.Map<String, java.util.Map<String, Migrations.PostgreSqlColumnDefinition>> expected =
+                Migrations.expectedPostgreSqlColumnDefinitions();
+        for (java.util.Map.Entry<String, java.util.Map<String, Migrations.PostgreSqlColumnDefinition>> table
+                : expected.entrySet()) {
+            java.util.Map<String, ActualColumn> actualColumns = actual.getOrDefault(table.getKey(), java.util.Map.of());
+            for (java.util.Map.Entry<String, Migrations.PostgreSqlColumnDefinition> column : table.getValue().entrySet()) {
+                ActualColumn found = actualColumns.get(column.getKey());
+                Migrations.PostgreSqlColumnDefinition definition = column.getValue();
+                if (found == null) {
+                    throw new SQLException(id() + " is missing column " + table.getKey() + "." + column.getKey() + ".");
+                }
+                if (!mysqlTypeMatches(definition.type(), found.type())) {
+                    throw new SQLException(id() + " has incompatible type for " + table.getKey() + "." + column.getKey()
+                            + ": expected " + definition.type() + " but found " + found.type() + ".");
+                }
+                if (definition.notNull() != found.notNull()) {
+                    throw new SQLException(id() + " has incompatible nullability for "
+                            + table.getKey() + "." + column.getKey() + ".");
+                }
+                if (definition.identity() != found.identity()) {
+                    throw new SQLException(id() + " has incompatible AUTO_INCREMENT identity for "
+                            + table.getKey() + "." + column.getKey() + ".");
+                }
+                String expectedDefault = normalizeMySqlDefault(definition.defaultExpression(), definition.type());
+                String actualDefault = normalizeMySqlDefault(found.defaultExpression(), definition.type());
+                if (!expectedDefault.equals(actualDefault)) {
+                    throw new SQLException(id() + " has incompatible default for "
+                            + table.getKey() + "." + column.getKey() + ": expected "
+                            + expectedDefault + " but found " + actualDefault + ".");
+                }
+            }
+            if (actualColumns.size() != table.getValue().size()) {
+                java.util.Set<String> unexpected = new java.util.HashSet<>(actualColumns.keySet());
+                unexpected.removeAll(table.getValue().keySet());
+                if (!unexpected.isEmpty()) {
+                    throw new SQLException(id() + " contains unexpected columns on plugin table "
+                            + table.getKey() + ": " + unexpected + ".");
+                }
+            }
+        }
+    }
+
+    private static boolean mysqlTypeMatches(String expected, String actual) {
+        return switch (expected) {
+            case "text" -> java.util.Set.of("char", "varchar", "tinytext", "text", "mediumtext", "longtext").contains(actual);
+            case "bigint" -> "bigint".equals(actual);
+            case "double precision" -> "double".equals(actual);
+            default -> false;
+        };
+    }
+
+    private static String normalizeMySqlDefault(String expression, String type) {
+        if (expression == null || "NULL".equalsIgnoreCase(expression.trim())) return "";
+        if ("text".equals(type)) {
+            String value = expression.trim();
+            if (value.length() >= 2 && value.charAt(0) == '\'' && value.charAt(value.length() - 1) == '\'') {
+                value = value.substring(1, value.length() - 1).replace("''", "'");
+            }
+            return value;
+        }
+        return normalizeColumnDefault(expression, type);
     }
 
     private void verifyPostgreSqlColumnTypes(Connection connection) throws SQLException {
