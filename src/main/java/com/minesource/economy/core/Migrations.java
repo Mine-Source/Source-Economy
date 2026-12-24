@@ -640,6 +640,38 @@ final class Migrations {
         }
         return Map.copyOf(indexes);
     }
+    /** PostgreSQL's NOCASE port is a LOWER(... COLLATE "C") expression index. */
+    static Map<String, List<String>> expectedPostgreSqlIndexColumns() {
+        Map<String, List<String>> indexes = new java.util.LinkedHashMap<>(expectedIndexColumns());
+        java.util.regex.Pattern index = java.util.regex.Pattern.compile(
+                "(?is)^\\s*CREATE\\s+(?:UNIQUE\\s+)?INDEX(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+"
+                        + "([A-Za-z_][A-Za-z0-9_]*)\\s+ON\\s+[A-Za-z_][A-Za-z0-9_]*\\s*\\(([^)]*)\\)");
+        java.util.regex.Pattern noCase = java.util.regex.Pattern.compile(
+                "(?i)^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s+COLLATE\\s+NOCASE\\s*$");
+        for (String[] step : STEPS) {
+            for (String sql : step) {
+                java.util.regex.Matcher match = index.matcher(sql);
+                if (!match.find()) continue;
+                List<String> expressions = new java.util.ArrayList<>();
+                boolean translatedExpression = false;
+                for (String definition : splitColumnDefinitions(match.group(2))) {
+                    java.util.regex.Matcher expression = noCase.matcher(definition);
+                    if (expression.matches()) {
+                        expressions.add("lower(" + expression.group(1).toLowerCase(java.util.Locale.ROOT) + " collate \"c\")");
+                        translatedExpression = true;
+                    } else {
+                        java.util.regex.Matcher column = java.util.regex.Pattern.compile(
+                                "(?i)^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(?:ASC|DESC))?\\s*$").matcher(definition);
+                        if (!column.matches()) throw new IllegalStateException("Unsupported PostgreSQL index expression in migration: " + sql);
+                        expressions.add(column.group(1).toLowerCase(java.util.Locale.ROOT));
+                    }
+                }
+                if (translatedExpression) indexes.put(match.group(1).toLowerCase(java.util.Locale.ROOT), List.copyOf(expressions));
+            }
+        }
+        return Map.copyOf(indexes);
+    }
+
     static Map<String, String> expectedUniqueIndexTables() {
         Map<String, String> indexes = new java.util.LinkedHashMap<>();
         java.util.regex.Pattern index = java.util.regex.Pattern.compile(
