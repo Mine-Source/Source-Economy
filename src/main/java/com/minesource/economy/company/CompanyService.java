@@ -1196,7 +1196,7 @@ public final class CompanyService {
                         + "UNION ALL "
                         + "SELECT owner,amount-filled AS shares FROM stock_orders "
                         + "WHERE company=? AND side='SELL' AND state='OPEN' AND amount>0 AND filled>=0 AND amount>filled"
-                        + ") GROUP BY owner",
+                        + ") AS company_holders GROUP BY owner",
                 rs -> new String[]{rs.getString(1), rs.getString(2)}, c.id(), c.id());
         BigDecimal total = BigDecimal.ZERO;
         for (String[] h : holders) total = total.add(Money.scale(c.currency(), perShare.multiply(new BigDecimal(h[1]))));
@@ -1242,7 +1242,7 @@ public final class CompanyService {
                                 + "UNION ALL "
                                 + "SELECT amount-filled AS shares FROM stock_orders "
                                 + "WHERE company=? AND side='SELL' AND state='OPEN' AND amount>filled"
-                                + ")",
+                                + ") AS company_shareholders",
                         rs -> rs.getLong(1), c.id(), c.id());
                 if (held == null || held <= 0) continue;
                 String profitRaw = Sql.one(tx, "SELECT distributable_profit FROM companies WHERE id=?",
