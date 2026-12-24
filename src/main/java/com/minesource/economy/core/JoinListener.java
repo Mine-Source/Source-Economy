@@ -50,11 +50,11 @@ public final class JoinListener implements Listener {
         Acct a = Acct.player(id);
         pl.db().tx(tx -> {
             Players.touch(tx, id, playerName);
-            if (pl.getConfig().getBoolean("database.cluster.enabled", false)) {
+            if (pl.clusterEnabled()) {
                 Sql.execUpsert(tx,
                         "INSERT INTO cluster_player_presence(player_uuid,server_id,heartbeat_at) VALUES(?,?,?)",
                         "player_uuid", new String[]{"server_id", "heartbeat_at"}, id.toString(),
-                        pl.getConfig().getString("database.cluster.server-id", "local").trim(), Sql.now(tx));
+                        pl.clusterServerId(), Sql.now(tx));
             }
             for (Currency c : pl.currencies().all()) {
                 long has = Sql.count(tx, "SELECT COUNT(*) FROM balances WHERE owner_type='PLAYER' AND owner_id=? AND currency=?", id.toString(), c.id());
