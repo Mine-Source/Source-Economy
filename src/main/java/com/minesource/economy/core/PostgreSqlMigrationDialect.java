@@ -164,7 +164,7 @@ final class PostgreSqlMigrationDialect {
                 || translated.matches("(?is).*\\b(?:CREATE|DROP)\\s+(?:TEMP(?:ORARY)?\\s+)?TRIGGER\\b.*")
                 || translated.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*")
                 || translated.matches("(?is).*\\bIS\\s+NOT\\s+(?!NULL\\b).*")
-                || translated.matches("(?is).*\\bMAX\\s*\\([^(),]+,.*")
+                || translated.matches("(?is).*\\bMAX\\s*\\([^)]*,.*")
                 || translated.matches("(?is).*\\b(?:printf|julianday|strftime|unixepoch|randomblob|zeroblob|json_extract|json_each|group_concat)\\s*\\(.*")
                 || translated.matches("(?is).*\\bWITHOUT\\s+ROWID\\b.*")) {
             throw new SQLException("Untranslated SQLite-only migration syntax remains: " + source);
