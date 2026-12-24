@@ -4,6 +4,7 @@ import com.minesource.economy.company.CompanyModels.Company;
 import com.minesource.economy.company.CompanyModels.Member;
 import com.minesource.economy.company.CompanyModels.Product;
 import com.minesource.economy.core.Acct;
+import com.minesource.economy.core.ClusterEvents;
 import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
@@ -48,8 +49,25 @@ public final class CompanyService {
     public CompanyService(SourceEconomyPlugin pl) { this.pl = pl; }
 
     public String cur(String companyId) {
-        String c = currencyOf.get(companyId);
-        return c == null ? pl.currencies().defId() : c;
+        synchronized (currencyOf) {
+            String c = currencyOf.get(companyId);
+            return c == null ? pl.currencies().defId() : c;
+        }
+    }
+
+    private void cacheCurrency(String companyId, String currency) {
+        synchronized (currencyOf) { currencyOf.put(companyId, currency); }
+    }
+
+    public CompletableFuture<Void> reloadCurrencyCache() {
+        return list().thenAccept(companies -> {
+            Map<String, String> refreshed = new java.util.HashMap<>();
+            for (Company company : companies) refreshed.put(company.id(), company.currency());
+            synchronized (currencyOf) {
+                currencyOf.clear();
+                currencyOf.putAll(refreshed);
+            }
+        });
     }
 
     // ---------- queries ----------
@@ -293,7 +311,8 @@ public final class CompanyService {
                     cid, id, pname, CompanyModels.defaultFlags("CEO"), Sql.now(tx));
             Sql.exec(tx, "INSERT INTO holdings(owner,company,shares,avg_cost) VALUES(?,?,?,?)", id, cid, shares, price);
             OperationStore.complete(tx, operationId, cid);
-            tx.afterCommit(() -> currencyOf.put(cid, cur));
+            tx.afterCommit(() -> cacheCurrency(cid, cur));
+            ClusterEvents.publish(tx, pl, "COMPANY_CACHE_RELOAD", "");
             return cid;
         });
     }
@@ -301,6 +320,7 @@ public final class CompanyService {
     /** Default (server-owned) companies from config, created once. Startup only. */
     public void seedDefaults() throws Exception {
         List<Map<?, ?>> defs = pl.getConfig().getMapList("companies.defaults");
+        boolean[] cacheChanged = {false};
         pl.db().tx(tx -> {
             for (Map<?, ?> d : defs) {
                 String id = String.valueOf(d.get("id")).trim().toLowerCase(java.util.Locale.ROOT);
@@ -392,6 +412,7 @@ public final class CompanyService {
                 Sql.exec(tx, "INSERT INTO companies(id,name,ticker,industry,description,kind,ceo,currency,total_shares,price,prev_price,listed,ipo_remaining,ipo_price,auto_div_pct,created,icon) VALUES(?,?,?,?,?,'DEFAULT','',?,?,?,?,1,?,?,?,?,?)",
                         id, name, ticker, industry, description, cur, shares, price, price, shares, price, div,
                         Sql.now(tx), icon);
+                cacheChanged[0] = true;
                 if (capital.signum() > 0) {
                     Ledger.transfer(tx, Acct.SYSTEM, Acct.company(id), cur, capital, "COMPANY_CAPITAL", id);
                     book(tx, id, "CAPITAL", capital, "capital inicial");
@@ -434,9 +455,10 @@ public final class CompanyService {
                     }
                 }
             }
+            if (cacheChanged[0]) ClusterEvents.publish(tx, pl, "COMPANY_CACHE_RELOAD", "");
             return null;
         }).get();
-        for (Company company : list().get()) currencyOf.put(company.id(), company.currency());
+        reloadCurrencyCache().get();
     }
 
     public CompletableFuture<Void> disband(Player p, String id, boolean admin) {
@@ -535,6 +557,8 @@ public final class CompanyService {
             Sql.exec(tx, "UPDATE company_products SET active=0,stock=0,stock_cost='0',stock_cost_known=1 WHERE company=?", id);
             Audit.log(tx, actor, "company.disband", id, c.name());
             OperationStore.complete(tx, operationId, "disbanded");
+            ClusterEvents.publish(tx, pl, "COMPANY_CACHE_RELOAD", "");
+            tx.afterCommit(() -> { synchronized (currencyOf) { currencyOf.remove(id); } });
             return null;
         });
     }
