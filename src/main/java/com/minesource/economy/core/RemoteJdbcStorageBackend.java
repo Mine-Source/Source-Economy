@@ -453,13 +453,22 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         + rs.getString(4).toLowerCase(java.util.Locale.ROOT));
             }
         }
+        java.util.Set<String> expectedKeys = new java.util.HashSet<>();
         for (Migrations.ForeignKey expected : Migrations.expectedForeignKeys()) {
             String key = expected.table() + "." + expected.column() + "->"
                     + expected.referencedTable() + "." + expected.referencedColumn();
+            expectedKeys.add(key);
             if (!actual.contains(key)) {
                 throw new SQLException(id() + " is missing required foreign key "
                         + expected.table() + "." + expected.column() + " -> "
                         + expected.referencedTable() + "." + expected.referencedColumn() + ".");
+            }
+        }
+        java.util.Set<String> pluginTables = Migrations.expectedPostgreSqlColumnDefinitions().keySet();
+        for (String key : actual) {
+            String table = key.substring(0, key.indexOf('.'));
+            if (pluginTables.contains(table) && !expectedKeys.contains(key)) {
+                throw new SQLException(id() + " contains an unexpected foreign key on plugin table: " + key + ".");
             }
         }
     }
@@ -486,12 +495,21 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         rs.getString(5), rs.getString(6)));
             }
         }
-        for (Migrations.ForeignKey expected : Migrations.expectedForeignKeys()) {
-            if (!actual.contains(expected)) {
+        java.util.Set<Migrations.ForeignKey> expected = new java.util.HashSet<>(Migrations.expectedForeignKeys());
+        for (Migrations.ForeignKey key : expected) {
+            if (!actual.contains(key)) {
                 throw new SQLException("PostgreSQL foreign-key actions differ from the migration definition for "
-                        + expected.table() + "." + expected.column() + " -> "
-                        + expected.referencedTable() + "." + expected.referencedColumn()
-                        + " (ON DELETE " + expected.deleteAction() + ", ON UPDATE " + expected.updateAction() + ").");
+                        + key.table() + "." + key.column() + " -> "
+                        + key.referencedTable() + "." + key.referencedColumn()
+                        + " (ON DELETE " + key.deleteAction() + ", ON UPDATE " + key.updateAction() + ").");
+            }
+        }
+        java.util.Set<String> pluginTables = Migrations.expectedPostgreSqlColumnDefinitions().keySet();
+        for (Migrations.ForeignKey key : actual) {
+            if (pluginTables.contains(key.table()) && !expected.contains(key)) {
+                throw new SQLException("PostgreSQL contains an unexpected foreign-key definition on plugin table: "
+                        + key.table() + "." + key.column() + " -> " + key.referencedTable() + "."
+                        + key.referencedColumn() + ".");
             }
         }
     }
