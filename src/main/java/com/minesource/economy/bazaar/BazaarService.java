@@ -1,6 +1,7 @@
 package com.minesource.economy.bazaar;
 
 import com.minesource.economy.core.Acct;
+import com.minesource.economy.core.ClusterEvents;
 import com.minesource.economy.core.Audit;
 import com.minesource.economy.core.EcoException;
 import com.minesource.economy.core.SourceEconomyPlugin;
