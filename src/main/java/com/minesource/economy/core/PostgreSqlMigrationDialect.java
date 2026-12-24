@@ -52,17 +52,23 @@ final class PostgreSqlMigrationDialect {
         Map<String, TriggerDefinition> definitions = new HashMap<>();
         for (String[] step : steps) {
             for (String sql : step) {
+                Matcher drop = DROP_TRIGGER.matcher(sql);
+                if (drop.matches()) {
+                    definitions.remove(drop.group(1));
+                    continue;
+                }
                 Matcher matcher = TRIGGER.matcher(sql);
                 if (!matcher.matches()) continue;
                 String name = matcher.group(1);
-                TriggerDefinition definition = new TriggerDefinition(
+                boolean ifNotExists = sql.matches("(?is)^\\s*CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\b[\\s\\S]*");
+                if (ifNotExists && definitions.containsKey(name)) continue;
+                if (definitions.containsKey(name)) {
+                    throw new SQLException("Trigger is recreated without a preceding DROP TRIGGER: " + name);
+                }
+                definitions.put(name, new TriggerDefinition(
                         matcher.group(4),
                         matcher.group(2).replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT),
-                        matcher.group(3).replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT));
-                TriggerDefinition previous = definitions.putIfAbsent(name, definition);
-                if (previous != null && !previous.equals(definition)) {
-                    throw new SQLException("Trigger name is reused with a different definition: " + name);
-                }
+                        matcher.group(3).replaceAll("\\s+", " ").toUpperCase(java.util.Locale.ROOT)));
             }
         }
         return Map.copyOf(definitions);
@@ -73,16 +79,23 @@ final class PostgreSqlMigrationDialect {
         Pattern bodyPattern = Pattern.compile("(?is)\\bAS\\s+\\$\\$(.*)\\$\\$\\s*$");
         for (String[] step : steps) {
             for (String sql : step) {
+                Matcher drop = DROP_TRIGGER.matcher(sql);
+                if (drop.matches()) {
+                    bodies.remove(drop.group(1));
+                    continue;
+                }
                 Matcher trigger = TRIGGER.matcher(sql);
                 if (!trigger.matches()) continue;
+                String name = trigger.group(1);
+                boolean ifNotExists = sql.matches("(?is)^\\s*CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\b[\\s\\S]*");
+                if (ifNotExists && bodies.containsKey(name)) continue;
+                if (bodies.containsKey(name)) {
+                    throw new SQLException("Trigger function is recreated without a preceding DROP TRIGGER: " + name);
+                }
                 List<String> translated = translateTrigger(trigger);
                 Matcher body = bodyPattern.matcher(translated.get(1));
-                if (!body.find()) throw new SQLException("Could not extract generated PostgreSQL trigger function body: " + trigger.group(1));
-                String normalized = body.group(1).replaceAll("\\s+", " ").trim();
-                String previous = bodies.putIfAbsent(trigger.group(1), normalized);
-                if (previous != null && !previous.equals(normalized)) {
-                    throw new SQLException("Trigger function name is reused with a different body: " + trigger.group(1));
-                }
+                if (!body.find()) throw new SQLException("Could not extract generated PostgreSQL trigger function body: " + name);
+                bodies.put(name, body.group(1).replaceAll("\\s+", " ").trim());
             }
         }
         return Map.copyOf(bodies);
