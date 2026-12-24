@@ -366,3 +366,25 @@ Importante para operaciones: si un proceso se cae sin apagado limpio, su fila pu
 No se debe hacer rolling upgrade desde builds legacy sin fencing: apaga todos los nodos antiguos antes de iniciar la nueva versión. Un nodo activo sin instance-id o con metadata incompatible bloquea el claim de forma deliberada.
 
 Pendiente antes de habilitar PostgreSQL/clúster: validación real multi-nodo de contención, reinicio, partición de red, expiración de leases, fencing y recuperación. Los nodos legacy activos sin metadata de versión o sin instance-id se rechazan de forma fail-closed; un registro antiguo solo puede reclamarse cuando está OFFLINE o su heartbeat ya es obsoleto. Los proveedores remotos siguen deshabilitados.
+
+
+## Fase 6.4 — MySQL y MariaDB
+
+Estado: **auditoría y endurecimiento inicial en curso; proveedores deshabilitados**.
+
+Hallazgos y cambios:
+- El catálogo SQLite contiene 69 CREATE TABLE, 33 ALTER TABLE, 70 índices, 93 triggers y 10 grupos de restricciones CHECK; el port requiere cubrir todos esos objetos, no solo adaptar consultas.
+- Migrations.runMigrations sigue rechazando MySQL/MariaDB. No existe todavía traductor completo ni journal recuperable para DDL no transaccional; el rechazo ahora explica explícitamente esos bloqueos.
+- SqlDialect.lower implementa plegado ASCII byte a byte con CAST AS BINARY y REPLACE, evitando el plegado Unicode de LOWER() que no coincide con SQLite NOCASE.
+- La auditoría MySQL/MariaDB limita las comprobaciones a tablas de Source Economy y ahora compara tipos, nulabilidad, defaults, AUTO_INCREMENT, claves primarias/UNIQUE, índices adicionales y acciones de claves foráneas.
+- Se endurecieron los requisitos de servidor: MySQL 8.0.16+ y MariaDB 10.8+; se mantienen verificaciones de InnoDB, modo SQL estricto, enforcement de FK/CHECK y collations binarias NO PAD.
+- Los índices únicos parciales encontrados usan predicados IS NOT NULL; su port debe conservar la semántica de múltiples valores NULL permitidos por índices UNIQUE, y verificarse por catálogo.
+
+Bloqueos restantes antes de habilitar:
+- Traductor DDL completo para tablas, columnas, índices funcionales/descendentes y triggers; UPDATE OF requiere emulación segura.
+- Journal por sentencia para CREATE/ALTER/INDEX/TRIGGER, porque MySQL/MariaDB hacen commit implícito de DDL y no pueden reutilizar el journal transaccional SQLite/PostgreSQL.
+- Verificación exacta de expresiones CHECK, expresiones de índices y cuerpos de triggers en information_schema.
+- Auditoría de ON DUPLICATE KEY UPDATE/INSERT IGNORE: MySQL no permite indicar el objetivo de conflicto como SQLite/PostgreSQL y puede activar triggers de UPDATE o reaccionar a otra clave UNIQUE.
+- Paridad de todas las consultas runtime y acciones FK con la semántica SQLite.
+
+MySQL y MariaDB permanecen deshabilitados hasta cerrar estos puntos. No se ejecutaron pruebas, compilaciones ni simulaciones.
