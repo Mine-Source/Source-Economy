@@ -133,6 +133,10 @@ final class ClusterCoordinator {
         if (stopped.get()) return CompletableFuture.failedFuture(
                 new IllegalStateException("Cluster coordinator is stopped."));
         CompletableFuture<Void> result = plugin.db().txClusterControl(tx -> {
+            // A heartbeat may have passed the outer stopped check just before shutdown.
+            // Recheck inside the serialized writer transaction so it cannot resurrect
+            // this node after stop() has queued the OFFLINE transition.
+            if (stopped.get()) return null;
             long now = Sql.now(tx);
             if (startedAt < 0) startedAt = now;
             ClusterNodeStore.heartbeat(tx, serverId, instanceId, startedAt, now,
