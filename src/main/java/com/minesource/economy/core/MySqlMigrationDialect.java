@@ -309,7 +309,7 @@ final class MySqlMigrationDialect {
                     + "\\(([^()]+)\\)(?:\\s+WHERE\\s+([\\s\\S]+?))?\\s*;?\\s*$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern INDEX_COLUMN = Pattern.compile(
-            "^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(ASC|DESC))?\\s*$",
+            "^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+COLLATE\\s+NOCASE)?(?:\\s+(ASC|DESC))?\\s*$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern NOT_NULL_PREDICATE = Pattern.compile(
             "^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s+IS\\s+NOT\\s+NULL\\s*$",
@@ -339,6 +339,13 @@ final class MySqlMigrationDialect {
                 throw new SQLException("Unsupported index expression or collation in " + name
                         + ": " + sourceColumn);
             }
+            boolean noCase = sourceColumn.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*");
+            if (noCase && unique) {
+                throw new SQLException("A UNIQUE NOCASE index requires an explicit ASCII-folded key mapping: " + name);
+            }
+            // SQLite NOCASE here affects only a non-unique access path, not data
+            // uniqueness. Query semantics remain in SqlDialect.lower(), not in
+            // this index, so a binary key is a safe performance-only substitute.
             columns.add(column.group(1) + (column.group(2) == null ? "" : " " + normalize(column.group(2))));
         }
         String predicate = match.group(5);
