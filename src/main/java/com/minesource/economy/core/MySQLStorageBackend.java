@@ -2,7 +2,7 @@ package com.minesource.economy.core;
 
 import java.util.Properties;
 
-/** MySQL JDBC connection provider. Kept unavailable until MySQL migrations are complete. */
+/** Opt-in MySQL JDBC connection provider. */
 final class MySQLStorageBackend extends RemoteJdbcStorageBackend {
     MySQLStorageBackend(ClassLoader loader, String host, int port, String database,
                         String username, String password, boolean tls) throws Exception {
