@@ -371,12 +371,10 @@ final class MySqlMigrationDialect {
                         + ": " + sourceColumn);
             }
             boolean noCase = sourceColumn.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*");
-            if (noCase && unique) {
-                throw new SQLException("A UNIQUE NOCASE index requires an explicit ASCII-folded key mapping: " + name);
+            if (noCase) {
+                throw new SQLException("SQLite NOCASE index semantics require an explicit ASCII-only mapping "
+                        + "for every indexed query; refusing a binary-index substitution: " + name);
             }
-            // SQLite NOCASE here affects only a non-unique access path, not data
-            // uniqueness. Query semantics remain in SqlDialect.lower(), not in
-            // this index, so a binary key is a safe performance-only substitute.
             columns.add(column.group(1) + (column.group(2) == null ? "" : " " + normalize(column.group(2))));
         }
         String predicate = match.group(5);
