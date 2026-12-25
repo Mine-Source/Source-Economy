@@ -765,8 +765,9 @@ final class Migrations {
             }
         }
         Map<String, Map<String, PostgreSqlColumnDefinition>> result = new java.util.LinkedHashMap<>();
-        columns.forEach((table, definitions) -> result.put(table, Map.copyOf(definitions)));
-        return Map.copyOf(result);
+        columns.forEach((table, definitions) -> result.put(table,
+                java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(definitions))));
+        return java.util.Collections.unmodifiableMap(result);
     }
 
     static Map<String, Map<String, String>> expectedPostgreSqlColumnTypes() {
