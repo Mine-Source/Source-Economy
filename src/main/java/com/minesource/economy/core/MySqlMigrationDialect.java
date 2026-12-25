@@ -1394,6 +1394,20 @@ final class MySqlMigrationDialect {
         String table = alter.group(1);
         String column = alter.group(2);
         if (!columnExists(connection, table, column)) return false;
+        String expectedCollation = requiredBinaryNoPadCollation(connection);
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT engine,row_format,table_collation FROM information_schema.tables "
+                        + "WHERE table_schema=DATABASE() AND table_name=?")) {
+            query.setString(1, table);
+            try (ResultSet rs = query.executeQuery()) {
+                if (!rs.next() || !"InnoDB".equalsIgnoreCase(rs.getString(1))
+                        || !"Dynamic".equalsIgnoreCase(rs.getString(2))
+                        || !expectedCollation.equalsIgnoreCase(rs.getString(3))) {
+                    throw new SQLException("MySQL/MariaDB ALTER target table " + table
+                            + " violates the InnoDB binary NO PAD storage contract.");
+                }
+            }
+        }
         String options = alter.group(4);
         Matcher reference = INLINE_REFERENCE.matcher(options);
         String targetTable = null, targetColumn = null, delete = null, update = null;
