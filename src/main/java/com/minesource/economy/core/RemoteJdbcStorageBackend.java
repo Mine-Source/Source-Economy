@@ -201,6 +201,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "WHERE k.constraint_schema=DATABASE() AND k.referenced_table_schema=DATABASE() AND k.referenced_table_name IS NOT NULL");
             verifyMySqlForeignKeyActions(connection);
             verifyMySqlTriggers(connection);
+            verifyMySqlCheckConstraints(connection);
         } else if (dialect() == SqlDialect.POSTGRESQL) {
             verifySelectedCatalog(connection, "SELECT current_schema()");
             verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
@@ -477,6 +478,38 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
     }
 
+
+
+    private void verifyMySqlCheckConstraints(Connection connection) throws SQLException {
+        java.util.Map<String, Migrations.CheckConstraint> expected = new java.util.HashMap<>();
+        for (Migrations.CheckConstraint check : Migrations.expectedCheckConstraints()) {
+            expected.put(check.table() + "." + check.name(), check);
+        }
+        java.util.Set<String> remaining = new java.util.HashSet<>(expected.keySet());
+        String query = "SELECT tc.table_name,tc.constraint_name FROM information_schema.table_constraints tc "
+                + "WHERE tc.constraint_schema=DATABASE() AND tc.constraint_type='CHECK' "
+                + "AND tc.table_name IN " + expectedPluginTableList();
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                String name = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
+                String key = table + "." + name;
+                Migrations.CheckConstraint definition = expected.get(key);
+                if (definition == null) {
+                    throw new SQLException(id() + " contains an unexpected CHECK constraint '" + key + "'.");
+                }
+                if (!MySqlMigrationDialect.checkConstraintExistsAndMatches(connection, table, name,
+                        definition.expression())) {
+                    throw new SQLException(id() + " is missing required CHECK constraint '" + key + "'.");
+                }
+                remaining.remove(key);
+            }
+        }
+        if (!remaining.isEmpty()) {
+            throw new SQLException(id() + " is missing required MySQL/MariaDB CHECK constraints: "
+                    + remaining + ".");
+        }
+    }
 
     private void verifyMySqlTriggers(Connection connection) throws SQLException {
         java.util.Map<String, String> expected = Migrations.expectedMySqlTriggerStatements();
