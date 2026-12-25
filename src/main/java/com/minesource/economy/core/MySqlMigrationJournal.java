@@ -61,6 +61,67 @@ final class MySqlMigrationJournal {
 
     private MySqlMigrationJournal() {}
 
+    static void ensureMetaTable(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE IF NOT EXISTS meta ("
+                    + "`key` VARCHAR(191) NOT NULL PRIMARY KEY,"
+                    + "value LONGTEXT NOT NULL"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
+        }
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT ENGINE FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='meta'");
+             ResultSet rs = query.executeQuery()) {
+            if (!rs.next() || !"InnoDB".equalsIgnoreCase(rs.getString(1))) {
+                throw new SQLException("MySQL/MariaDB migration metadata table must use InnoDB.");
+            }
+        }
+    }
+
+    static int readSchemaVersion(Connection connection) throws SQLException {
+        String value = null;
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT value FROM meta WHERE `key`='schema_version'");
+             ResultSet rs = query.executeQuery()) {
+            if (rs.next()) value = rs.getString(1);
+        }
+        if (value == null) return 0;
+        try {
+            int version = Integer.parseInt(value);
+            if (version < 0) throw new NumberFormatException("negative version");
+            return version;
+        } catch (NumberFormatException invalid) {
+            throw new SQLException("Invalid MySQL/MariaDB schema_version; refusing to modify the database.", invalid);
+        }
+    }
+
+    static void persistSchemaVersion(Connection connection, int version) throws SQLException {
+        if (version < 1) throw new IllegalArgumentException("Schema version must be positive.");
+        try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE meta SET value=? WHERE `key`='schema_version'")) {
+            update.setString(1, Integer.toString(version));
+            if (update.executeUpdate() != 0) return;
+        }
+        try (PreparedStatement insert = connection.prepareStatement(
+                "INSERT INTO meta(`key`,value) VALUES('schema_version',?)")) {
+            insert.setString(1, Integer.toString(version));
+            if (insert.executeUpdate() != 1) throw new SQLException("Could not persist schema version " + version + ".");
+        }
+    }
+
+    static void validateCatalogBounds(Connection connection, int supportedVersion) throws SQLException {
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT migration_id,statement_no FROM " + TABLE
+                        + " WHERE migration_id<1 OR migration_id>? ORDER BY migration_id,statement_no")) {
+            query.setInt(1, supportedVersion);
+            try (ResultSet rs = query.executeQuery()) {
+                if (rs.next()) {
+                    throw new SQLException("Migration journal contains an unsupported future/invalid version "
+                            + rs.getInt(1) + ", statement " + rs.getInt(2) + ".");
+                }
+            }
+        }
+    }
+
     /**
      * Executes one migration version in order. The caller must already hold
      * MySqlMigrationLock on this exact physical connection.
@@ -75,6 +136,7 @@ final class MySqlMigrationJournal {
             throw new IllegalArgumentException("Invalid migration journal execution arguments.");
         }
         ensureJournal(connection);
+        validateVersionRows(connection, migrationVersion, statements.size());
         for (int ordinal = 0; ordinal < statements.size(); ordinal++) {
             PlannedStatement planned = statements.get(ordinal);
             String hash = sha256(planned.sql());
@@ -159,6 +221,25 @@ final class MySqlMigrationJournal {
             try (ResultSet rs = query.executeQuery()) {
                 if (!rs.next() || !"InnoDB".equalsIgnoreCase(rs.getString(1))) {
                     throw new SQLException("Migration journal must exist as an InnoDB table.");
+                }
+            }
+        }
+    }
+
+    private static void validateVersionRows(Connection connection, int version, int statementCount)
+            throws SQLException {
+        int expectedOrdinal = 0;
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT statement_no FROM " + TABLE + " WHERE migration_id=? ORDER BY statement_no")) {
+            query.setInt(1, version);
+            try (ResultSet rs = query.executeQuery()) {
+                while (rs.next()) {
+                    int actual = rs.getInt(1);
+                    if (actual != expectedOrdinal || actual >= statementCount) {
+                        throw new SQLException("Migration journal has a missing or unexpected statement ordinal "
+                                + actual + " for version " + version + ".");
+                    }
+                    expectedOrdinal++;
                 }
             }
         }
