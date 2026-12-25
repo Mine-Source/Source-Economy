@@ -1254,11 +1254,11 @@ final class MySqlMigrationDialect {
 
     private static void verifyCreateTableForeignKeys(Connection connection, String table,
                                                       List<String> definitions) throws SQLException {
-        List<Migrations.ForeignKey> expected = new java.util.ArrayList<>();
+        List<Migrations.ForeignKey> required = new java.util.ArrayList<>();
         for (String definition : definitions) {
             Matcher tableReference = TABLE_REFERENCE.matcher(definition.trim());
             if (tableReference.matches()) {
-                expected.add(new Migrations.ForeignKey(table, tableReference.group(2).toLowerCase(java.util.Locale.ROOT),
+                required.add(new Migrations.ForeignKey(table, tableReference.group(2).toLowerCase(java.util.Locale.ROOT),
                         tableReference.group(3).toLowerCase(java.util.Locale.ROOT),
                         tableReference.group(4).toLowerCase(java.util.Locale.ROOT),
                         foreignKeyActionCode(tableReference.group(5)), foreignKeyActionCode(tableReference.group(6))));
@@ -1268,28 +1268,65 @@ final class MySqlMigrationDialect {
             if (!column.matches()) continue;
             Matcher reference = INLINE_REFERENCE.matcher(column.group(3));
             if (reference.find()) {
-                expected.add(new Migrations.ForeignKey(table, column.group(1).toLowerCase(java.util.Locale.ROOT),
+                required.add(new Migrations.ForeignKey(table, column.group(1).toLowerCase(java.util.Locale.ROOT),
                         reference.group(1).toLowerCase(java.util.Locale.ROOT),
                         reference.group(2).toLowerCase(java.util.Locale.ROOT),
                         foreignKeyActionCode(reference.group(3)), foreignKeyActionCode(reference.group(4))));
             }
         }
-        int actualCount = 0;
-        try (PreparedStatement query = connection.prepareStatement(
-                "SELECT COUNT(*) FROM information_schema.key_column_usage WHERE constraint_schema=DATABASE() "
-                        + "AND table_name=? AND referenced_table_name IS NOT NULL")) {
-            query.setString(1, table);
-            try (ResultSet rs = query.executeQuery()) { if (rs.next()) actualCount = rs.getInt(1); }
-        }
-        if (actualCount != expected.size()) {
-            throw new SQLException("MySQL/MariaDB foreign-key count differs for table " + table
-                    + ": expected " + expected.size() + " but found " + actualCount + ".");
-        }
-        for (Migrations.ForeignKey key : expected) {
-            if (!foreignKeyExistsAndMatches(connection, key)) {
-                throw new SQLException("MySQL/MariaDB is missing foreign key " + table + "." + key.column() + ".");
+        List<Migrations.ForeignKey> allowed = Migrations.expectedForeignKeys().stream()
+                .filter(key -> key.table().equalsIgnoreCase(table)).toList();
+        List<Migrations.ForeignKey> actual = new java.util.ArrayList<>();
+        String query = "SELECT k.column_name,k.referenced_table_name,k.referenced_column_name,"
+                + "r.delete_rule,r.update_rule FROM information_schema.key_column_usage k "
+                + "JOIN information_schema.referential_constraints r "
+                + "ON r.constraint_schema=k.constraint_schema AND r.table_name=k.table_name "
+                + "AND r.constraint_name=k.constraint_name "
+                + "WHERE k.constraint_schema=DATABASE() AND k.table_name=? "
+                + "AND k.referenced_table_name IS NOT NULL";
+        try (PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setString(1, table);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    Migrations.ForeignKey found = new Migrations.ForeignKey(table,
+                            rs.getString(1).toLowerCase(java.util.Locale.ROOT),
+                            rs.getString(2).toLowerCase(java.util.Locale.ROOT),
+                            rs.getString(3).toLowerCase(java.util.Locale.ROOT),
+                            foreignKeyActionCode(rs.getString(4)), foreignKeyActionCode(rs.getString(5)));
+                    if (actual.stream().anyMatch(existing -> foreignKeysEquivalent(existing, found))) {
+                        throw new SQLException("MySQL/MariaDB contains duplicate foreign keys on "
+                                + table + "." + found.column() + ".");
+                    }
+                    actual.add(found);
+                }
             }
         }
+        for (Migrations.ForeignKey found : actual) {
+            if (allowed.stream().noneMatch(key -> foreignKeysEquivalent(key, found))) {
+                throw new SQLException("MySQL/MariaDB contains an unexpected foreign key on "
+                        + table + "." + found.column() + ".");
+            }
+        }
+        for (Migrations.ForeignKey expected : required) {
+            if (actual.stream().noneMatch(found -> foreignKeysEquivalent(expected, found))) {
+                throw new SQLException("MySQL/MariaDB is missing CREATE TABLE foreign key "
+                        + table + "." + expected.column() + ".");
+            }
+        }
+    }
+
+    private static boolean foreignKeysEquivalent(Migrations.ForeignKey left, Migrations.ForeignKey right) {
+        return left.table().equalsIgnoreCase(right.table())
+                && left.column().equalsIgnoreCase(right.column())
+                && left.referencedTable().equalsIgnoreCase(right.referencedTable())
+                && left.referencedColumn().equalsIgnoreCase(right.referencedColumn())
+                && foreignKeyActionsEquivalent(left.deleteAction(), right.deleteAction())
+                && foreignKeyActionsEquivalent(left.updateAction(), right.updateAction());
+    }
+
+    private static boolean foreignKeyActionsEquivalent(String expected, String actual) {
+        return expected.equals(actual) || "a".equals(expected) && "r".equals(actual)
+                || "r".equals(expected) && "a".equals(actual);
     }
 
     private static String foreignKeyActionCode(String action) throws SQLException {
@@ -1305,42 +1342,50 @@ final class MySqlMigrationDialect {
 
     private static void verifyCreateTableChecks(Connection connection, String table,
                                                 List<String> definitions) throws SQLException {
-        List<CheckContract> expected = new java.util.ArrayList<>();
+        Map<String, CheckContract> required = new java.util.LinkedHashMap<>();
+        Map<String, Migrations.CheckConstraint> allowed = new java.util.HashMap<>();
+        for (Migrations.CheckConstraint check : Migrations.expectedCheckConstraints()) {
+            if (check.table().equalsIgnoreCase(table)) allowed.put(check.name().toLowerCase(java.util.Locale.ROOT), check);
+        }
         Map<String, Integer> generatedNames = new java.util.HashMap<>();
         for (String definition : definitions) {
             Matcher column = COLUMN_PREFIX.matcher(definition.trim());
             if (!column.matches()) continue;
             String name = column.group(1);
             String translated = translateColumnCheck(table, name, definition.trim(), generatedNames);
-            Matcher check = NAMED_CHECK.matcher(translated);
-            if (check.find()) {
-                int open = translated.indexOf('(', check.start());
-                int close = matchingParen(translated, open);
-                if (close < 0) throw new SQLException("Unbalanced translated CHECK on " + table + "." + name);
-                Matcher sourceCheck = CHECK_CLAUSE.matcher(definition);
-                if (!sourceCheck.find()) continue;
-                int sourceOpen = definition.indexOf('(', sourceCheck.start());
-                int sourceClose = matchingParen(definition, sourceOpen);
-                if (sourceClose < 0) throw new SQLException("Unbalanced source CHECK on " + table + "." + name);
-                expected.add(new CheckContract(check.group(1), definition.substring(sourceOpen + 1, sourceClose)));
-            }
+            Matcher named = NAMED_CHECK.matcher(translated);
+            if (!named.find()) continue;
+            Matcher sourceCheck = CHECK_CLAUSE.matcher(definition);
+            if (!sourceCheck.find()) continue;
+            int sourceOpen = definition.indexOf('(', sourceCheck.start());
+            int sourceClose = matchingParen(definition, sourceOpen);
+            if (sourceClose < 0) throw new SQLException("Unbalanced source CHECK on " + table + "." + name);
+            required.put(named.group(1).toLowerCase(java.util.Locale.ROOT),
+                    new CheckContract(named.group(1).toLowerCase(java.util.Locale.ROOT),
+                            definition.substring(sourceOpen + 1, sourceClose)));
         }
         java.util.Set<String> actualNames = new java.util.HashSet<>();
         try (PreparedStatement query = connection.prepareStatement(
                 "SELECT constraint_name FROM information_schema.table_constraints "
                         + "WHERE constraint_schema=DATABASE() AND table_name=? AND constraint_type='CHECK'")) {
             query.setString(1, table);
-            try (ResultSet rs = query.executeQuery()) { while (rs.next()) actualNames.add(rs.getString(1)); }
-        }
-        java.util.Set<String> expectedNames = new java.util.HashSet<>();
-        for (CheckContract check : expected) {
-            expectedNames.add(check.name());
-            if (!checkConstraintExistsAndMatches(connection, table, check.name(), check.expression())) {
-                throw new SQLException("MySQL/MariaDB is missing CHECK constraint " + check.name() + ".");
+            try (ResultSet rs = query.executeQuery()) {
+                while (rs.next()) actualNames.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
             }
         }
-        if (!actualNames.equals(expectedNames)) {
-            throw new SQLException("MySQL/MariaDB CHECK constraints differ for table " + table + ".");
+        for (String actualName : actualNames) {
+            Migrations.CheckConstraint expected = allowed.get(actualName);
+            if (expected == null || !checkConstraintExistsAndMatches(connection, table, actualName,
+                    expected.expression())) {
+                throw new SQLException("MySQL/MariaDB contains an unexpected or divergent CHECK constraint "
+                        + table + "." + actualName + ".");
+            }
+        }
+        if (!actualNames.containsAll(required.keySet())) {
+            java.util.Set<String> missing = new java.util.HashSet<>(required.keySet());
+            missing.removeAll(actualNames);
+            throw new SQLException("MySQL/MariaDB is missing CREATE TABLE CHECK constraints on "
+                    + table + ": " + missing + ".");
         }
     }
 
