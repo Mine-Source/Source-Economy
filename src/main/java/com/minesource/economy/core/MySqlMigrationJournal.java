@@ -87,7 +87,7 @@ final class MySqlMigrationJournal {
             statement.execute("CREATE TABLE IF NOT EXISTS meta ("
                     + "`key` VARCHAR(191) NOT NULL PRIMARY KEY,"
                     + "value LONGTEXT NULL"
-                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=" + collation");
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=" + collation);
         }
         try (PreparedStatement query = connection.prepareStatement(
                 "SELECT ENGINE FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='meta'");
@@ -253,7 +253,7 @@ final class MySqlMigrationJournal {
                 + "last_error_message VARCHAR(1000) NOT NULL DEFAULT '',"
                 + "PRIMARY KEY (migration_id,statement_no),"
                 + "UNIQUE KEY uq_source_economy_migration_statement_key (statement_key)"
-                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin";
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=" + collation;
         try (Statement statement = connection.createStatement()) {
             statement.execute(ddl);
         }
