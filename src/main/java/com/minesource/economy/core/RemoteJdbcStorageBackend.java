@@ -847,9 +847,12 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 }
                 boolean indexedText = "text".equals(definition.type())
                         && isExpectedIndexedTextColumn(table.getKey(), column.getKey());
+                int requiredKeyLength = "meta".equalsIgnoreCase(table.getKey())
+                        && "key".equalsIgnoreCase(column.getKey()) ? 191 : 254;
                 boolean incompatibleTextShape = "text".equals(definition.type())
                         && (indexedText
-                            ? !"varchar".equals(found.type()) || !mysqlVarcharLengthAtLeast(found.columnType(), 254)
+                            ? !"varchar".equals(found.type())
+                                || !mysqlVarcharLengthAtLeast(found.columnType(), requiredKeyLength)
                             : !"longtext".equals(found.type()));
                 if (!mysqlTypeMatches(definition.type(), found.type())
                         || found.columnType().contains("unsigned") || incompatibleTextShape) {
