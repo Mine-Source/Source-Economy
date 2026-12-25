@@ -40,8 +40,9 @@ final class MySqlMigrationLock implements AutoCloseable {
                     throw new SQLException("MySQL/MariaDB did not return a migration lock result.");
                 }
                 int acquired = result.getInt(1);
-                if (result.wasNull() || acquired != 1) {
-                    throw new SQLException(acquired == 0
+                boolean unknown = result.wasNull();
+                if (unknown || acquired != 1) {
+                    throw new SQLException(!unknown && acquired == 0
                             ? "Another Source Economy node is already migrating this MySQL/MariaDB schema."
                             : "MySQL/MariaDB could not determine migration lock ownership.");
                 }
@@ -53,7 +54,11 @@ final class MySqlMigrationLock implements AutoCloseable {
     @Override
     public void close() throws SQLException {
         if (closed) return;
-        closed = true;
+        if (connection.isClosed()) {
+            // The server releases session-scoped locks when the physical session ends.
+            closed = true;
+            return;
+        }
         try (PreparedStatement statement = connection.prepareStatement("SELECT RELEASE_LOCK(?)")) {
             statement.setString(1, LOCK_NAME);
             try (ResultSet result = statement.executeQuery()) {
@@ -66,5 +71,6 @@ final class MySqlMigrationLock implements AutoCloseable {
                 }
             }
         }
+        closed = true;
     }
 }
