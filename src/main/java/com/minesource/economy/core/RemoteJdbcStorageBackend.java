@@ -784,10 +784,14 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 if (found == null) {
                     throw new SQLException(id() + " is missing column " + table.getKey() + "." + column.getKey() + ".");
                 }
+                boolean indexedText = "text".equals(definition.type())
+                        && isExpectedIndexedTextColumn(table.getKey(), column.getKey());
+                boolean incompatibleTextShape = "text".equals(definition.type())
+                        && (indexedText
+                            ? !"varchar".equals(found.type()) || !mysqlVarcharLengthAtLeast(found.columnType(), 191)
+                            : !"longtext".equals(found.type()));
                 if (!mysqlTypeMatches(definition.type(), found.type())
-                        || found.columnType().contains("unsigned")
-                        || "text".equals(definition.type()) && found.type().equals("varchar")
-                                && !mysqlVarcharLengthAtLeast(found.columnType(), 191)) {
+                        || found.columnType().contains("unsigned") || incompatibleTextShape) {
                     throw new SQLException(id() + " has incompatible type for " + table.getKey() + "." + column.getKey()
                             + ": expected " + definition.type() + " with signed numeric/full identifier capacity but found "
                             + found.columnType() + ".");
@@ -817,6 +821,30 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 }
             }
         }
+    }
+
+    private static boolean isExpectedIndexedTextColumn(String table, String column) {
+        String normalizedTable = table.toLowerCase(java.util.Locale.ROOT);
+        String normalizedColumn = column.toLowerCase(java.util.Locale.ROOT);
+        for (Migrations.KeyConstraint key : Migrations.expectedKeyConstraints()) {
+            if (key.table().equalsIgnoreCase(normalizedTable)
+                    && key.columns().stream().anyMatch(value -> value.equalsIgnoreCase(normalizedColumn))) return true;
+        }
+        for (Migrations.ForeignKey foreignKey : Migrations.expectedForeignKeys()) {
+            if (foreignKey.table().equalsIgnoreCase(normalizedTable)
+                    && foreignKey.column().equalsIgnoreCase(normalizedColumn)
+                    || foreignKey.referencedTable().equalsIgnoreCase(normalizedTable)
+                    && foreignKey.referencedColumn().equalsIgnoreCase(normalizedColumn)) return true;
+        }
+        java.util.Map<String, String> tables = Migrations.expectedIndexTables();
+        java.util.Map<String, java.util.List<String>> columns = Migrations.expectedIndexColumns();
+        for (java.util.Map.Entry<String, String> index : tables.entrySet()) {
+            if (!index.getValue().equalsIgnoreCase(normalizedTable)) continue;
+            for (String indexed : columns.getOrDefault(index.getKey(), java.util.List.of())) {
+                if (indexed.equalsIgnoreCase(normalizedColumn)) return true;
+            }
+        }
+        return false;
     }
 
     private static boolean mysqlVarcharLengthAtLeast(String columnType, int minimum) {
