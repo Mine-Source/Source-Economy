@@ -686,6 +686,56 @@ final class MySqlMigrationDialect {
     }
 
 
+    /**
+     * Executes a planned source statement without relying on MySQL's silent
+     * IF NOT EXISTS behavior for objects whose exact inspector is not ready.
+     * Journal state transitions remain the caller's responsibility.
+     */
+    static void executePlannedStatement(Connection connection,
+                                         MySqlMigrationJournal.PlannedStatement planned,
+                                         Map<String, String> triggerTables) throws SQLException {
+        MySqlMigrationJournal.ObjectState state = inspectObject(connection, planned);
+        if (state == MySqlMigrationJournal.ObjectState.PRESENT) return;
+        if (state == MySqlMigrationJournal.ObjectState.UNKNOWN
+                && planned.recoveryPolicy() == MySqlMigrationJournal.RecoveryPolicy.INSPECT_OBJECT) {
+            throw new SQLException("No exact MySQL/MariaDB inspector is available for " + planned.key() + ".");
+        }
+
+        Matcher create = CREATE_TABLE.matcher(planned.sql());
+        if (create.matches() && tableExists(connection, create.group(2))) {
+            throw new SQLException("MySQL/MariaDB table already exists but has no exact recovery inspector: "
+                    + create.group(2) + ".");
+        }
+        Matcher alter = ALTER_ADD_COLUMN.matcher(planned.sql());
+        if (alter.matches() && columnExists(connection, alter.group(1), alter.group(2))) {
+            throw new SQLException("MySQL/MariaDB column already exists but has no exact recovery inspector: "
+                    + alter.group(1) + "." + alter.group(2) + ".");
+        }
+        for (String translated : translateStatement(connection, planned.sql(), triggerTables)) {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(translated);
+            }
+        }
+    }
+
+    private static boolean tableExists(Connection connection, String table) throws SQLException {
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?")) {
+            query.setString(1, table);
+            try (ResultSet rs = query.executeQuery()) { return rs.next(); }
+        }
+    }
+
+    private static boolean columnExists(Connection connection, String table, String column) throws SQLException {
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() "
+                        + "AND table_name=? AND column_name=?")) {
+            query.setString(1, table);
+            query.setString(2, column);
+            try (ResultSet rs = query.executeQuery()) { return rs.next(); }
+        }
+    }
+
     static MySqlMigrationJournal.RecoveryPolicy recoveryPolicyForStatement(String sql) throws SQLException {
         if (TRIGGER.matcher(sql).matches()) {
             translateTriggerStatement(sql);
