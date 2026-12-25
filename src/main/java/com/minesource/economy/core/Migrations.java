@@ -1201,7 +1201,7 @@ final class Migrations {
 
             MySqlMigrationJournal.ensureMetaTable(connection);
             MySqlMigrationJournal.ensureJournal(connection);
-            MySqlMigrationJournal.validateCatalogBounds(connection, STEPS.length);
+            MySqlMigrationJournal.validateCatalogBounds(connection, Math.min(STEPS.length, currentVersion + 1));
             for (int version = currentVersion + 1; version <= STEPS.length; version++) {
                 List<MySqlMigrationJournal.PlannedStatement> plan = plans.get(version - 1);
                 MySqlMigrationJournal.executeVersion(connection, version, plan,
