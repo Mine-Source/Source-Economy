@@ -105,7 +105,11 @@ final class MySqlMigrationDialect {
                     }
                 }
                 if (!found) return false;
-                if (ifNotExists) return true;
+                if (ifNotExists) {
+                    // IF NOT EXISTS must not turn a same-name, same-table but
+                    // semantically different trigger into a successful migration.
+                    return triggerExistsAndMatches(connection, sql);
+                }
                 throw new SQLException("MySQL/MariaDB trigger '" + name
                         + "' already exists but the migration does not declare IF NOT EXISTS.");
             }
