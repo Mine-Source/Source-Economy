@@ -260,31 +260,38 @@ final class MySqlMigrationDialect {
         if ("INSTEAD OF".equals(timing)) {
             throw new SQLException("MySQL/MariaDB does not support INSTEAD OF triggers: " + name);
         }
-        if (message.length() > 128) {
-            throw new SQLException("MySQL/MariaDB SIGNAL message exceeds the 128-character limit: " + name);
-        }
+        String translatedCondition = condition == null || condition.isBlank()
+                ? null : translateCondition(condition, name);
         if (sourceEvent.startsWith("UPDATE OF ")) {
             String columns = sourceEvent.substring("UPDATE OF ".length());
+            List<String> changedColumns = new java.util.ArrayList<>();
             for (String column : columns.split(",")) {
-                if (!column.trim().matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                String normalizedColumn = column.trim();
+                if (!normalizedColumn.matches("[A-Za-z_][A-Za-z0-9_]*")) {
                     throw new SQLException("Invalid UPDATE OF column in trigger " + name);
                 }
+                changedColumns.add("NOT (NEW." + normalizedColumn + " <=> OLD." + normalizedColumn + ")");
             }
-            // MySQL triggers cannot declare UPDATE OF columns. The invariant predicate
-            // is evaluated for every row update; existing rows must be integrity-clean
-            // before this translation can be activated.
+            if (changedColumns.isEmpty()) {
+                throw new SQLException("UPDATE OF trigger has no columns: " + name);
+            }
+            String changedPredicate = "(" + String.join(" OR ", changedColumns) + ")";
+            translatedCondition = translatedCondition == null ? changedPredicate
+                    : changedPredicate + " AND (" + translatedCondition + ")";
+        }
+        if (message.length() > 128) {
+            throw new SQLException("MySQL/MariaDB SIGNAL message exceeds the 128-character limit: " + name);
         }
 
         StringBuilder statement = new StringBuilder("CREATE TRIGGER ").append(name).append(' ')
                 .append(timing).append(' ').append(event).append(" ON ").append(table)
                 .append(" FOR EACH ROW BEGIN ");
-        if (condition != null && !condition.isBlank()) {
-            String translatedCondition = translateCondition(condition, name);
+        if (translatedCondition != null) {
             statement.append("IF (").append(translatedCondition).append(") THEN ");
         }
         statement.append("SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '")
                 .append(message.replace("'", "''")).append("';");
-        if (condition != null && !condition.isBlank()) statement.append(" END IF;");
+        if (translatedCondition != null) statement.append(" END IF;");
         statement.append(" END");
         return List.of(statement.toString());
     }
