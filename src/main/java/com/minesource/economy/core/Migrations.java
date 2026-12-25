@@ -1155,6 +1155,14 @@ final class Migrations {
             for (int version = 1; version <= STEPS.length; version++) {
                 plans.add(mySqlMigrationPlan(version));
             }
+            Map<String, String> triggerTables = expectedTriggerTables();
+            expectedMySqlTriggerStatements();
+            expectedMySqlIndexDefinitions();
+            expectedPostgreSqlColumnDefinitions();
+            expectedForeignKeys();
+            expectedCheckConstraints();
+            expectedKeyConstraints();
+            expectedTableNames();
 
             boolean metaExists;
             try (PreparedStatement query = connection.prepareStatement(
@@ -1194,7 +1202,6 @@ final class Migrations {
             MySqlMigrationJournal.ensureMetaTable(connection);
             MySqlMigrationJournal.ensureJournal(connection);
             MySqlMigrationJournal.validateCatalogBounds(connection, STEPS.length);
-            Map<String, String> triggerTables = expectedTriggerTables();
             for (int version = currentVersion + 1; version <= STEPS.length; version++) {
                 List<MySqlMigrationJournal.PlannedStatement> plan = plans.get(version - 1);
                 MySqlMigrationJournal.executeVersion(connection, version, plan,
