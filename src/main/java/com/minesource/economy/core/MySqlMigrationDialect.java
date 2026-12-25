@@ -917,7 +917,7 @@ final class MySqlMigrationDialect {
         }
         translated.addAll(foreignKeys);
         return "CREATE TABLE" + (match.group(1) == null ? "" : " IF NOT EXISTS") + " " + table
-                + " (" + String.join(", ", translated) + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=" + collation;
+                + " (" + String.join(", ", translated) + ") ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 COLLATE=" + collation;
     }
 
     private static String translateAlterAddColumn(String source, Matcher match) throws SQLException {
@@ -951,7 +951,7 @@ final class MySqlMigrationDialect {
         switch (sourceType.toUpperCase(java.util.Locale.ROOT)) {
             case "INTEGER" -> type = "BIGINT";
             case "REAL" -> type = "DOUBLE";
-            case "TEXT" -> type = isIndexedTextColumn(table, column) ? "VARCHAR(191)" : "LONGTEXT";
+            case "TEXT" -> type = isIndexedTextColumn(table, column) ? "VARCHAR(254)" : "LONGTEXT";
             default -> throw new SQLException("Unsupported SQLite column type " + sourceType + " on " + table + "." + column);
         }
         String result = column + " " + type + " " + options.trim();
@@ -1098,12 +1098,12 @@ final class MySqlMigrationDialect {
         if (!tableExists(connection, table)) return false;
         String collation = requiredBinaryNoPadCollation(connection);
         try (PreparedStatement query = connection.prepareStatement(
-                "SELECT engine,table_collation FROM information_schema.tables "
+                "SELECT engine,table_collation,row_format FROM information_schema.tables "
                         + "WHERE table_schema=DATABASE() AND table_name=?")) {
             query.setString(1, table);
             try (ResultSet rs = query.executeQuery()) {
                 if (!rs.next() || !"InnoDB".equalsIgnoreCase(rs.getString(1))
-                        || !collation.equalsIgnoreCase(rs.getString(2))) {
+                        || !collation.equalsIgnoreCase(rs.getString(2)) || !"Dynamic".equalsIgnoreCase(rs.getString(3))) {
                     throw new SQLException("MySQL/MariaDB table " + table
                             + " has an unexpected engine or default collation.");
                 }
@@ -1187,7 +1187,7 @@ final class MySqlMigrationDialect {
 
     private static String mysqlTypeForCatalog(String table, String column, String sourceType) throws SQLException {
         return switch (sourceType.toLowerCase(java.util.Locale.ROOT)) {
-            case "text" -> isIndexedTextColumn(table, column) ? "varchar(191)" : "longtext";
+            case "text" -> isIndexedTextColumn(table, column) ? "varchar(254)" : "longtext";
             case "bigint" -> "bigint";
             case "double precision" -> "double";
             default -> throw new SQLException("Unsupported MySQL/MariaDB catalog type for "
