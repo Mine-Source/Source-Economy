@@ -713,7 +713,7 @@ final class MySqlMigrationDialect {
                     + "AND NOT EXISTS (SELECT 1 FROM economic_operations e WHERE e.operation_id="
                     + "CONCAT('legacy-bank-interest:',r.account,':',r.period_key))";
         }
-        if (normalized.matches("(?is)^UPDATE economic_operations SET state='COMMITTED', result=\\(SELECT r.amount FROM bank_interest_runs r WHERE economic_operations.operation_id='legacy-bank-interest:' \\|\\| r.account \\|\\| ':' \\|\\| r.period_key\\), completed_at=MAX\\(created,1\\) WHERE kind='LEGACY_BANK_INTEREST' AND state='PENDING'$")) {
+        if (normalized.matches("(?is)^UPDATE economic_operations SET state='COMMITTED',\\s*result=\\(SELECT r.amount FROM bank_interest_runs r WHERE economic_operations.operation_id='legacy-bank-interest:' \\|\\| r.account \\|\\| ':' \\|\\| r.period_key\\),\\s*completed_at=MAX\\(created,1\\) WHERE kind='LEGACY_BANK_INTEREST' AND state='PENDING'$")) {
             return "UPDATE economic_operations SET state='COMMITTED',"
                     + "result=(SELECT r.amount FROM bank_interest_runs r WHERE economic_operations.operation_id="
                     + "CONCAT('legacy-bank-interest:',r.account,':',r.period_key)),"
