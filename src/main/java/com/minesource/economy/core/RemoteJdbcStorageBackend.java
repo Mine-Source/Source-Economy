@@ -949,7 +949,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
     }
 
-    private static boolean isImplicitForeignKeyIndex(String table, String name, List<String> columns) {
+    private static boolean isImplicitForeignKeyIndex(String table, String name, java.util.List<String> columns) {
         if (columns.size() != 1 || !name.equals(columns.get(0))) return false;
         for (Migrations.ForeignKey foreignKey : Migrations.expectedForeignKeys()) {
             if (foreignKey.table().equalsIgnoreCase(table)
