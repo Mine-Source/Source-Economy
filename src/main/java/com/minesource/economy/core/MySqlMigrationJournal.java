@@ -130,6 +130,9 @@ final class MySqlMigrationJournal {
         if (expectedCurrent < 0 || nextVersion != expectedCurrent + 1) {
             throw new IllegalArgumentException("Schema versions must advance exactly one step.");
         }
+        if (connection == null || connection.isClosed() || !connection.getAutoCommit()) {
+            throw new SQLException("Schema version advancement requires a live auto-commit connection.");
+        }
         int current = readSchemaVersion(connection);
         if (current == nextVersion) return;
         if (current != expectedCurrent) {
@@ -159,7 +162,7 @@ final class MySqlMigrationJournal {
     static void validateCatalogBounds(Connection connection, int supportedVersion) throws SQLException {
         try (PreparedStatement query = connection.prepareStatement(
                 "SELECT migration_id,statement_no FROM " + TABLE
-                        + " WHERE migration_id<1 OR migration_id>? ORDER BY migration_id,statement_no")) {
+                        + " WHERE migration_id<1 OR migration_id>? OR statement_no<0 ORDER BY migration_id,statement_no")) {
             query.setInt(1, supportedVersion);
             try (ResultSet rs = query.executeQuery()) {
                 if (rs.next()) {
@@ -180,10 +183,17 @@ final class MySqlMigrationJournal {
         if (connection == null || connection.isClosed()) {
             throw new SQLException("A live connection is required for the migration journal.");
         }
-        if (migrationVersion < 1 || statements == null || inspector == null || executor == null) {
+        if (migrationVersion < 1 || statements == null || statements.isEmpty()
+                || inspector == null || executor == null) {
             throw new IllegalArgumentException("Invalid migration journal execution arguments.");
         }
+        int currentSchemaVersion = readSchemaVersion(connection);
+        if (currentSchemaVersion != migrationVersion - 1) {
+            throw new SQLException("Migration journal may execute only the next schema version: expected "
+                    + (currentSchemaVersion + 1) + " but received " + migrationVersion + ".");
+        }
         ensureJournal(connection);
+        validateCatalogBounds(connection, migrationVersion);
         validateVersionRows(connection, migrationVersion, statements.size());
         for (int ordinal = 0; ordinal < statements.size(); ordinal++) {
             PlannedStatement planned = statements.get(ordinal);
