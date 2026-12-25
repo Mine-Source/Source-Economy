@@ -270,7 +270,7 @@ final class MySqlMigrationDialect {
                 if (!normalizedColumn.matches("[A-Za-z_][A-Za-z0-9_]*")) {
                     throw new SQLException("Invalid UPDATE OF column in trigger " + name);
                 }
-                changedColumns.add("NOT (NEW." + normalizedColumn + " <=> OLD." + normalizedColumn + ")");
+                changedColumns.add("NOT (NEW.`" + normalizedColumn + "` <=> OLD.`" + normalizedColumn + "`)");
             }
             if (changedColumns.isEmpty()) {
                 throw new SQLException("UPDATE OF trigger has no columns: " + name);
