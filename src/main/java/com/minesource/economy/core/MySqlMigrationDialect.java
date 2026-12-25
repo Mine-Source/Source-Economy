@@ -753,12 +753,12 @@ final class MySqlMigrationDialect {
         Matcher create = CREATE_TABLE.matcher(sql);
         if (create.matches()) {
             translateCreateTable(sql, create, "utf8mb4_nopad_bin");
-            return MySqlMigrationJournal.RecoveryPolicy.MANUAL_ONLY;
+            return MySqlMigrationJournal.RecoveryPolicy.INSPECT_OBJECT;
         }
         Matcher alter = ALTER_ADD_COLUMN.matcher(sql);
         if (alter.matches()) {
             translateAlterAddColumn(sql, alter);
-            return MySqlMigrationJournal.RecoveryPolicy.MANUAL_ONLY;
+            return MySqlMigrationJournal.RecoveryPolicy.INSPECT_OBJECT;
         }
         if (sql.matches("(?is)^\\s*(?:INSERT|UPDATE|DELETE)\\b[\\s\\S]*$")) {
             translateDmlStatement(sql);
@@ -1214,7 +1214,13 @@ final class MySqlMigrationDialect {
             }
         }
         java.util.Set<String> actual = new java.util.HashSet<>();
-        actualColumns.forEach((name, columns) -> actual.add(actualKinds.get(name) + "|" + String.join(",", columns)));
+        for (java.util.Map.Entry<String, java.util.List<String>> entry : actualColumns.entrySet()) {
+            String signature = actualKinds.get(entry.getKey()) + "|" + String.join(",", entry.getValue());
+            if (!actual.add(signature)) {
+                throw new SQLException("MySQL/MariaDB contains duplicate primary/unique constraints on "
+                        + table + ": " + signature + ".");
+            }
+        }
         if (!actual.equals(expected)) {
             throw new SQLException("MySQL/MariaDB primary/unique constraints differ for table " + table
                     + ": expected " + expected + " but found " + actual + ".");
