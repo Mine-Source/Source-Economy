@@ -165,32 +165,35 @@ final class MySqlMigrationJournal {
         if (supportedVersion < schemaVersion || supportedVersion > Migrations.currentVersion()) {
             throw new SQLException("Migration journal validation received an invalid supported version.");
         }
-        java.util.Map<Integer, Integer> statementCounts = new java.util.HashMap<>();
+        java.util.Map<Integer, List<PlannedStatement>> plans = new java.util.HashMap<>();
         java.util.Map<Integer, Integer> rowCounts = new java.util.HashMap<>();
-        String query = "SELECT migration_id,statement_no,state FROM " + TABLE
+        String query = "SELECT migration_id,statement_no,statement_key,statement_hash,state FROM " + TABLE
                 + " ORDER BY migration_id,statement_no";
         try (PreparedStatement statement = connection.prepareStatement(query);
              ResultSet rs = statement.executeQuery()) {
             while (rs.next()) {
                 int migrationId = rs.getInt(1);
                 int statementNo = rs.getInt(2);
-                String state = rs.getString(3);
                 if (migrationId < 1 || migrationId > supportedVersion || statementNo < 0) {
                     throw new SQLException("Migration journal contains an unsupported future/invalid version "
                             + migrationId + ", statement " + statementNo + ".");
                 }
-                Integer knownCount = statementCounts.get(migrationId);
-                int statementCount;
-                if (knownCount == null) {
-                    statementCount = Migrations.mySqlMigrationPlan(migrationId).size();
-                    statementCounts.put(migrationId, statementCount);
-                } else {
-                    statementCount = knownCount;
+                List<PlannedStatement> plan = plans.get(migrationId);
+                if (plan == null) {
+                    plan = Migrations.mySqlMigrationPlan(migrationId);
+                    plans.put(migrationId, plan);
                 }
-                if (statementNo >= statementCount) {
+                if (statementNo >= plan.size()) {
                     throw new SQLException("Migration journal contains an out-of-range statement "
                             + migrationId + ":" + statementNo + ".");
                 }
+                PlannedStatement expected = plan.get(statementNo);
+                if (!expected.key().equals(rs.getString(3))
+                        || !sha256(expected.sql()).equalsIgnoreCase(rs.getString(4))) {
+                    throw new SQLException("Migration journal fingerprint differs from the source catalog for "
+                            + migrationId + ":" + statementNo + ".");
+                }
+                String state = rs.getString(5);
                 if (!"PENDING".equals(state) && !"RUNNING".equals(state) && !"APPLIED".equals(state)) {
                     throw new SQLException("Migration journal contains an unknown state for "
                             + migrationId + ":" + statementNo + ".");
@@ -203,12 +206,15 @@ final class MySqlMigrationJournal {
             }
         }
         for (int version = 1; version <= schemaVersion; version++) {
-            Integer knownCount = statementCounts.get(version);
-            int expected = knownCount == null ? Migrations.mySqlMigrationPlan(version).size() : knownCount;
+            List<PlannedStatement> plan = plans.get(version);
+            if (plan == null) {
+                plan = Migrations.mySqlMigrationPlan(version);
+                plans.put(version, plan);
+            }
             int actual = rowCounts.getOrDefault(version, 0);
-            if (actual != expected) {
+            if (actual != plan.size()) {
                 throw new SQLException("Migration journal history for version " + version
-                        + " is incomplete: expected " + expected + " statements but found " + actual + ".");
+                        + " is incomplete: expected " + plan.size() + " statements but found " + actual + ".");
             }
         }
     }
