@@ -401,7 +401,7 @@ Estado: **auditoría y endurecimiento inicial en curso; proveedores deshabilitad
 
 Hallazgos y cambios:
 - El catálogo SQLite contiene 70 CREATE TABLE, 33 ALTER TABLE, 70 índices, 93 triggers y 10 grupos de restricciones CHECK; el port requiere cubrir todos esos objetos, no solo adaptar consultas.
-- Migrations.runMigrations sigue rechazando MySQL/MariaDB. No existe todavía traductor completo ni journal recuperable para DDL no transaccional; el rechazo ahora explica explícitamente esos bloqueos.
+- Migrations.runMigrations sigue rechazando MySQL/MariaDB. Existe un motor base de journal por sentencia, pero todavía no está integrado ni dispone del traductor/inspector requerido para recuperar DDL; el rechazo protege la base de datos mientras esos componentes se completan.
 - SqlDialect.lower implementa plegado ASCII byte a byte con CAST AS BINARY y REPLACE, evitando el plegado Unicode de LOWER() que no coincide con SQLite NOCASE.
 - La auditoría MySQL/MariaDB limita las comprobaciones a tablas de Source Economy y ahora compara tipos, nulabilidad, defaults, AUTO_INCREMENT, claves primarias/UNIQUE, índices adicionales y acciones de claves foráneas.
 - Se endurecieron los requisitos de servidor: MySQL 8.0.16+ y MariaDB 10.8+; se mantienen verificaciones de InnoDB, modo SQL estricto, enforcement de FK/CHECK y collations binarias NO PAD.
@@ -412,7 +412,7 @@ Bloqueos restantes antes de habilitar:
 - Se implementó `MySqlMigrationJournal` como motor base de journal: bootstrap de tablas `meta` y journal InnoDB, huellas SHA-256 por sentencia, estados `PENDING`/`RUNNING`/`APPLIED`, recuperación por inspector, reintento explícito de DML idempotente, registro de errores, validación de ordinales y avance monotónico de `schema_version`. Todavía no está conectado al runner ni puede recuperar DDL sin el inspector exacto.
 - Integración del lock y del journal con `Migrations.run`, incluyendo preflight de versión/servidor y uso de la misma conexión física durante todo el ciclo. El primitive de lock y el motor base del journal ya existen, pero aún no se invocan en el arranque.
 - Traductor DDL completo para tablas, columnas, índices funcionales/descendentes y triggers; UPDATE OF requiere emulación segura.
-- Journal por sentencia para CREATE/ALTER/INDEX/TRIGGER, porque MySQL/MariaDB hacen commit implícito de DDL y no pueden reutilizar el journal transaccional SQLite/PostgreSQL.
+- Conectar el motor de journal ya implementado con el runner y completar la recuperación por tipo de DDL; el journal por sí solo no puede decidir si un objeto parcial está completo sin un inspector exacto.
 - Verificación exacta de expresiones CHECK, expresiones de índices y cuerpos de triggers en information_schema.
 - Auditoría de ON DUPLICATE KEY UPDATE/INSERT IGNORE: MySQL no permite indicar el objetivo de conflicto como SQLite/PostgreSQL y puede activar triggers de UPDATE o reaccionar a otra clave UNIQUE.
 - Paridad de todas las consultas runtime y acciones FK con la semántica SQLite.
