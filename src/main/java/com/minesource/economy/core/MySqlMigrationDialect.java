@@ -1201,6 +1201,33 @@ final class MySqlMigrationDialect {
         return true;
     }
 
+    private static void verifyTableColumnOrder(Connection connection, String table) throws SQLException {
+        Map<String, Migrations.PostgreSqlColumnDefinition> expected =
+                Migrations.expectedPostgreSqlColumnDefinitions().get(table.toLowerCase(java.util.Locale.ROOT));
+        if (expected == null) throw new SQLException("No column-order catalog for MySQL/MariaDB table " + table + ".");
+        java.util.Set<String> actualNames = new java.util.HashSet<>();
+        List<String> actualOrder = new java.util.ArrayList<>();
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT column_name FROM information_schema.columns "
+                        + "WHERE table_schema=DATABASE() AND table_name=? ORDER BY ordinal_position")) {
+            query.setString(1, table);
+            try (ResultSet rs = query.executeQuery()) {
+                while (rs.next()) {
+                    String name = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                    if (!expected.containsKey(name)) {
+                        throw new SQLException("MySQL/MariaDB table " + table + " contains unexpected column " + name + ".");
+                    }
+                    actualNames.add(name);
+                    actualOrder.add(name);
+                }
+            }
+        }
+        List<String> expectedOrder = expected.keySet().stream().filter(actualNames::contains).toList();
+        if (!actualOrder.equals(expectedOrder)) {
+            throw new SQLException("MySQL/MariaDB table " + table + " does not preserve migration column order.");
+        }
+    }
+
     private static String mysqlTypeForCatalog(String table, String column, String sourceType) throws SQLException {
         return switch (sourceType.toLowerCase(java.util.Locale.ROOT)) {
             case "text" -> isIndexedTextColumn(table, column) ? "varchar(254)" : "longtext";
@@ -1410,6 +1437,7 @@ final class MySqlMigrationDialect {
         String table = alter.group(1);
         String column = alter.group(2);
         if (!columnExists(connection, table, column)) return false;
+        verifyTableColumnOrder(connection, table);
         String expectedCollation = requiredBinaryNoPadCollation(connection);
         try (PreparedStatement query = connection.prepareStatement(
                 "SELECT engine,row_format,table_collation FROM information_schema.tables "
