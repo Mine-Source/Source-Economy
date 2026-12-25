@@ -106,7 +106,7 @@ public final class AdminHub {
         switch (sub) {
             case "reload" -> { pl.reloadAll(); Msg.send(s, "reloaded"); }
             case "backup" -> {
-                if (!pl.db().supportsFileBackup()) { Msg.send(s, "backup-remote-unsupported"); return true; }
+                if (!pl.db().supportsFileBackup()) { Msg.send(s, "backup-remote-unsupported"); return; }
                 pl.db().backup("economy-manual").whenComplete((f, t) -> Tasks.sync(() -> {
                     if (t != null) Msg.send(s, "backup-failed"); else Msg.send(s, "backup-done", f.getName());
                 }));
