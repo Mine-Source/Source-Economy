@@ -18,9 +18,16 @@ modules:
   showcase: true   # vitrinas físicas con subastas / tienda (/showcase)
 
 database:
-  # SQLite es local a una sola instancia. Nunca compartas su archivo entre servidores.
-  # MySQL/MariaDB/PostgreSQL se habilitarán cuando su dialecto y migraciones estén completos.
-  provider: sqlite
+  # sqlite es local a una sola instancia; mysql/mariadb usan una base compartida.
+  # En upgrades SQL compartidos, detén todos los nodos antes de iniciar la migración.
+  provider: sqlite # sqlite, mysql o mariadb
+  remote:
+    host: "127.0.0.1"
+    port: 3306
+    database: source_economy
+    username: source_economy
+    password: ""
+    tls: true # VERIFY_IDENTITY / verify-full; desactívalo solo en redes confiables
   cluster:
     enabled: false
     # Debe ser único y estable por servidor cuando se habilite con un backend SQL compartido.
