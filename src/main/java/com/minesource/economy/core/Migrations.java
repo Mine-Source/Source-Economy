@@ -496,6 +496,10 @@ final class Migrations {
         return PostgreSqlMigrationDialect.collectTriggerFunctionBodies(STEPS);
     }
 
+    static Map<String, String> expectedMySqlTriggerStatements() throws SQLException {
+        return MySqlMigrationDialect.collectTriggerStatements(STEPS);
+    }
+
     record KeyConstraint(String table, String kind, List<String> columns) {}
 
     /** Primary and table/column UNIQUE constraints required by the migration DDL. */
