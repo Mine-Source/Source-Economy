@@ -1269,10 +1269,19 @@ final class Migrations {
     }
 
     private static void verifyMySqlEmptyTargetBeforeBootstrap(Connection connection) throws SQLException {
+        boolean metaExists;
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(
+                     "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='meta'")) {
+            metaExists = rs.next();
+        }
+        String excluded = metaExists
+                ? "AND table_name NOT IN ('meta','source_economy_migration_journal') "
+                : "AND table_name<>'meta' ";
         try (Statement statement = connection.createStatement();
              ResultSet rs = statement.executeQuery(
                      "SELECT table_name,table_type FROM information_schema.tables WHERE table_schema=DATABASE() "
-                             + "AND table_name<>'meta' LIMIT 1")) {
+                             + excluded + "LIMIT 1")) {
             if (rs.next()) {
                 throw new SQLException("MySQL/MariaDB target schema is not empty but has no Source Economy "
                         + "schema version; refusing to adopt existing object '" + rs.getString(1) + "'.");
