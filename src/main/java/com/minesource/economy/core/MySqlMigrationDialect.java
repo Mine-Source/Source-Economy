@@ -112,6 +112,62 @@ final class MySqlMigrationDialect {
         }
     }
 
+
+    /**
+     * Verifies the complete translated trigger contract, not merely its name
+     * and target table. A same-name trigger with a different timing, event or
+     * body is a hard mismatch and must never satisfy journal recovery.
+     */
+    static boolean triggerExistsAndMatches(Connection connection, String sqliteStatement) throws SQLException {
+        Matcher source = TRIGGER.matcher(sqliteStatement);
+        if (!source.matches()) {
+            throw new SQLException("Unsupported source trigger supplied to catalog inspector.");
+        }
+        List<String> translated = translateTriggerStatement(sqliteStatement);
+        if (translated.size() != 1) throw new SQLException("Unexpected translated trigger statement count.");
+        String expectedBody = translated.get(0);
+        String expectedTiming = normalize(source.group(2));
+        String sourceEvent = normalize(source.group(3));
+        String expectedEvent = sourceEvent.startsWith("UPDATE OF ") ? "UPDATE" : sourceEvent;
+        String expectedTable = source.group(4);
+        String expectedName = source.group(1);
+        String query = "SELECT event_object_table,action_timing,event_manipulation,action_statement "
+                + "FROM information_schema.triggers WHERE trigger_schema=DATABASE() AND trigger_name=?";
+        try (PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setString(1, expectedName);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) return false;
+                String table = rs.getString("event_object_table");
+                String timing = normalize(rs.getString("action_timing"));
+                String event = normalize(rs.getString("event_manipulation"));
+                String body = rs.getString("action_statement");
+                if (!expectedTable.equalsIgnoreCase(table) || !expectedTiming.equals(timing)
+                        || !expectedEvent.equals(event)
+                        || !normalizeTriggerBody(extractTriggerBody(expectedBody))
+                                .equals(normalizeTriggerBody(body))) {
+                    throw new SQLException("MySQL/MariaDB trigger '" + expectedName
+                            + "' exists but its table, timing, event or body differs from the migration.");
+                }
+                if (rs.next()) {
+                    throw new SQLException("MySQL/MariaDB returned duplicate catalog rows for trigger "
+                            + expectedName + ".");
+                }
+                return true;
+            }
+        }
+    }
+
+    private static String extractTriggerBody(String createStatement) throws SQLException {
+        Matcher body = Pattern.compile("(?is)\\bFOR\\s+EACH\\s+ROW\\s+(BEGIN[\\s\\S]*END)\\s*$")
+                .matcher(createStatement);
+        if (!body.find()) throw new SQLException("Could not extract translated MySQL/MariaDB trigger body.");
+        return body.group(1);
+    }
+
+    private static String normalizeTriggerBody(String body) {
+        return body == null ? "" : body.replaceAll("\\s+", " ").trim();
+    }
+
     static List<String> translateTriggerStatement(String sql) throws SQLException {
         Matcher drop = DROP_TRIGGER.matcher(sql);
         if (drop.matches()) return List.of("DROP TRIGGER IF EXISTS " + drop.group(1));
