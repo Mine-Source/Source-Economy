@@ -1150,9 +1150,10 @@ final class MySqlMigrationDialect {
                             + table + "." + name + ".");
                     String actualType = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
                     String actualColumnType = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
-                    boolean typeMatches = expectedType.equals(actualType)
-                            && !actualColumnType.contains("unsigned")
-                            && (!expectedType.startsWith("varchar(") || expectedType.equals(actualColumnType));
+                    boolean typeMatches = expectedType.startsWith("varchar(")
+                            ? "varchar".equals(actualType) && expectedType.equals(actualColumnType)
+                                    && !actualColumnType.contains("unsigned")
+                            : expectedType.equals(actualType) && !actualColumnType.contains("unsigned");
                     boolean notNull = "NO".equalsIgnoreCase(rs.getString(3));
                     boolean identity = rs.getString(5) != null
                             && rs.getString(5).toLowerCase(java.util.Locale.ROOT).contains("auto_increment");
@@ -1453,8 +1454,9 @@ final class MySqlMigrationDialect {
                 boolean actualNotNull = "NO".equalsIgnoreCase(rs.getString(3));
                 boolean actualIdentity = rs.getString(5) != null
                         && rs.getString(5).toLowerCase(java.util.Locale.ROOT).contains("auto_increment");
-                boolean typeMatches = expectedType.equals(actualType)
-                        && (!expectedType.startsWith("varchar(") || expectedType.equals(actualColumnType));
+                boolean typeMatches = expectedType.startsWith("varchar(")
+                        ? "varchar".equals(actualType) && expectedType.equals(actualColumnType)
+                        : expectedType.equals(actualType);
                 if (!typeMatches || expectedNotNull != actualNotNull || expectedIdentity != actualIdentity
                         || !normalizeMySqlDefault(expectedDefault, expectedType)
                                 .equals(normalizeMySqlDefault(rs.getString(4), expectedType))) {
