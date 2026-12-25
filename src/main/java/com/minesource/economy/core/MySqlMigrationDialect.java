@@ -154,19 +154,27 @@ final class MySqlMigrationDialect {
         return List.of(statement.toString());
     }
 
+    static String translateCheckExpression(String expression) throws SQLException {
+        return translateExpression(expression, "CHECK constraint");
+    }
+
     private static String translateCondition(String condition, String triggerName) throws SQLException {
-        if (condition.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*")) {
-            throw new SQLException("SQLite NOCASE trigger predicates need an explicit byte-equivalent "
-                    + "MySQL/MariaDB mapping: " + triggerName);
+        return translateExpression(condition, "trigger " + triggerName);
+    }
+
+    private static String translateExpression(String source, String context) throws SQLException {
+        if (source.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*")) {
+            throw new SQLException("SQLite NOCASE expression needs an explicit byte-equivalent "
+                    + "MySQL/MariaDB mapping: " + context);
         }
-        String translated = PostgreSqlMigrationDialect.translateCheckExpression(condition);
+        String translated = PostgreSqlMigrationDialect.translateCheckExpression(source);
         Matcher glob = POSTGRES_GLOB_PREDICATE.matcher(translated);
         StringBuffer globbed = new StringBuffer();
         while (glob.find()) {
             String expression = glob.group(1).trim();
             String regex = glob.group(2).replace("''", "'");
             if (regex.length() > 512 || regex.indexOf('\\') >= 0) {
-                throw new SQLException("Unsupported SQLite GLOB regular expression in trigger " + triggerName);
+                throw new SQLException("Unsupported SQLite GLOB regular expression in " + context);
             }
             String replacement = "REGEXP_LIKE(" + expression + ", '" + regex.replace("'", "''") + "', 'c')";
             glob.appendReplacement(globbed, Matcher.quoteReplacement(replacement));
@@ -186,8 +194,8 @@ final class MySqlMigrationDialect {
         if (translated.matches("(?is).*\\bIS\\s+DISTINCT\\s+FROM\\b.*")
                 || translated.matches("(?is).*\\bCOLLATE\\s+\"C\".*")
                 || translated.contains("~")) {
-            throw new SQLException("Unsupported expression remains after MySQL/MariaDB trigger translation: "
-                    + triggerName + " (" + translated + ").");
+            throw new SQLException("Unsupported expression remains after MySQL/MariaDB translation: "
+                    + context + " (" + translated + ").");
         }
         return translated;
     }
