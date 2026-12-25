@@ -1,0 +1,182 @@
+package com.minesource.economy.core;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * MySQL/MariaDB translation for the integrity-trigger subset of the SQLite
+ * migration catalog. This class deliberately does not translate table/index
+ * DDL yet; callers must reject any statement it does not explicitly handle.
+ */
+final class MySqlMigrationDialect {
+    private static final Pattern TRIGGER = Pattern.compile(
+            "^\\s*CREATE\\s+TRIGGER(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+"
+                    + "(BEFORE|AFTER|INSTEAD\\s+OF)\\s+"
+                    + "(INSERT|UPDATE(?:\\s+OF\\s+[A-Za-z0-9_, ]+)?|DELETE)\\s+ON\\s+"
+                    + "([A-Za-z_][A-Za-z0-9_]*)\\s*(?:WHEN\\s+([\\s\\S]*?))?\\s+"
+                    + "BEGIN\\s+SELECT\\s+RAISE\\s*\\(\\s*ABORT\\s*,\\s*'((?:''|[^'])*)'\\s*\\)\\s*;\\s*END\\s*;?\\s*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern DROP_TRIGGER = Pattern.compile(
+            "^\\s*DROP\\s+TRIGGER(?:\\s+IF\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*;?\\s*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern DISTINCT_IDENTIFIERS = Pattern.compile(
+            "(?i)([A-Za-z_][A-Za-z0-9_.]*)\\s+IS\\s+DISTINCT\\s+FROM\\s+([A-Za-z_][A-Za-z0-9_.]*)");
+
+    private MySqlMigrationDialect() {}
+
+    record TriggerDefinition(String table, String timing, String event) {}
+
+    static Map<String, String> collectTriggerTables(String[][] steps) throws SQLException {
+        Map<String, String> tables = new HashMap<>();
+        for (String[] step : steps) {
+            for (String sql : step) {
+                Matcher drop = DROP_TRIGGER.matcher(sql);
+                if (drop.matches()) {
+                    tables.remove(drop.group(1));
+                    continue;
+                }
+                Matcher trigger = TRIGGER.matcher(sql);
+                if (!trigger.matches()) continue;
+                String name = trigger.group(1);
+                String previous = tables.putIfAbsent(name, trigger.group(4));
+                if (previous != null && !previous.equalsIgnoreCase(trigger.group(4))) {
+                    throw new SQLException("MySQL/MariaDB trigger name is reused on different tables: " + name);
+                }
+            }
+        }
+        return Map.copyOf(tables);
+    }
+
+    static Map<String, TriggerDefinition> collectTriggerDefinitions(String[][] steps) throws SQLException {
+        Map<String, TriggerDefinition> definitions = new HashMap<>();
+        for (String[] step : steps) {
+            for (String sql : step) {
+                Matcher drop = DROP_TRIGGER.matcher(sql);
+                if (drop.matches()) {
+                    definitions.remove(drop.group(1));
+                    continue;
+                }
+                Matcher trigger = TRIGGER.matcher(sql);
+                if (!trigger.matches()) continue;
+                String name = trigger.group(1);
+                if (definitions.containsKey(name)
+                        && !sql.matches("(?is)^\\s*CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\b[\\s\\S]*$")) {
+                    throw new SQLException("MySQL/MariaDB trigger is recreated without a preceding DROP TRIGGER: " + name);
+                }
+                if (definitions.containsKey(name)) continue;
+                definitions.put(name, new TriggerDefinition(trigger.group(4),
+                        normalize(trigger.group(2)), normalize(trigger.group(3))));
+            }
+        }
+        return Map.copyOf(definitions);
+    }
+
+    static boolean skipExistingTriggerIfRequested(Connection connection, String sql) throws SQLException {
+        Matcher match = TRIGGER.matcher(sql);
+        if (!match.matches()) return false;
+        boolean ifNotExists = sql.matches("(?is)^\\s*CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\b[\\s\\S]*$");
+        String name = match.group(1);
+        String expectedTable = match.group(4);
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT event_object_table FROM information_schema.triggers "
+                        + "WHERE trigger_schema=DATABASE() AND trigger_name=?")) {
+            query.setString(1, name);
+            try (ResultSet rs = query.executeQuery()) {
+                boolean found = false;
+                while (rs.next()) {
+                    found = true;
+                    if (!expectedTable.equalsIgnoreCase(rs.getString(1))) {
+                        throw new SQLException("MySQL/MariaDB trigger '" + name + "' already exists on unexpected table '"
+                                + rs.getString(1) + "'; expected '" + expectedTable + "'.");
+                    }
+                }
+                if (!found) return false;
+                if (ifNotExists) return true;
+                throw new SQLException("MySQL/MariaDB trigger '" + name
+                        + "' already exists but the migration does not declare IF NOT EXISTS.");
+            }
+        }
+    }
+
+    static List<String> translateTriggerStatement(String sql) throws SQLException {
+        Matcher drop = DROP_TRIGGER.matcher(sql);
+        if (drop.matches()) return List.of("DROP TRIGGER IF EXISTS " + drop.group(1));
+
+        Matcher trigger = TRIGGER.matcher(sql);
+        if (!trigger.matches()) {
+            throw new SQLException("MySQL/MariaDB trigger translator received an unsupported statement: " + sql);
+        }
+        String name = trigger.group(1);
+        String timing = normalize(trigger.group(2));
+        String sourceEvent = normalize(trigger.group(3));
+        String event = sourceEvent.startsWith("UPDATE OF ") ? "UPDATE" : sourceEvent;
+        String table = trigger.group(4);
+        String condition = trigger.group(5);
+        String message = trigger.group(6).replace("''", "'");
+        if ("INSTEAD OF".equals(timing)) {
+            throw new SQLException("MySQL/MariaDB does not support INSTEAD OF triggers: " + name);
+        }
+        if (message.length() > 128) {
+            throw new SQLException("MySQL/MariaDB SIGNAL message exceeds the 128-character limit: " + name);
+        }
+        if (sourceEvent.startsWith("UPDATE OF ")) {
+            String columns = sourceEvent.substring("UPDATE OF ".length());
+            for (String column : columns.split(",")) {
+                if (!column.trim().matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                    throw new SQLException("Invalid UPDATE OF column in trigger " + name);
+                }
+            }
+            // MySQL triggers cannot declare UPDATE OF columns. The invariant predicate
+            // is evaluated for every row update; existing rows must be integrity-clean
+            // before this translation can be activated.
+        }
+
+        StringBuilder statement = new StringBuilder("CREATE TRIGGER ").append(name).append(' ')
+                .append(timing).append(' ').append(event).append(" ON ").append(table)
+                .append(" FOR EACH ROW BEGIN ");
+        if (condition != null && !condition.isBlank()) {
+            String translatedCondition = translateCondition(condition, name);
+            statement.append("IF (").append(translatedCondition).append(") THEN ");
+        }
+        statement.append("SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '")
+                .append(message.replace("'", "''")).append("';");
+        if (condition != null && !condition.isBlank()) statement.append(" END IF;");
+        statement.append(" END");
+        return List.of(statement.toString());
+    }
+
+    private static String translateCondition(String condition, String triggerName) throws SQLException {
+        if (condition.matches("(?is).*\\bGLOB\\b.*")) {
+            throw new SQLException("SQLite GLOB trigger predicates need an explicit MySQL/MariaDB regex mapping: "
+                    + triggerName);
+        }
+        String translated = PostgreSqlMigrationDialect.translateCheckExpression(condition);
+        translated = translated.replaceAll("(?i)COLLATE\\s+\"C\"", "COLLATE utf8mb4_bin");
+        Matcher distinct = DISTINCT_IDENTIFIERS.matcher(translated);
+        StringBuffer output = new StringBuffer();
+        while (distinct.find()) {
+            String replacement = "NOT (" + distinct.group(1) + " <=> " + distinct.group(2) + ")";
+            distinct.appendReplacement(output, Matcher.quoteReplacement(replacement));
+        }
+        distinct.appendTail(output);
+        translated = output.toString();
+        if (translated.matches("(?is).*\\bIS\\s+DISTINCT\\s+FROM\\b.*")
+                || translated.matches("(?is).*\\bCOLLATE\\s+\"C\".*")
+                || translated.contains("~")) {
+            throw new SQLException("Unsupported expression remains after MySQL/MariaDB trigger translation: "
+                    + triggerName + " (" + translated + ").");
+        }
+        return translated;
+    }
+
+    private static String normalize(String value) {
+        return value.replaceAll("\\s+", " ").trim().toUpperCase(java.util.Locale.ROOT);
+    }
+}
