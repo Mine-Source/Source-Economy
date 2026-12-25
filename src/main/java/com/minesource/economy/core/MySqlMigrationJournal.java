@@ -179,10 +179,14 @@ final class MySqlMigrationJournal {
                     throw new SQLException("Migration journal contains an unsupported future/invalid version "
                             + migrationId + ", statement " + statementNo + ".");
                 }
-                int statementCount = statementCounts.computeIfAbsent(migrationId, version -> {
-                    try { return Migrations.mySqlMigrationPlan(version).size(); }
-                    catch (SQLException failure) { throw new JournalCatalogException(failure); }
-                });
+                Integer knownCount = statementCounts.get(migrationId);
+                int statementCount;
+                if (knownCount == null) {
+                    statementCount = Migrations.mySqlMigrationPlan(migrationId).size();
+                    statementCounts.put(migrationId, statementCount);
+                } else {
+                    statementCount = knownCount;
+                }
                 if (statementNo >= statementCount) {
                     throw new SQLException("Migration journal contains an out-of-range statement "
                             + migrationId + ":" + statementNo + ".");
@@ -197,27 +201,15 @@ final class MySqlMigrationJournal {
                 }
                 rowCounts.merge(migrationId, 1, Integer::sum);
             }
-        } catch (JournalCatalogException failure) {
-            throw failure.sqlException;
         }
         for (int version = 1; version <= schemaVersion; version++) {
-            int expected = statementCounts.computeIfAbsent(version, key -> {
-                try { return Migrations.mySqlMigrationPlan(key).size(); }
-                catch (SQLException failure) { throw new JournalCatalogException(failure); }
-            });
+            Integer knownCount = statementCounts.get(version);
+            int expected = knownCount == null ? Migrations.mySqlMigrationPlan(version).size() : knownCount;
             int actual = rowCounts.getOrDefault(version, 0);
             if (actual != expected) {
                 throw new SQLException("Migration journal history for version " + version
                         + " is incomplete: expected " + expected + " statements but found " + actual + ".");
             }
-        }
-    }
-
-    private static final class JournalCatalogException extends RuntimeException {
-        private final SQLException sqlException;
-        private JournalCatalogException(SQLException cause) {
-            super(cause);
-            this.sqlException = cause;
         }
     }
 
