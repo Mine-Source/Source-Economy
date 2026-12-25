@@ -286,7 +286,7 @@ public final class EconomyMenus {
     private static final String[] Taxes_KINDS = com.minesource.economy.core.Taxes.KINDS;
 
     private void taxKind(Player p, String kind, Runnable back) {
-        new PagedMenu<BracketRow>(pl, p, "&6Impuesto " + kind, () -> pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM tax_brackets WHERE kind=? ORDER BY currency, CAST(min_amount AS REAL)",
+        new PagedMenu<BracketRow>(pl, p, "&6Impuesto " + kind, () -> pl.db().tx(tx -> Sql.list(tx, "SELECT * FROM tax_brackets WHERE kind=? ORDER BY currency, " + tx.dialect().castDecimal("min_amount"),
                 rs -> new BracketRow(rs.getLong("id"), rs.getString("kind"), rs.getString("currency"), Money.dec(rs.getString("min_amount"), BigDecimal.ZERO), Money.dec(rs.getString("rate"), BigDecimal.ZERO)), kind)),
                 b -> Items.of(Material.PAPER, "&eDesde " + b.min().toPlainString() + " &7-> &c" + b.rate().toPlainString() + "%", "&7Moneda: &f" + b.cur(), "&aClic izq: cambiar tasa", "&cClic der: eliminar"),
                 (b, ci) -> {
