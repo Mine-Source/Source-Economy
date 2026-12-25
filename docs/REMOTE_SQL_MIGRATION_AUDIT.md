@@ -400,7 +400,7 @@ El cierre estático cubre el ownership por UUID, bloqueo de identidad durante la
 Estado: **auditoría y endurecimiento inicial en curso; proveedores deshabilitados**.
 
 Hallazgos y cambios:
-- El catálogo SQLite contiene 69 CREATE TABLE, 33 ALTER TABLE, 70 índices, 93 triggers y 10 grupos de restricciones CHECK; el port requiere cubrir todos esos objetos, no solo adaptar consultas.
+- El catálogo SQLite contiene 70 CREATE TABLE, 33 ALTER TABLE, 70 índices, 93 triggers y 10 grupos de restricciones CHECK; el port requiere cubrir todos esos objetos, no solo adaptar consultas.
 - Migrations.runMigrations sigue rechazando MySQL/MariaDB. No existe todavía traductor completo ni journal recuperable para DDL no transaccional; el rechazo ahora explica explícitamente esos bloqueos.
 - SqlDialect.lower implementa plegado ASCII byte a byte con CAST AS BINARY y REPLACE, evitando el plegado Unicode de LOWER() que no coincide con SQLite NOCASE.
 - La auditoría MySQL/MariaDB limita las comprobaciones a tablas de Source Economy y ahora compara tipos, nulabilidad, defaults, AUTO_INCREMENT, claves primarias/UNIQUE, índices adicionales y acciones de claves foráneas.
@@ -408,6 +408,7 @@ Hallazgos y cambios:
 - Los índices únicos parciales encontrados usan predicados IS NOT NULL; su port debe conservar la semántica de múltiples valores NULL permitidos por índices UNIQUE, y verificarse por catálogo.
 
 Bloqueos restantes antes de habilitar:
+- Serialización de upgrades: `Migrations.run` solo adquiere un advisory lock de sesión para PostgreSQL. Antes de habilitar MySQL/MariaDB debe existir un lock de migración específico por motor (con adquisición no bloqueante, timeout, propietario de sesión y liberación segura), sin depender del lock de PostgreSQL ni de una transacción alrededor del DDL.
 - Traductor DDL completo para tablas, columnas, índices funcionales/descendentes y triggers; UPDATE OF requiere emulación segura.
 - Journal por sentencia para CREATE/ALTER/INDEX/TRIGGER, porque MySQL/MariaDB hacen commit implícito de DDL y no pueden reutilizar el journal transaccional SQLite/PostgreSQL.
 - Verificación exacta de expresiones CHECK, expresiones de índices y cuerpos de triggers en information_schema.
