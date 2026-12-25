@@ -11,9 +11,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * MySQL/MariaDB translation for the integrity-trigger subset of the SQLite
- * migration catalog. This class deliberately does not translate table/index
- * DDL yet; callers must reject any statement it does not explicitly handle.
+ * Fail-closed MySQL/MariaDB translation primitives for the Source Economy
+ * SQLite migration catalog. The table, column, index and trigger translators
+ * are intentionally narrow and are not startup-enabled until exact recovery
+ * inspection and journal integration are complete.
  */
 final class MySqlMigrationDialect {
     private static final Pattern TRIGGER = Pattern.compile(
