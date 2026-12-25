@@ -1203,6 +1203,28 @@ final class Migrations {
         }
     }
 
+    private static void verifyMySqlEmptyTargetBeforeBootstrap(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(
+                     "SELECT table_name,table_type FROM information_schema.tables WHERE table_schema=DATABASE() "
+                             + "AND table_name NOT IN ('meta','source_economy_migration_journal') LIMIT 1")) {
+            if (rs.next()) {
+                throw new SQLException("MySQL/MariaDB target schema is not empty but has no Source Economy "
+                        + "schema version; refusing to adopt existing object '" + rs.getString(1) + "'.");
+            }
+        }
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(
+                     "SELECT `key` FROM meta WHERE `key`<>'schema_version' LIMIT 1")) {
+            if (rs.next()) {
+                throw new SQLException("MySQL/MariaDB meta contains unrelated migration state without a schema "
+                        + "version; refusing to adopt key '" + rs.getString(1) + "'.");
+            }
+        } catch (java.sql.SQLSyntaxErrorException missingMeta) {
+            if (!"42S02".equals(missingMeta.getSQLState())) throw missingMeta;
+        }
+    }
+
     private static void rejectActiveClusterNodesBeforeMySqlUpgrade(Connection connection) throws SQLException {
         boolean clusterTableExists;
         try (java.sql.PreparedStatement statement = connection.prepareStatement(
