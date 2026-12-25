@@ -188,6 +188,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             verifyRequiredIndexes(connection, "SELECT table_name,index_name,MIN(non_unique) FROM information_schema.statistics "
                     + "WHERE table_schema=DATABASE() GROUP BY table_name,index_name");
             verifyMySqlUnexpectedIndexes(connection);
+            verifyMySqlIndexDefinitions(connection);
             verifyRequiredIndexColumns(connection, "SELECT table_name,index_name,seq_in_index,column_name "
                     + "FROM information_schema.statistics WHERE table_schema=DATABASE() "
                     + "ORDER BY table_name,index_name,seq_in_index");
@@ -479,6 +480,18 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
 
+
+
+    private void verifyMySqlIndexDefinitions(Connection connection) throws SQLException {
+        java.util.Map<String, MySqlMigrationDialect.IndexDefinition> expected =
+                Migrations.expectedMySqlIndexDefinitions();
+        for (MySqlMigrationDialect.IndexDefinition definition : expected.values()) {
+            if (!MySqlMigrationDialect.indexExistsAndMatches(connection, definition)) {
+                throw new SQLException(id() + " is missing required index '" + definition.name()
+                        + "' on table '" + definition.table() + "'.");
+            }
+        }
+    }
 
     private void verifyMySqlCheckConstraints(Connection connection) throws SQLException {
         java.util.Map<String, Migrations.CheckConstraint> expected = new java.util.HashMap<>();
