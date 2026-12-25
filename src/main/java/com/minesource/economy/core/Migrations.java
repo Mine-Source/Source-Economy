@@ -1203,6 +1203,27 @@ final class Migrations {
         }
     }
 
+    private static void rejectActiveClusterNodesBeforeMySqlUpgrade(Connection connection) throws SQLException {
+        boolean clusterTableExists;
+        try (java.sql.PreparedStatement statement = connection.prepareStatement(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?")) {
+            statement.setString(1, "cluster_nodes");
+            try (ResultSet rs = statement.executeQuery()) {
+                clusterTableExists = rs.next() && rs.getLong(1) > 0;
+            }
+        }
+        if (!clusterTableExists) return;
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery("SELECT server_id FROM cluster_nodes "
+                     + "WHERE state IN ('ONLINE','DRAINING') ORDER BY server_id LIMIT 1")) {
+            if (rs.next()) {
+                throw new SQLException("MySQL/MariaDB schema upgrade is blocked while cluster node '"
+                        + rs.getString(1) + "' is still marked ONLINE/DRAINING. Stop every Source Economy node "
+                        + "cleanly before upgrading the shared schema.");
+            }
+        }
+    }
+
     /**
      * Executes only a dialect with an explicit migration path. PostgreSQL receives
      * translated, fail-closed DDL; MySQL/MariaDB remain rejected until their
