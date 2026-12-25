@@ -1253,9 +1253,9 @@ final class Migrations {
      */
     private static void runMigrations(Db db, Connection c, SqlDialect dialect) throws SQLException {
         if (dialect != SqlDialect.SQLITE && dialect != SqlDialect.POSTGRESQL) {
-            throw new SQLException("MySQL/MariaDB providers are intentionally disabled: the complete DDL "
-                    + "translator, exact recovery inspectors, and journal/lock runner integration are not finished; "
-                    + "schema and runtime SQL parity is not certified. Refusing to modify the database.");
+            throw new SQLException("MySQL/MariaDB providers are intentionally disabled: the journal/lock runner "
+                    + "is not connected to startup, and full schema/runtime parity has not been verified on both engines. "
+                    + "Refusing to modify the database.");
         }
         Map<String, String> triggerTables = dialect == SqlDialect.POSTGRESQL
                 ? PostgreSqlMigrationDialect.collectTriggerTables(STEPS) : Map.of();
