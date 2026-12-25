@@ -342,6 +342,97 @@ final class MySqlMigrationDialect {
     }
 
 
+
+    static boolean checkConstraintExistsAndMatches(Connection connection, String table, String name,
+                                                    String sqliteExpression) throws SQLException {
+        if (table == null || !table.matches("[A-Za-z_][A-Za-z0-9_]*")
+                || name == null || !name.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            throw new SQLException("Invalid MySQL/MariaDB CHECK catalog identifier.");
+        }
+        String expected = normalizeCheckClause(translateCheckExpression(sqliteExpression));
+        String query = "SELECT tc.table_name,cc.check_clause FROM information_schema.table_constraints tc "
+                + "JOIN information_schema.check_constraints cc "
+                + "ON cc.constraint_schema=tc.constraint_schema AND cc.constraint_name=tc.constraint_name "
+                + "WHERE tc.constraint_schema=DATABASE() AND tc.constraint_type='CHECK' "
+                + "AND tc.table_name=? AND tc.constraint_name=?";
+        try (PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setString(1, table);
+            statement.setString(2, name);
+            try (ResultSet rs = statement.executeQuery()) {
+                if (!rs.next()) return false;
+                String actualTable = rs.getString(1);
+                String actual = normalizeCheckClause(rs.getString(2));
+                if (!table.equalsIgnoreCase(actualTable) || !expected.equals(actual)) {
+                    throw new SQLException("MySQL/MariaDB CHECK constraint '" + name
+                            + "' differs from the translated migration expression.");
+                }
+                if (rs.next()) throw new SQLException("Duplicate CHECK catalog rows for " + name + ".");
+                return true;
+            }
+        }
+    }
+
+    private static String normalizeCheckClause(String expression) throws SQLException {
+        if (expression == null || expression.isBlank()) {
+            throw new SQLException("MySQL/MariaDB returned an empty CHECK expression.");
+        }
+        String value = expression.trim();
+        while (hasSingleOuterParentheses(value)) value = value.substring(1, value.length() - 1).trim();
+        StringBuilder normalized = new StringBuilder(value.length());
+        boolean singleQuoted = false;
+        boolean doubleQuoted = false;
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (singleQuoted) {
+                normalized.append(ch);
+                if (ch == '\\'' && i + 1 < value.length() && value.charAt(i + 1) == '\\'') {
+                    normalized.append(value.charAt(++i));
+                } else if (ch == '\\'') singleQuoted = false;
+            } else if (doubleQuoted) {
+                normalized.append(ch);
+                if (ch == '"' && i + 1 < value.length() && value.charAt(i + 1) == '"') {
+                    normalized.append(value.charAt(++i));
+                } else if (ch == '"') doubleQuoted = false;
+            } else if (ch == '\\'') {
+                singleQuoted = true;
+                normalized.append(ch);
+            } else if (ch == '"') {
+                doubleQuoted = true;
+                normalized.append(ch);
+            } else if (!Character.isWhitespace(ch)) {
+                normalized.append(Character.toLowerCase(ch));
+            }
+        }
+        if (singleQuoted || doubleQuoted) throw new SQLException("Unbalanced quote in CHECK catalog expression.");
+        return normalized.toString();
+    }
+
+    private static boolean hasSingleOuterParentheses(String expression) {
+        if (expression.length() < 2 || expression.charAt(0) != '('
+                || expression.charAt(expression.length() - 1) != ')') return false;
+        int depth = 0;
+        boolean single = false;
+        boolean quoted = false;
+        for (int i = 0; i < expression.length(); i++) {
+            char ch = expression.charAt(i);
+            if (single) {
+                if (ch == '\\'' && i + 1 < expression.length() && expression.charAt(i + 1) == '\\'') i++;
+                else if (ch == '\\'') single = false;
+                continue;
+            }
+            if (quoted) {
+                if (ch == '"' && i + 1 < expression.length() && expression.charAt(i + 1) == '"') i++;
+                else if (ch == '"') quoted = false;
+                continue;
+            }
+            if (ch == '\\'') single = true;
+            else if (ch == '"') quoted = true;
+            else if (ch == '(') depth++;
+            else if (ch == ')' && --depth == 0 && i != expression.length() - 1) return false;
+        }
+        return depth == 0 && !single && !quoted;
+    }
+
     /**
      * Exact catalog check for the simple-column index subset emitted above.
      * Returns false only when the named index is absent; any shape mismatch is
