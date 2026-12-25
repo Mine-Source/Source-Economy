@@ -82,6 +82,12 @@ final class MySqlMigrationJournal {
     }
 
     static void ensureMetaTable(Connection connection) throws SQLException {
+        if (connection == null || connection.isClosed()) {
+            throw new SQLException("A live connection is required to create MySQL/MariaDB metadata.");
+        }
+        if (!connection.getAutoCommit()) {
+            throw new SQLException("MySQL/MariaDB metadata DDL requires auto-commit mode.");
+        }
         String collation = requiredBinaryNoPadCollation(connection);
         try (Statement statement = connection.createStatement()) {
             statement.execute("CREATE TABLE IF NOT EXISTS meta ("
