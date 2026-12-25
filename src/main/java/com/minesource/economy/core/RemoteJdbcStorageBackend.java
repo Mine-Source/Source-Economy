@@ -936,6 +936,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 }
                 continue;
             }
+            if (isImplicitForeignKeyIndex(table, name, columns)) continue;
             throw new SQLException(id() + " contains an unexpected index on plugin table " + table + "." + name + ".");
         }
         for (Migrations.KeyConstraint expected : expectedKeys) {
@@ -946,6 +947,15 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         + expected.table() + expected.columns() + ".");
             }
         }
+    }
+
+    private static boolean isImplicitForeignKeyIndex(String table, String name, List<String> columns) {
+        if (columns.size() != 1 || !name.equals(columns.get(0))) return false;
+        for (Migrations.ForeignKey foreignKey : Migrations.expectedForeignKeys()) {
+            if (foreignKey.table().equalsIgnoreCase(table)
+                    && foreignKey.column().equalsIgnoreCase(columns.get(0))) return true;
+        }
+        return false;
     }
 
     private void verifyPostgreSqlColumnTypes(Connection connection) throws SQLException {
