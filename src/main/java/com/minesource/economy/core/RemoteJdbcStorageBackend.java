@@ -817,9 +817,10 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     private void verifyMySqlColumnDefinitions(Connection connection) throws SQLException {
         record ActualColumn(String type, String columnType, boolean notNull, String defaultExpression, boolean identity) {}
         java.util.Map<String, java.util.Map<String, ActualColumn>> actual = new java.util.HashMap<>();
-        String query = "SELECT table_name,column_name,data_type,column_type,is_nullable,column_default,extra "
+        java.util.Map<String, java.util.List<String>> actualOrder = new java.util.HashMap<>();
+        String query = "SELECT table_name,column_name,data_type,column_type,is_nullable,column_default,extra,ordinal_position "
                 + "FROM information_schema.columns WHERE table_schema=DATABASE() "
-                + "AND table_name IN " + expectedPluginTableList();
+                + "AND table_name IN " + expectedPluginTableList() + " ORDER BY table_name,ordinal_position";
         try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
             while (rs.next()) {
                 String table = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
@@ -832,6 +833,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 boolean identity = extra != null && extra.toLowerCase(java.util.Locale.ROOT).contains("auto_increment");
                 actual.computeIfAbsent(table, ignored -> new java.util.HashMap<>())
                         .put(column, new ActualColumn(type, columnType, notNull, defaultExpression, identity));
+                actualOrder.computeIfAbsent(table, ignored -> new java.util.ArrayList<>()).add(column);
             }
         }
         java.util.Map<String, java.util.Map<String, Migrations.PostgreSqlColumnDefinition>> expected =
@@ -839,6 +841,11 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         for (java.util.Map.Entry<String, java.util.Map<String, Migrations.PostgreSqlColumnDefinition>> table
                 : expected.entrySet()) {
             java.util.Map<String, ActualColumn> actualColumns = actual.getOrDefault(table.getKey(), java.util.Map.of());
+            java.util.List<String> expectedOrder = new java.util.ArrayList<>(table.getValue().keySet());
+            java.util.List<String> foundOrder = actualOrder.getOrDefault(table.getKey(), java.util.List.of());
+            if (!expectedOrder.equals(foundOrder)) {
+                throw new SQLException(id() + " has incompatible column order for table " + table.getKey() + ".");
+            }
             for (java.util.Map.Entry<String, Migrations.PostgreSqlColumnDefinition> column : table.getValue().entrySet()) {
                 ActualColumn found = actualColumns.get(column.getKey());
                 Migrations.PostgreSqlColumnDefinition definition = column.getValue();
