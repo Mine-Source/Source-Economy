@@ -162,16 +162,22 @@ public final class Db {
     }
 
     public void open() throws Exception {
-        String provider = plugin.getConfig().getString("database.provider", "sqlite");
-        if (provider == null || !provider.trim().equalsIgnoreCase("sqlite")) {
-            throw new IllegalStateException("database.provider currently supports only 'sqlite'. "
-                    + "Shared SQL providers remain disabled until dialect migrations are complete.");
+        String configuredProvider = plugin.getConfig().getString("database.provider", "sqlite");
+        String provider = configuredProvider == null ? "sqlite"
+                : configuredProvider.trim().toLowerCase(java.util.Locale.ROOT);
+        if (!java.util.Set.of("sqlite", "mysql", "mariadb").contains(provider)) {
+            throw new IllegalStateException("Unsupported database.provider '" + provider
+                    + "'. Supported providers are sqlite, mysql and mariadb.");
         }
-        File dir = new File(plugin.getDataFolder(), "data");
-        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
-            throw new SQLException("Could not create database directory: " + dir);
+        if ("sqlite".equals(provider)) {
+            File dir = new File(plugin.getDataFolder(), "data");
+            if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
+                throw new SQLException("Could not create database directory: " + dir);
+            }
+            file = new File(dir, "economy.db");
+        } else {
+            file = null;
         }
-        file = new File(dir, "economy.db");
         backend = StorageBackends.create(plugin);
         jdbcDriver = backend.driver();
         plugin.getLogger().info("Storage backend: " + backend.id() + " ("
@@ -187,6 +193,7 @@ public final class Db {
             }
             backend.initialize(opened, synchronous);
             backend.configure(opened, false);
+            backend.verifyMigrationCapabilities(opened);
             Migrations.run(this, opened, backend.dialect());
             backend.verifySchema(opened);
         } catch (Exception | Error startupFailure) {
@@ -201,7 +208,7 @@ public final class Db {
         }
     }
 
-    /** Whether startup completed and the SQLite connection is still usable. */
+    /** Whether startup completed and the storage connection is still usable. */
     public boolean isOpen() {
         Connection current = conn;
         try { return current != null && !current.isClosed(); }
