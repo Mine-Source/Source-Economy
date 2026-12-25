@@ -505,30 +505,37 @@ final class MySqlMigrationDialect {
         while (hasSingleOuterParentheses(value)) value = value.substring(1, value.length() - 1).trim();
         StringBuilder normalized = new StringBuilder(value.length());
         boolean singleQuoted = false;
-        boolean doubleQuoted = false;
+        char identifierQuote = 0;
         for (int i = 0; i < value.length(); i++) {
             char ch = value.charAt(i);
             if (singleQuoted) {
                 normalized.append(ch);
-                if (ch == '\\'' && i + 1 < value.length() && value.charAt(i + 1) == '\\'') {
+                if (ch == '\'' && i + 1 < value.length() && value.charAt(i + 1) == '\'') {
                     normalized.append(value.charAt(++i));
-                } else if (ch == '\\'') singleQuoted = false;
-            } else if (doubleQuoted) {
-                normalized.append(ch);
-                if (ch == '"' && i + 1 < value.length() && value.charAt(i + 1) == '"') {
-                    normalized.append(value.charAt(++i));
-                } else if (ch == '"') doubleQuoted = false;
-            } else if (ch == '\\'') {
+                } else if (ch == '\'') singleQuoted = false;
+            } else if (identifierQuote != 0) {
+                if (ch == identifierQuote) {
+                    if (i + 1 < value.length() && value.charAt(i + 1) == identifierQuote) {
+                        normalized.append(Character.toLowerCase(ch));
+                        i++;
+                    } else {
+                        identifierQuote = 0;
+                    }
+                } else {
+                    normalized.append(Character.toLowerCase(ch));
+                }
+            } else if (ch == '\'') {
                 singleQuoted = true;
                 normalized.append(ch);
-            } else if (ch == '"') {
-                doubleQuoted = true;
-                normalized.append(ch);
+            } else if (ch == '`' || ch == '"') {
+                identifierQuote = ch;
             } else if (!Character.isWhitespace(ch)) {
                 normalized.append(Character.toLowerCase(ch));
             }
         }
-        if (singleQuoted || doubleQuoted) throw new SQLException("Unbalanced quote in CHECK catalog expression.");
+        if (singleQuoted || identifierQuote != 0) {
+            throw new SQLException("Unbalanced quote in CHECK catalog expression.");
+        }
         return normalized.toString();
     }
 
