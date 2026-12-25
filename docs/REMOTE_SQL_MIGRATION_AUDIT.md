@@ -418,6 +418,8 @@ Bloqueos restantes antes de habilitar:
 
 MySQL y MariaDB permanecen deshabilitados hasta cerrar estos puntos. No se ejecutaron pruebas, compilaciones ni simulaciones.
 
+El contrato detallado de journal, recuperación ante caídas, inspección de catálogo y criterios de activación queda documentado en [MYSQL_MARIADB_MIGRATION_RECOVERY.md](MYSQL_MARIADB_MIGRATION_RECOVERY.md). Es una especificación de implementación, no un journal ya implementado ni una certificación de compatibilidad.
+
 
 ### Corrección del inventario de tablas para el port MySQL/MariaDB
 
