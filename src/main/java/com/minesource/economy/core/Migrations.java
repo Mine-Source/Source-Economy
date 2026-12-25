@@ -1277,32 +1277,46 @@ final class Migrations {
 
     private static void verifyMySqlEmptyTargetBeforeBootstrap(Connection connection) throws SQLException {
         boolean metaExists;
+        boolean journalExists;
         try (Statement statement = connection.createStatement();
              ResultSet rs = statement.executeQuery(
-                     "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='meta'")) {
-            metaExists = rs.next();
-        }
-        String excluded = metaExists
-                ? "AND table_name NOT IN ('meta','source_economy_migration_journal') "
-                : "AND table_name<>'meta' ";
-        try (Statement statement = connection.createStatement();
-             ResultSet rs = statement.executeQuery(
-                     "SELECT table_name,table_type FROM information_schema.tables WHERE table_schema=DATABASE() "
-                             + excluded + "LIMIT 1")) {
-            if (rs.next()) {
-                throw new SQLException("MySQL/MariaDB target schema is not empty but has no Source Economy "
-                        + "schema version; refusing to adopt existing object '" + rs.getString(1) + "'.");
+                     "SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE()")) {
+            java.util.Set<String> names = new java.util.HashSet<>();
+            while (rs.next()) names.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+            metaExists = names.contains("meta");
+            journalExists = names.contains("source_economy_migration_journal");
+            java.util.Set<String> allowed = metaExists && journalExists
+                    ? expectedTableNames().stream().map(name -> name.toLowerCase(java.util.Locale.ROOT))
+                            .collect(java.util.stream.Collectors.toSet())
+                    : java.util.Set.of();
+            for (String name : names) {
+                if ("meta".equals(name) || "source_economy_migration_journal".equals(name)) continue;
+                if (!allowed.contains(name)) {
+                    throw new SQLException("MySQL/MariaDB target schema is not an empty or recoverable bootstrap; "
+                            + "unexpected object '" + name + "'.");
+                }
+                boolean firstVersionHasDml = java.util.Arrays.stream(STEPS[0])
+                        .anyMatch(sql -> sql.matches("(?is)^\\s*(?:INSERT|UPDATE|DELETE)\\b[\\s\\S]*$"));
+                if (!firstVersionHasDml) {
+                    try (Statement count = connection.createStatement();
+                         ResultSet rows = count.executeQuery("SELECT COUNT(*) FROM `" + name + "`")) {
+                        if (rows.next() && rows.getLong(1) != 0) {
+                            throw new SQLException("MySQL/MariaDB bootstrap table '" + name
+                                    + "' contains data without an applied schema version.");
+                        }
+                    }
+                }
             }
         }
-        try (Statement statement = connection.createStatement();
-             ResultSet rs = statement.executeQuery(
-                     "SELECT `key` FROM meta WHERE `key`<>'schema_version' LIMIT 1")) {
-            if (rs.next()) {
-                throw new SQLException("MySQL/MariaDB meta contains unrelated migration state without a schema "
-                        + "version; refusing to adopt key '" + rs.getString(1) + "'.");
+        if (metaExists) {
+            try (Statement statement = connection.createStatement();
+                 ResultSet rs = statement.executeQuery(
+                         "SELECT `key` FROM meta WHERE `key`<>'schema_version' LIMIT 1")) {
+                if (rs.next()) {
+                    throw new SQLException("MySQL/MariaDB meta contains unrelated migration state without a schema "
+                            + "version; refusing to adopt key '" + rs.getString(1) + "'.");
+                }
             }
-        } catch (java.sql.SQLSyntaxErrorException missingMeta) {
-            if (!"42S02".equals(missingMeta.getSQLState())) throw missingMeta;
         }
     }
 
