@@ -14,8 +14,8 @@ import java.util.regex.Pattern;
 /**
  * Fail-closed MySQL/MariaDB translation primitives for the Source Economy
  * SQLite migration catalog. The table, column, index and trigger translators
- * are intentionally narrow and are not startup-enabled until exact recovery
- * inspection and journal integration are complete.
+ * are intentionally narrow; unsupported syntax fails before bootstrap DDL.
+ * Server certification still requires the final MySQL and MariaDB integration runs.
  */
 final class MySqlMigrationDialect {
     private static final Pattern TRIGGER = Pattern.compile(
