@@ -1116,6 +1116,28 @@ final class Migrations {
         return definitions;
     }
 
+    /**
+     * Immutable per-version MySQL/MariaDB execution plan. Statement keys are
+     * positional and stable; every statement must have an explicit translator
+     * and recovery policy before a future runner may execute the plan.
+     */
+    static List<MySqlMigrationJournal.PlannedStatement> mySqlMigrationPlan(int version)
+            throws SQLException {
+        if (version < 1 || version > STEPS.length) {
+            throw new SQLException("Unsupported MySQL/MariaDB migration version: " + version);
+        }
+        String[] source = STEPS[version - 1];
+        List<MySqlMigrationJournal.PlannedStatement> plan = new java.util.ArrayList<>(source.length);
+        for (int ordinal = 0; ordinal < source.length; ordinal++) {
+            String sql = source[ordinal];
+            MySqlMigrationJournal.RecoveryPolicy policy =
+                    MySqlMigrationDialect.recoveryPolicyForStatement(sql);
+            plan.add(new MySqlMigrationJournal.PlannedStatement(
+                    "v" + version + ":s" + ordinal, sql, policy));
+        }
+        return List.copyOf(plan);
+    }
+
     static int currentVersion() { return STEPS.length; }
 
     /** Legacy SQLite entry point retained for existing migration callers. */
