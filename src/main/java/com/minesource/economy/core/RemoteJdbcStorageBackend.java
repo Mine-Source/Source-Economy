@@ -179,6 +179,13 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
 
     void verifyMigrationCapabilities(Connection connection) throws SQLException {
         java.sql.DatabaseMetaData metadata = connection.getMetaData();
+        String productName = metadata.getDatabaseProductName() == null ? ""
+                : metadata.getDatabaseProductName().toLowerCase(java.util.Locale.ROOT);
+        if (dialect() == SqlDialect.MYSQL && (!productName.contains("mysql") || productName.contains("mariadb"))
+                || dialect() == SqlDialect.MARIADB && !productName.contains("mariadb")) {
+            throw new SQLException(id() + " is connected to an unexpected database product: "
+                    + metadata.getDatabaseProductName() + ".");
+        }
         int major = metadata.getDatabaseMajorVersion();
         int minor = metadata.getDatabaseMinorVersion();
         int patch = metadata.getDatabaseProductVersion() == null ? 0
