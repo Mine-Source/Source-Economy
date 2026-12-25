@@ -200,6 +200,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                     + "FROM information_schema.key_column_usage k "
                     + "WHERE k.constraint_schema=DATABASE() AND k.referenced_table_schema=DATABASE() AND k.referenced_table_name IS NOT NULL");
             verifyMySqlForeignKeyActions(connection);
+            verifyMySqlTriggers(connection);
         } else if (dialect() == SqlDialect.POSTGRESQL) {
             verifySelectedCatalog(connection, "SELECT current_schema()");
             verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
@@ -473,6 +474,32 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             if (pluginTables.contains(table) && !expectedKeys.contains(key)) {
                 throw new SQLException(id() + " contains an unexpected foreign key on plugin table: " + key + ".");
             }
+        }
+    }
+
+
+    private void verifyMySqlTriggers(Connection connection) throws SQLException {
+        java.util.Map<String, String> expected = MySqlMigrationDialect.collectTriggerStatements(Migrations.steps());
+        java.util.Set<String> remaining = new java.util.HashSet<>(expected.keySet());
+        String query = "SELECT trigger_name,event_object_table FROM information_schema.triggers "
+                + "WHERE trigger_schema=DATABASE() AND event_object_table IN " + expectedPluginTableList();
+        try (Statement statement = connection.createStatement(); java.sql.ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String name = rs.getString(1);
+                String table = rs.getString(2);
+                String definition = expected.get(name);
+                if (definition == null) {
+                    throw new SQLException(id() + " contains unexpected trigger '" + name
+                            + "' on plugin table '" + table + "'.");
+                }
+                if (!MySqlMigrationDialect.triggerExistsAndMatches(connection, definition)) {
+                    throw new SQLException(id() + " is missing or has a divergent trigger '" + name + "'.");
+                }
+                remaining.remove(name);
+            }
+        }
+        if (!remaining.isEmpty()) {
+            throw new SQLException(id() + " is missing required MySQL/MariaDB triggers: " + remaining + ".");
         }
     }
 
