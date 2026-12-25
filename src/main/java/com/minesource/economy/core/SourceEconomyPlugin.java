@@ -234,11 +234,13 @@ public class SourceEconomyPlugin extends JavaPlugin {
         IntegrityAuditor.start(this);
         track(Tasks.timer(1200L, 1200L, db::logQueueHealth));
 
-        if (getConfig().getBoolean("database.backup.enabled", true)) {
+        if (getConfig().getBoolean("database.backup.enabled", true) && db.supportsFileBackup()) {
             long hours = Math.max(1, getConfig().getLong("database.backup.interval-hours", 6));
             long ticks = hours * 60L * 60L * 20L;
             track(Tasks.timer(ticks, ticks, () -> db.backup("economy")));
             db.backup("economy-startup");
+        } else if (getConfig().getBoolean("database.backup.enabled", true)) {
+            getLogger().info("Local file backups are unavailable for the selected remote SQL provider; use native database backups.");
         }
         getLogger().info("Source Economy enabled (" + modules.size() + " modules, MC " + Compat.version() + ")");
     }
@@ -258,7 +260,7 @@ public class SourceEconomyPlugin extends JavaPlugin {
             cluster = null;
         }
         if (db != null) {
-            if (getConfig().getBoolean("database.backup.on-shutdown", false)) {
+            if (getConfig().getBoolean("database.backup.on-shutdown", false) && db.supportsFileBackup()) {
                 try { db.backup("economy-shutdown").get(30, java.util.concurrent.TimeUnit.SECONDS); } catch (Exception e) { getLogger().warning("Backup de apagado falló: " + e); }
             }
             db.shutdown();
