@@ -61,12 +61,33 @@ final class MySqlMigrationJournal {
 
     private MySqlMigrationJournal() {}
 
+    private static String requiredBinaryNoPadCollation(Connection connection) throws SQLException {
+        String query = "SELECT collation_name FROM information_schema.collations "
+                + "WHERE character_set_name='utf8mb4' AND RIGHT(LOWER(collation_name),4)='_bin' "
+                + "AND UPPER(pad_attribute)='NO PAD' "
+                + "ORDER BY CASE WHEN collation_name='utf8mb4_0900_bin' THEN 0 "
+                + "WHEN collation_name='utf8mb4_nopad_bin' THEN 1 ELSE 2 END LIMIT 1";
+        try (Statement statement = connection.createStatement(); ResultSet rs = statement.executeQuery(query)) {
+            if (!rs.next()) {
+                throw new SQLException("MySQL/MariaDB requires an available utf8mb4 binary NO PAD collation "
+                        + "for migration metadata; refusing to create journal tables.");
+            }
+            String collation = rs.getString(1);
+            if (collation == null || !collation.matches("[A-Za-z0-9_]{1,64}")) {
+                throw new SQLException("Server returned an invalid utf8mb4 binary NO PAD collation name.");
+            }
+            if (rs.next()) throw new SQLException("Server returned an ambiguous binary NO PAD collation selection.");
+            return collation;
+        }
+    }
+
     static void ensureMetaTable(Connection connection) throws SQLException {
+        String collation = requiredBinaryNoPadCollation(connection);
         try (Statement statement = connection.createStatement()) {
             statement.execute("CREATE TABLE IF NOT EXISTS meta ("
                     + "`key` VARCHAR(191) NOT NULL PRIMARY KEY,"
                     + "value LONGTEXT NULL"
-                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=" + collation");
         }
         try (PreparedStatement query = connection.prepareStatement(
                 "SELECT ENGINE FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='meta'");
@@ -214,6 +235,7 @@ final class MySqlMigrationJournal {
     }
 
     private static void ensureJournal(Connection connection) throws SQLException {
+        String collation = requiredBinaryNoPadCollation(connection);
         boolean previousAutoCommit = connection.getAutoCommit();
         if (!previousAutoCommit) {
             throw new SQLException("MySQL/MariaDB migration journal requires auto-commit mode between DDL statements.");
