@@ -65,7 +65,7 @@ final class MySqlMigrationJournal {
         try (Statement statement = connection.createStatement()) {
             statement.execute("CREATE TABLE IF NOT EXISTS meta ("
                     + "`key` VARCHAR(191) NOT NULL PRIMARY KEY,"
-                    + "value LONGTEXT NOT NULL"
+                    + "value LONGTEXT NULL"
                     + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin");
         }
         try (PreparedStatement query = connection.prepareStatement(
@@ -287,7 +287,9 @@ final class MySqlMigrationJournal {
                     String type = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
                     long length = rs.getLong(3);
                     if (!rs.wasNull()) type += ":" + length;
-                    if (!"NO".equalsIgnoreCase(rs.getString(4))) {
+                    boolean nullableMetaValue = "meta".equalsIgnoreCase(table)
+                            && "value".equalsIgnoreCase(rs.getString(1));
+                    if (!"NO".equalsIgnoreCase(rs.getString(4)) && !nullableMetaValue) {
                         throw new SQLException("MySQL/MariaDB " + table + "." + rs.getString(1)
                                 + " must be NOT NULL for durable migration metadata.");
                     }
