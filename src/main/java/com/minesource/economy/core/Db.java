@@ -147,6 +147,11 @@ public final class Db {
                 }, new ThreadPoolExecutor.AbortPolicy());
     }
 
+    public boolean supportsFileBackup() {
+        StorageBackend current = backend;
+        return current != null && current.supportsFileBackup();
+    }
+
     public File backupDir() {
         File d = new File(plugin.getDataFolder(), "backups");
         if (!d.isDirectory() && !d.mkdirs() && !d.isDirectory()) {
