@@ -153,12 +153,14 @@ final class MySqlMigrationDialect {
     }
 
     private static String translateCondition(String condition, String triggerName) throws SQLException {
-        if (condition.matches("(?is).*\\bGLOB\\b.*")) {
-            throw new SQLException("SQLite GLOB trigger predicates need an explicit MySQL/MariaDB regex mapping: "
-                    + triggerName);
+        if (condition.matches("(?is).*\\bGLOB\\b.*")
+                || condition.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*")) {
+            throw new SQLException("SQLite GLOB/NOCASE trigger predicates need an explicit byte-equivalent "
+                    + "MySQL/MariaDB mapping: " + triggerName);
         }
         String translated = PostgreSqlMigrationDialect.translateCheckExpression(condition);
         translated = translated.replaceAll("(?i)COLLATE\\s+\"C\"", "COLLATE utf8mb4_bin");
+        translated = translated.replaceAll("(?i)AS\\s+DOUBLE\\s+PRECISION\\)", "AS DOUBLE)");
         Matcher distinct = DISTINCT_IDENTIFIERS.matcher(translated);
         StringBuffer output = new StringBuffer();
         while (distinct.find()) {
