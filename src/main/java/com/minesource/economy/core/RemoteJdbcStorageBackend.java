@@ -727,15 +727,15 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
     private void verifyTransactionalStorageEngines(Connection connection) throws SQLException {
-        String sql = "SELECT table_name, engine FROM information_schema.tables "
+        String sql = "SELECT table_name, engine, row_format FROM information_schema.tables "
                 + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE' "
                 + "AND table_name IN " + expectedPluginTableList() + " "
-                + "AND (engine IS NULL OR UPPER(engine)<>'INNODB') LIMIT 1";
+                + "AND (engine IS NULL OR UPPER(engine)<>'INNODB' OR UPPER(row_format)<>'DYNAMIC') LIMIT 1";
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery(sql)) {
             if (rs.next()) {
-                throw new SQLException(id() + " requires InnoDB for every economy table; "
-                        + rs.getString(1) + " uses " + rs.getString(2) + ".");
+                throw new SQLException(id() + " requires InnoDB with ROW_FORMAT=DYNAMIC for every economy table; "
+                        + rs.getString(1) + " uses " + rs.getString(2) + "/" + rs.getString(3) + ".");
             }
         }
     }
@@ -834,7 +834,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         && isExpectedIndexedTextColumn(table.getKey(), column.getKey());
                 boolean incompatibleTextShape = "text".equals(definition.type())
                         && (indexedText
-                            ? !"varchar".equals(found.type()) || !mysqlVarcharLengthAtLeast(found.columnType(), 191)
+                            ? !"varchar".equals(found.type()) || !mysqlVarcharLengthAtLeast(found.columnType(), 254)
                             : !"longtext".equals(found.type()));
                 if (!mysqlTypeMatches(definition.type(), found.type())
                         || found.columnType().contains("unsigned") || incompatibleTextShape) {
