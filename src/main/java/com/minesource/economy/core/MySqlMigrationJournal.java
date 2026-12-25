@@ -1,0 +1,242 @@
+package com.minesource.economy.core;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.HexFormat;
+import java.util.List;
+
+/**
+ * Durable per-statement journal for MySQL-family DDL migrations.
+ *
+ * <p>MySQL and MariaDB may implicitly commit DDL. This journal therefore
+ * commits its state transitions independently of the DDL statement. It is
+ * intentionally not called by startup until a complete dialect translator
+ * and an exact catalog inspector are available.</p>
+ */
+final class MySqlMigrationJournal {
+    private static final String TABLE = "source_economy_migration_journal";
+
+    enum ObjectState {
+        PRESENT,
+        ABSENT,
+        UNKNOWN
+    }
+
+    enum RecoveryPolicy {
+        /** DDL whose postcondition can be inspected exactly in information_schema. */
+        INSPECT_OBJECT,
+        /** Deterministic DML that is safe to execute again after an uncertain outcome. */
+        RETRY_IDEMPOTENT,
+        /** No automatic recovery is safe. */
+        MANUAL_ONLY
+    }
+
+    record PlannedStatement(String key, String sql, RecoveryPolicy recoveryPolicy) {
+        PlannedStatement {
+            if (key == null || !key.matches("[A-Za-z0-9_.:-]{1,128}")) {
+                throw new IllegalArgumentException("Invalid migration statement key.");
+            }
+            if (sql == null || sql.isBlank() || sql.indexOf('\0') >= 0) {
+                throw new IllegalArgumentException("Migration SQL must be a non-empty statement.");
+            }
+            if (recoveryPolicy == null) throw new IllegalArgumentException("Recovery policy is required.");
+        }
+    }
+
+    @FunctionalInterface
+    interface Inspector {
+        ObjectState inspect(Connection connection, PlannedStatement statement) throws SQLException;
+    }
+
+    @FunctionalInterface
+    interface Executor {
+        void execute(Connection connection, PlannedStatement statement) throws SQLException;
+    }
+
+    private MySqlMigrationJournal() {}
+
+    /**
+     * Executes one migration version in order. The caller must already hold
+     * MySqlMigrationLock on this exact physical connection.
+     */
+    static void executeVersion(Connection connection, int migrationVersion,
+                               List<PlannedStatement> statements,
+                               Inspector inspector, Executor executor) throws SQLException {
+        if (connection == null || connection.isClosed()) {
+            throw new SQLException("A live connection is required for the migration journal.");
+        }
+        if (migrationVersion < 1 || statements == null || inspector == null || executor == null) {
+            throw new IllegalArgumentException("Invalid migration journal execution arguments.");
+        }
+        ensureJournal(connection);
+        for (int ordinal = 0; ordinal < statements.size(); ordinal++) {
+            PlannedStatement planned = statements.get(ordinal);
+            String hash = sha256(planned.sql());
+            JournalRow row = readRow(connection, migrationVersion, ordinal);
+            if (row != null && (!row.key().equals(planned.key()) || !row.hash().equals(hash))) {
+                throw new SQLException("Migration journal fingerprint mismatch at version "
+                        + migrationVersion + ", statement " + ordinal + "; refusing to rewrite history.");
+            }
+            if (row != null && "APPLIED".equals(row.state())) {
+                ObjectState state = inspector.inspect(connection, planned);
+                if (planned.recoveryPolicy() == RecoveryPolicy.INSPECT_OBJECT && state != ObjectState.PRESENT) {
+                    throw new SQLException("Previously applied migration object is missing or unverifiable: "
+                            + planned.key() + " (" + state + ").");
+                }
+                continue;
+            }
+            if (row != null && !"PENDING".equals(row.state()) && !"RUNNING".equals(row.state())) {
+                throw new SQLException("Unknown migration journal state '" + row.state()
+                        + "' for " + planned.key() + ".");
+            }
+
+            boolean recovering = row != null && "RUNNING".equals(row.state());
+            if (recovering) {
+                ObjectState state = inspector.inspect(connection, planned);
+                if (state == ObjectState.PRESENT
+                        && planned.recoveryPolicy() == RecoveryPolicy.INSPECT_OBJECT) {
+                    markApplied(connection, migrationVersion, ordinal);
+                    continue;
+                }
+                if (state == ObjectState.UNKNOWN
+                        || planned.recoveryPolicy() == RecoveryPolicy.MANUAL_ONLY) {
+                    throw new SQLException("Migration statement has an ambiguous prior outcome and requires "
+                            + "operator recovery: " + planned.key() + ".");
+                }
+            }
+
+            if (row == null) insertPending(connection, migrationVersion, ordinal, planned.key(), hash);
+            markRunning(connection, migrationVersion, ordinal);
+            try {
+                executor.execute(connection, planned);
+                if (planned.recoveryPolicy() == RecoveryPolicy.INSPECT_OBJECT) {
+                    ObjectState state = inspector.inspect(connection, planned);
+                    if (state != ObjectState.PRESENT) {
+                        throw new SQLException("DDL postcondition was not verified for " + planned.key()
+                                + " (inspection=" + state + ").");
+                    }
+                }
+                markApplied(connection, migrationVersion, ordinal);
+            } catch (SQLException | RuntimeException | Error failure) {
+                recordFailure(connection, migrationVersion, ordinal, failure);
+                throw failure;
+            }
+        }
+    }
+
+    private static void ensureJournal(Connection connection) throws SQLException {
+        boolean previousAutoCommit = connection.getAutoCommit();
+        if (!previousAutoCommit) {
+            throw new SQLException("MySQL/MariaDB migration journal requires auto-commit mode between DDL statements.");
+        }
+        String ddl = "CREATE TABLE IF NOT EXISTS " + TABLE + " ("
+                + "migration_id INT NOT NULL,"
+                + "statement_no INT NOT NULL,"
+                + "statement_key VARCHAR(128) NOT NULL,"
+                + "statement_hash CHAR(64) NOT NULL,"
+                + "state VARCHAR(16) NOT NULL,"
+                + "started_at BIGINT NOT NULL DEFAULT 0,"
+                + "completed_at BIGINT NOT NULL DEFAULT 0,"
+                + "attempts INT NOT NULL DEFAULT 0,"
+                + "last_error_code VARCHAR(64) NOT NULL DEFAULT '',"
+                + "last_error_message VARCHAR(1000) NOT NULL DEFAULT '',"
+                + "PRIMARY KEY (migration_id,statement_no),"
+                + "UNIQUE KEY uq_source_economy_migration_statement_key (statement_key)"
+                + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin";
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(ddl);
+        }
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT ENGINE FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?")) {
+            query.setString(1, TABLE);
+            try (ResultSet rs = query.executeQuery()) {
+                if (!rs.next() || !"InnoDB".equalsIgnoreCase(rs.getString(1))) {
+                    throw new SQLException("Migration journal must exist as an InnoDB table.");
+                }
+            }
+        }
+    }
+
+    private record JournalRow(String key, String hash, String state) {}
+
+    private static JournalRow readRow(Connection connection, int version, int ordinal) throws SQLException {
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT statement_key,statement_hash,state FROM " + TABLE
+                        + " WHERE migration_id=? AND statement_no=?")) {
+            query.setInt(1, version);
+            query.setInt(2, ordinal);
+            try (ResultSet rs = query.executeQuery()) {
+                return rs.next() ? new JournalRow(rs.getString(1), rs.getString(2), rs.getString(3)) : null;
+            }
+        }
+    }
+
+    private static void insertPending(Connection connection, int version, int ordinal,
+                                      String key, String hash) throws SQLException {
+        try (PreparedStatement insert = connection.prepareStatement(
+                "INSERT INTO " + TABLE + "(migration_id,statement_no,statement_key,statement_hash,state) "
+                        + "VALUES(?,?,?,?, 'PENDING')")) {
+            insert.setInt(1, version);
+            insert.setInt(2, ordinal);
+            insert.setString(3, key);
+            insert.setString(4, hash);
+            if (insert.executeUpdate() != 1) throw new SQLException("Could not persist PENDING migration journal row.");
+        }
+    }
+
+    private static void markRunning(Connection connection, int version, int ordinal) throws SQLException {
+        try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE " + TABLE + " SET state='RUNNING',started_at=?,completed_at=0,"
+                        + "attempts=attempts+1,last_error_code='',last_error_message='' "
+                        + "WHERE migration_id=? AND statement_no=? AND state IN ('PENDING','RUNNING')")) {
+            update.setLong(1, System.currentTimeMillis());
+            update.setInt(2, version);
+            update.setInt(3, ordinal);
+            if (update.executeUpdate() != 1) throw new SQLException("Could not transition migration journal row to RUNNING.");
+        }
+    }
+
+    private static void markApplied(Connection connection, int version, int ordinal) throws SQLException {
+        try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE " + TABLE + " SET state='APPLIED',completed_at=?,last_error_code='',last_error_message='' "
+                        + "WHERE migration_id=? AND statement_no=? AND state IN ('RUNNING','APPLIED')")) {
+            update.setLong(1, System.currentTimeMillis());
+            update.setInt(2, version);
+            update.setInt(3, ordinal);
+            if (update.executeUpdate() != 1) throw new SQLException("Could not persist APPLIED migration journal state.");
+        }
+    }
+
+    private static void recordFailure(Connection connection, int version, int ordinal, Throwable failure) {
+        try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE " + TABLE + " SET last_error_code=?,last_error_message=? "
+                        + "WHERE migration_id=? AND statement_no=? AND state='RUNNING'")) {
+            String code = failure instanceof SQLException sqlFailure
+                    ? Integer.toString(sqlFailure.getErrorCode()) : failure.getClass().getSimpleName();
+            String message = failure.getMessage() == null ? "" : failure.getMessage();
+            update.setString(1, code.substring(0, Math.min(64, code.length())));
+            update.setString(2, message.substring(0, Math.min(1000, message.length())));
+            update.setInt(3, version);
+            update.setInt(4, ordinal);
+            update.executeUpdate();
+        } catch (SQLException journalFailure) {
+            failure.addSuppressed(journalFailure);
+        }
+    }
+
+    private static String sha256(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is required by the Java runtime.", impossible);
+        }
+    }
+}
