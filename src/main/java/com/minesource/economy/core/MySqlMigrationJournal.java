@@ -104,8 +104,9 @@ final class MySqlMigrationJournal {
                     markApplied(connection, migrationVersion, ordinal);
                     continue;
                 }
-                if (state == ObjectState.UNKNOWN
-                        || planned.recoveryPolicy() == RecoveryPolicy.MANUAL_ONLY) {
+                if (planned.recoveryPolicy() == RecoveryPolicy.MANUAL_ONLY
+                        || (state == ObjectState.UNKNOWN
+                        && planned.recoveryPolicy() != RecoveryPolicy.RETRY_IDEMPOTENT)) {
                     throw new SQLException("Migration statement has an ambiguous prior outcome and requires "
                             + "operator recovery: " + planned.key() + ".");
                 }
