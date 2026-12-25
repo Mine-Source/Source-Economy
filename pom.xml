@@ -47,8 +47,7 @@
       <version>6.1.3</version>
       <scope>test</scope>
     </dependency>
-    <!-- Shared SQL JDBC drivers are packaged for the forthcoming dialect-aware providers.
-         StorageBackends deliberately keeps them disabled until migrations are fully ported. -->
+    <!-- JDBC drivers for the opt-in MySQL/MariaDB providers; PostgreSQL remains disabled. -->
     <dependency>
       <groupId>com.mysql</groupId>
       <artifactId>mysql-connector-j</artifactId>
