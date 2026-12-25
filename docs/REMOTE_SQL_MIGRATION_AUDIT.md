@@ -415,3 +415,10 @@ Bloqueos restantes antes de habilitar:
 - Paridad de todas las consultas runtime y acciones FK con la semántica SQLite.
 
 MySQL y MariaDB permanecen deshabilitados hasta cerrar estos puntos. No se ejecutaron pruebas, compilaciones ni simulaciones.
+
+
+### Corrección del inventario de tablas para el port MySQL/MariaDB
+
+La relectura directa de `Migrations.java` en el HEAD auditado confirma **70 sentencias CREATE TABLE en total: 68 con IF NOT EXISTS y 2 sin esa cláusula**, para 70 nombres de tabla distintos en el catálogo. Una frase anterior de esta auditoría indicaba 69 CREATE TABLE; ese total era incorrecto y queda sustituido por el conteo 70. Los demás conteos estructurales del inventario se mantienen: 70 índices, 33 ALTER TABLE y 93 definiciones de triggers.
+
+Este ajuste es importante para MySQL/MariaDB: el traductor no puede considerarse completo hasta cubrir las 70 tablas y las 33 alteraciones históricas en orden de versión, tanto en instalación vacía como en upgrades. El conteo no implica que ya exista una representación DDL compatible ni que las migraciones puedan ejecutarse en esos motores. Los proveedores siguen rechazados antes de tocar la base de datos.
