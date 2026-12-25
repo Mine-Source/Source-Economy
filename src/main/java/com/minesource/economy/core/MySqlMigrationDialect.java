@@ -1149,6 +1149,7 @@ final class MySqlMigrationDialect {
                     String actualColumnType = rs.getString(3).toLowerCase(java.util.Locale.ROOT);
                     String expectedType = expected.type().toLowerCase(java.util.Locale.ROOT);
                     boolean typeMatches = expectedType.equals(actualType)
+                            && !actualColumnType.contains("unsigned")
                             && (!expectedType.startsWith("varchar(")
                                 || expectedType.equals(actualColumnType));
                     boolean notNull = "NO".equalsIgnoreCase(rs.getString(4));
@@ -1255,8 +1256,9 @@ final class MySqlMigrationDialect {
     }
 
     private static String foreignKeyActionCode(String action) throws SQLException {
-        if (action == null || "NO ACTION".equalsIgnoreCase(action) || "RESTRICT".equalsIgnoreCase(action)) return "a";
+        if (action == null || "NO ACTION".equalsIgnoreCase(action)) return "a";
         return switch (normalize(action)) {
+            case "RESTRICT" -> "r";
             case "CASCADE" -> "c";
             case "SET NULL" -> "n";
             case "SET DEFAULT" -> throw new SQLException("SET DEFAULT foreign keys are not supported.");
@@ -1324,7 +1326,7 @@ final class MySqlMigrationDialect {
         }
         String translated = translateColumnType(table, column, alter.group(3), options);
         translated = translateColumnCheck(table, column, translated, new java.util.HashMap<>());
-        if (!columnDefinitionMatches(connection, table, column, translated, Set.of())) {
+        if (!columnDefinitionMatches(connection, table, column, translated, java.util.Set.of())) {
             throw new SQLException("MySQL/MariaDB ALTER column definition differs for " + table + "." + column + ".");
         }
         if (targetTable != null) {
