@@ -285,6 +285,58 @@ final class MySqlMigrationDialect {
                 List.copyOf(columns));
     }
 
+
+    /**
+     * Exact catalog check for the simple-column index subset emitted above.
+     * Returns false only when the named index is absent; any shape mismatch is
+     * an error so journal recovery cannot mistake a same-name object for success.
+     */
+    static boolean indexExistsAndMatches(Connection connection, IndexDefinition expected) throws SQLException {
+        String query = "SELECT table_name, non_unique, seq_in_index, column_name, collation, index_type "
+                + "FROM information_schema.statistics WHERE table_schema=DATABASE() AND index_name=? "
+                + "ORDER BY seq_in_index";
+        try (PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setString(1, expected.name());
+            try (ResultSet rs = statement.executeQuery()) {
+                int position = 0;
+                while (rs.next()) {
+                    if (!expected.table().equalsIgnoreCase(rs.getString("table_name"))) {
+                        throw new SQLException("Index '" + expected.name() + "' exists on unexpected table.");
+                    }
+                    if ((rs.getInt("non_unique") == 0) != expected.unique()) {
+                        throw new SQLException("Index '" + expected.name() + "' has unexpected uniqueness.");
+                    }
+                    if (!"BTREE".equalsIgnoreCase(rs.getString("index_type"))) {
+                        throw new SQLException("Index '" + expected.name() + "' uses an unexpected index type.");
+                    }
+                    if (position >= expected.columns().size()) {
+                        throw new SQLException("Index '" + expected.name() + "' has extra key columns.");
+                    }
+                    String actualColumn = rs.getString("column_name");
+                    String actualDirection = rs.getString("collation");
+                    String expectedColumn = expected.columns().get(position);
+                    Matcher expectedPart = INDEX_COLUMN.matcher(expectedColumn);
+                    if (!expectedPart.matches() || actualColumn == null
+                            || !expectedPart.group(1).equalsIgnoreCase(actualColumn)) {
+                        throw new SQLException("Index '" + expected.name() + "' key column "
+                                + (position + 1) + " does not match.");
+                    }
+                    String direction = expectedPart.group(2);
+                    String expectedDirection = direction == null || "ASC".equalsIgnoreCase(direction) ? "A" : "D";
+                    if (!expectedDirection.equalsIgnoreCase(actualDirection == null ? "" : actualDirection)) {
+                        throw new SQLException("Index '" + expected.name() + "' key direction does not match.");
+                    }
+                    position++;
+                }
+                if (position == 0) return false;
+                if (position != expected.columns().size()) {
+                    throw new SQLException("Index '" + expected.name() + "' is missing key columns.");
+                }
+                return true;
+            }
+        }
+    }
+
     private static String normalize(String value) {
         return value.replaceAll("\\s+", " ").trim().toUpperCase(java.util.Locale.ROOT);
     }
