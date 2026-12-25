@@ -1091,12 +1091,10 @@ final class MySqlMigrationDialect {
     }
 
 
-    private record ColumnContract(String name, String type, boolean notNull,
-                                  String defaultExpression, boolean identity) {}
     private record CheckContract(String name, String expression) {}
 
     private static boolean createTableExistsAndMatches(Connection connection, Matcher create) throws SQLException {
-        String table = create.group(2);
+        String table = create.group(2).toLowerCase(java.util.Locale.ROOT);
         if (!tableExists(connection, table)) return false;
         String collation = requiredBinaryNoPadCollation(connection);
         try (PreparedStatement query = connection.prepareStatement(
@@ -1113,90 +1111,73 @@ final class MySqlMigrationDialect {
         }
 
         List<String> definitions = splitDefinitions(create.group(3));
-        List<ColumnContract> expectedColumns = new java.util.ArrayList<>();
-        java.util.Set<String> primaryColumns = new java.util.HashSet<>();
+        java.util.Set<String> requiredColumns = new java.util.HashSet<>();
         for (String definition : definitions) {
-            String trimmed = definition.trim();
-            if (trimmed.matches("(?is)^(?:PRIMARY\\s+KEY)\\b[\\s\\S]*$")) {
-                Matcher keys = Pattern.compile("(?is)^PRIMARY\\s+KEY\\s*\\(([^)]*)\\)$").matcher(trimmed);
-                if (!keys.matches()) throw new SQLException("Unsupported primary-key definition: " + trimmed);
-                for (String key : keys.group(1).split(",")) primaryColumns.add(key.trim().toLowerCase(java.util.Locale.ROOT));
-            }
+            Matcher column = COLUMN_PREFIX.matcher(definition.trim());
+            if (column.matches()) requiredColumns.add(column.group(1).toLowerCase(java.util.Locale.ROOT));
         }
-        for (String definition : definitions) {
-            String trimmed = definition.trim();
-            if (trimmed.matches("(?is)^(?:PRIMARY\\s+KEY)\\b[\\s\\S]*$")) {
-                // Primary-key columns were collected before parsing nullability.
-            } else if (trimmed.matches("(?is)^UNIQUE\\b[\\s\\S]*$")) {
-                // The exact unique-key signature is checked through information_schema below.
-            } else if (TABLE_REFERENCE.matcher(trimmed).matches()) {
-                // Foreign keys are checked as a separate exact catalog set below.
-            } else if (trimmed.matches("(?is)^(?:CONSTRAINT\\s+\\w+\\s+)?CHECK\\b[\\s\\S]*$")) {
-                throw new SQLException("Table-level CHECK constraints are not supported.");
-            } else {
-                Matcher column = COLUMN_PREFIX.matcher(trimmed);
-                if (!column.matches()) throw new SQLException("Unsupported column definition: " + trimmed);
-                String name = column.group(1);
-                String type = column.group(2);
-                String options = column.group(3);
-                Matcher reference = INLINE_REFERENCE.matcher(options);
-                if (reference.find()) options = reference.replaceFirst("").trim();
-                String translated = translateColumnType(table, name, type, options);
-                String mappedType = translated.split("\\s+", 3)[1];
-                boolean notNull = options.matches("(?is).*\\bNOT\\s+NULL\\b.*")
-                        || options.matches("(?is).*\\bPRIMARY\\s+KEY\\b.*")
-                        || primaryColumns.contains(name.toLowerCase(java.util.Locale.ROOT));
-                boolean identity = options.matches("(?is).*\\bAUTOINCREMENT\\b.*");
-                String defaultValue = extractMySqlDefault(options);
-                expectedColumns.add(new ColumnContract(name, mappedType, notNull, defaultValue, identity));
-            }
-        }
-        Map<String, ColumnContract> expectedByName = new java.util.LinkedHashMap<>();
-        for (ColumnContract column : expectedColumns) expectedByName.put(column.name().toLowerCase(java.util.Locale.ROOT), column);
-        Map<String, ColumnContract> actualByName = new java.util.HashMap<>();
-        try (PreparedStatement query = connection.prepareStatement(
-                "SELECT column_name,data_type,column_type,is_nullable,column_default,extra,collation_name "
-                        + "FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=?")) {
-            query.setString(1, table);
-            try (ResultSet rs = query.executeQuery()) {
-                while (rs.next()) {
-                    String name = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
-                    ColumnContract expected = expectedByName.get(name);
-                    if (expected == null) throw new SQLException("MySQL/MariaDB table " + table
-                            + " contains an unexpected column " + name + ".");
-                    String actualType = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
-                    String actualColumnType = rs.getString(3).toLowerCase(java.util.Locale.ROOT);
-                    String expectedType = expected.type().toLowerCase(java.util.Locale.ROOT);
+        Map<String, Migrations.PostgreSqlColumnDefinition> expectedAll =
+                Migrations.expectedPostgreSqlColumnDefinitions().get(table);
+        if (expectedAll == null) throw new SQLException("No expected MySQL/MariaDB column catalog for " + table + ".");
+        java.util.Set<String> actualColumns = new java.util.HashSet<>();
+        for (Map.Entry<String, Migrations.PostgreSqlColumnDefinition> entry : expectedAll.entrySet()) {
+            String name = entry.getKey().toLowerCase(java.util.Locale.ROOT);
+            Migrations.PostgreSqlColumnDefinition expected = entry.getValue();
+            String expectedType = mysqlTypeForCatalog(table, name, expected.type());
+            if (!columnExists(connection, table, name)) continue;
+            try (PreparedStatement query = connection.prepareStatement(
+                    "SELECT data_type,column_type,is_nullable,column_default,extra,collation_name "
+                            + "FROM information_schema.columns WHERE table_schema=DATABASE() "
+                            + "AND table_name=? AND column_name=?")) {
+                query.setString(1, table);
+                query.setString(2, name);
+                try (ResultSet rs = query.executeQuery()) {
+                    if (!rs.next()) throw new SQLException("Column disappeared during MySQL schema inspection: "
+                            + table + "." + name + ".");
+                    String actualType = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                    String actualColumnType = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
                     boolean typeMatches = expectedType.equals(actualType)
                             && !actualColumnType.contains("unsigned")
-                            && (!expectedType.startsWith("varchar(")
-                                || expectedType.equals(actualColumnType));
-                    boolean notNull = "NO".equalsIgnoreCase(rs.getString(4));
-                    boolean identity = rs.getString(6) != null
-                            && rs.getString(6).toLowerCase(java.util.Locale.ROOT).contains("auto_increment");
+                            && (!expectedType.startsWith("varchar(") || expectedType.equals(actualColumnType));
+                    boolean notNull = "NO".equalsIgnoreCase(rs.getString(3));
+                    boolean identity = rs.getString(5) != null
+                            && rs.getString(5).toLowerCase(java.util.Locale.ROOT).contains("auto_increment");
                     if (!typeMatches || notNull != expected.notNull() || identity != expected.identity()
                             || !normalizeMySqlDefault(expected.defaultExpression(), expectedType)
-                                    .equals(normalizeMySqlDefault(rs.getString(5), expectedType))) {
+                                    .equals(normalizeMySqlDefault(rs.getString(4), expectedType))) {
                         throw new SQLException("MySQL/MariaDB column definition mismatch for "
-                                + table + "." + name + ": expected " + expected + ".");
+                                + table + "." + name + ".");
                     }
                     boolean textual = expectedType.startsWith("varchar(") || expectedType.endsWith("text");
-                    if (textual && !collation.equalsIgnoreCase(rs.getString(7))) {
+                    if (textual && !collation.equalsIgnoreCase(rs.getString(6))) {
                         throw new SQLException("MySQL/MariaDB column " + table + "." + name
                                 + " does not use the table's binary NO PAD collation.");
                     }
-                    actualByName.put(name, expected);
+                    actualColumns.add(name);
                 }
             }
         }
-        if (!actualByName.keySet().equals(expectedByName.keySet())) {
-            throw new SQLException("MySQL/MariaDB table " + table + " has missing columns.");
+        if (!actualColumns.containsAll(requiredColumns)) {
+            java.util.Set<String> missing = new java.util.HashSet<>(requiredColumns);
+            missing.removeAll(actualColumns);
+            throw new SQLException("MySQL/MariaDB table " + table + " is missing columns from its CREATE TABLE: "
+                    + missing + ".");
         }
 
         verifyCreateTableKeys(connection, table);
         verifyCreateTableForeignKeys(connection, table, definitions);
         verifyCreateTableChecks(connection, table, definitions);
         return true;
+    }
+
+    private static String mysqlTypeForCatalog(String table, String column, String sourceType) throws SQLException {
+        return switch (sourceType.toLowerCase(java.util.Locale.ROOT)) {
+            case "text" -> isIndexedTextColumn(table, column) ? "varchar(191)" : "longtext";
+            case "bigint" -> "bigint";
+            case "double precision" -> "double";
+            default -> throw new SQLException("Unsupported MySQL/MariaDB catalog type for "
+                    + table + "." + column + ": " + sourceType + ".");
+        };
     }
 
     private static void verifyCreateTableKeys(Connection connection, String table) throws SQLException {
