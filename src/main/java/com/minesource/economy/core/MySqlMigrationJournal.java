@@ -75,6 +75,8 @@ final class MySqlMigrationJournal {
                 throw new SQLException("MySQL/MariaDB migration metadata table must use InnoDB.");
             }
         }
+        verifyColumns(connection, "meta", java.util.Map.of("key", "varchar:191", "value", "longtext"));
+        verifyIndex(connection, "meta", "PRIMARY", List.of("key"), true);
     }
 
     static int readSchemaVersion(Connection connection) throws SQLException {
@@ -241,6 +243,14 @@ final class MySqlMigrationJournal {
                 }
             }
         }
+        verifyColumns(connection, TABLE, java.util.Map.of(
+                "migration_id", "int", "statement_no", "int", "statement_key", "varchar:128",
+                "statement_hash", "char:64", "state", "varchar:16", "started_at", "bigint",
+                "completed_at", "bigint", "attempts", "int", "last_error_code", "varchar:64",
+                "last_error_message", "varchar:1000"));
+        verifyIndex(connection, TABLE, "PRIMARY", List.of("migration_id", "statement_no"), true);
+        verifyIndex(connection, TABLE, "uq_source_economy_migration_statement_key",
+                List.of("statement_key"), true);
     }
 
     private static void validateVersionRows(Connection connection, int version, int statementCount)
@@ -259,6 +269,57 @@ final class MySqlMigrationJournal {
                     expectedOrdinal++;
                 }
             }
+        }
+    }
+
+    private static void verifyColumns(Connection connection, String table,
+                                       java.util.Map<String, String> expected) throws SQLException {
+        java.util.Map<String, String> actual = new java.util.HashMap<>();
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT column_name,data_type,character_maximum_length FROM information_schema.columns "
+                        + "WHERE table_schema=DATABASE() AND table_name=?")) {
+            query.setString(1, table);
+            try (ResultSet rs = query.executeQuery()) {
+                while (rs.next()) {
+                    String type = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
+                    long length = rs.getLong(3);
+                    if (!rs.wasNull()) type += ":" + length;
+                    actual.put(rs.getString(1).toLowerCase(java.util.Locale.ROOT), type);
+                }
+            }
+        }
+        java.util.Map<String, String> normalizedExpected = new java.util.HashMap<>();
+        expected.forEach((name, type) -> normalizedExpected.put(name.toLowerCase(java.util.Locale.ROOT), type));
+        if (!actual.equals(normalizedExpected)) {
+            throw new SQLException("MySQL/MariaDB " + table + " table columns differ from the required journal shape: "
+                    + "expected " + normalizedExpected + " but found " + actual + ".");
+        }
+    }
+
+    private static void verifyIndex(Connection connection, String table, String index,
+                                    List<String> expectedColumns, boolean expectedUnique) throws SQLException {
+        java.util.List<String> actualColumns = new java.util.ArrayList<>();
+        Boolean unique = null;
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT column_name,non_unique FROM information_schema.statistics "
+                        + "WHERE table_schema=DATABASE() AND table_name=? AND index_name=? "
+                        + "ORDER BY seq_in_index")) {
+            query.setString(1, table);
+            query.setString(2, index);
+            try (ResultSet rs = query.executeQuery()) {
+                while (rs.next()) {
+                    actualColumns.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+                    boolean currentUnique = rs.getInt(2) == 0;
+                    if (unique != null && unique != currentUnique) {
+                        throw new SQLException("Inconsistent uniqueness metadata for " + table + "." + index + ".");
+                    }
+                    unique = currentUnique;
+                }
+            }
+        }
+        if (!expectedColumns.equals(actualColumns) || unique == null || unique != expectedUnique) {
+            throw new SQLException("MySQL/MariaDB " + table + " index " + index
+                    + " differs from its required definition.");
         }
     }
 
