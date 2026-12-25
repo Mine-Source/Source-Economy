@@ -1145,12 +1145,71 @@ final class Migrations {
         run(db, c, SqlDialect.SQLITE);
     }
 
+    private static void runMySqlMigrations(Connection connection) throws SQLException {
+        if (connection == null || connection.isClosed() || !connection.getAutoCommit()) {
+            throw new SQLException("MySQL/MariaDB migrations require a live auto-commit connection.");
+        }
+        try (MySqlMigrationLock ignored = MySqlMigrationLock.acquire(connection, 30)) {
+            boolean metaExists;
+            try (PreparedStatement query = connection.prepareStatement(
+                    "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='meta'");
+                 ResultSet rs = query.executeQuery()) {
+                metaExists = rs.next();
+            }
+
+            int currentVersion;
+            if (metaExists) {
+                currentVersion = MySqlMigrationJournal.readSchemaVersion(connection);
+                if (currentVersion == 0) verifyMySqlEmptyTargetBeforeBootstrap(connection);
+            } else {
+                verifyMySqlEmptyTargetBeforeBootstrap(connection);
+                currentVersion = 0;
+            }
+            if (currentVersion < 0 || currentVersion > STEPS.length) {
+                throw new SQLException("Unsupported MySQL/MariaDB schema version " + currentVersion
+                        + "; this plugin supports versions 0.." + STEPS.length + ".");
+            }
+
+            boolean journalExists;
+            try (PreparedStatement query = connection.prepareStatement(
+                    "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() "
+                            + "AND table_name='source_economy_migration_journal'");
+                 ResultSet rs = query.executeQuery()) {
+                journalExists = rs.next();
+            }
+            if (currentVersion > 0 && !journalExists) {
+                throw new SQLException("MySQL/MariaDB schema_version is present but its durable migration journal "
+                        + "is missing. Refusing an unsafe upgrade.");
+            }
+            if (currentVersion > 0 && currentVersion < STEPS.length) {
+                rejectActiveClusterNodesBeforeMySqlUpgrade(connection);
+            }
+
+            MySqlMigrationJournal.ensureMetaTable(connection);
+            MySqlMigrationJournal.ensureJournal(connection);
+            MySqlMigrationJournal.validateCatalogBounds(connection, STEPS.length);
+            Map<String, String> triggerTables = expectedTriggerTables();
+            for (int version = currentVersion + 1; version <= STEPS.length; version++) {
+                List<MySqlMigrationJournal.PlannedStatement> plan = mySqlMigrationPlan(version);
+                MySqlMigrationJournal.executeVersion(connection, version, plan,
+                        MySqlMigrationDialect::inspectObject,
+                        (jdbc, statement) -> MySqlMigrationDialect.executePlannedStatement(
+                                jdbc, statement, triggerTables));
+                MySqlMigrationJournal.advanceSchemaVersion(connection, version - 1, version);
+            }
+        }
+    }
+
     /**
      * Serializes PostgreSQL startup/migrations across nodes. A session advisory lock
      * remains held across the per-version commits and is released automatically if
      * the JDBC session is lost.
      */
     static void run(Db db, Connection c, SqlDialect dialect) throws SQLException {
+        if (dialect == SqlDialect.MYSQL || dialect == SqlDialect.MARIADB) {
+            runMySqlMigrations(c);
+            return;
+        }
         if (dialect != SqlDialect.POSTGRESQL) {
             runMigrations(db, c, dialect);
             return;
