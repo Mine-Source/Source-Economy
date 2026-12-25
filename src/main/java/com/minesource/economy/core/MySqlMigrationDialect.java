@@ -174,6 +174,7 @@ final class MySqlMigrationDialect {
         glob.appendTail(globbed);
         translated = globbed.toString();
         translated = translated.replaceAll("(?i)AS\\s+DOUBLE\\s+PRECISION\\)", "AS DOUBLE)");
+        translated = translated.replaceAll("(?i)\\bLENGTH\\s*\\(", "CHAR_LENGTH(");
         Matcher distinct = DISTINCT_IDENTIFIERS.matcher(translated);
         StringBuffer output = new StringBuffer();
         while (distinct.find()) {
