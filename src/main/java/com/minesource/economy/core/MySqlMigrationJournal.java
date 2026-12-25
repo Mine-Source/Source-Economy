@@ -97,6 +97,7 @@ final class MySqlMigrationJournal {
             }
         }
         verifyColumns(connection, "meta", java.util.Map.of("key", "varchar:191", "value", "longtext"));
+        verifyTextCollation(connection, "meta", collation);
         verifyIndex(connection, "meta", "PRIMARY", List.of("key"), true);
         verifyNoUnexpectedIndexes(connection, "meta", List.of("PRIMARY"));
     }
@@ -271,6 +272,7 @@ final class MySqlMigrationJournal {
                 "statement_hash", "char:64", "state", "varchar:16", "started_at", "bigint",
                 "completed_at", "bigint", "attempts", "int", "last_error_code", "varchar:64",
                 "last_error_message", "varchar:1000"));
+        verifyTextCollation(connection, TABLE, collation);
         verifyIndex(connection, TABLE, "PRIMARY", List.of("migration_id", "statement_no"), true);
         verifyIndex(connection, TABLE, "uq_source_economy_migration_statement_key",
                 List.of("statement_key"), true);
@@ -295,6 +297,28 @@ final class MySqlMigrationJournal {
                 }
             }
         }
+    }
+
+    private static void verifyTextCollation(Connection connection, String table, String expected)
+            throws SQLException {
+        String query = "SELECT column_name,collation_name FROM information_schema.columns "
+                + "WHERE table_schema=DATABASE() AND table_name=? AND collation_name IS NOT NULL";
+        int checked = 0;
+        try (PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setString(1, table);
+            try (ResultSet rs = statement.executeQuery()) {
+                while (rs.next()) {
+                    checked++;
+                    if (!expected.equalsIgnoreCase(rs.getString(2))) {
+                        throw new SQLException("MySQL/MariaDB " + table + "." + rs.getString(1)
+                                + " uses collation " + rs.getString(2) + "; expected binary NO PAD "
+                                + expected + ".");
+                    }
+                }
+            }
+        }
+        if (checked == 0) throw new SQLException("MySQL/MariaDB " + table
+                + " has no character columns to validate for binary NO PAD collation.");
     }
 
     private static void verifyColumns(Connection connection, String table,
