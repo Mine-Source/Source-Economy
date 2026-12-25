@@ -687,6 +687,40 @@ final class MySqlMigrationDialect {
 
 
     /**
+     * Exact recovery inspection for objects whose full shape is represented by
+     * an existing catalog contract. Table/column DDL remains UNKNOWN until its
+     * complete column and constraint inspector is supplied.
+     */
+    static MySqlMigrationJournal.ObjectState inspectObject(
+            Connection connection, MySqlMigrationJournal.PlannedStatement planned) throws SQLException {
+        String sql = planned.sql();
+        Matcher trigger = TRIGGER.matcher(sql);
+        if (trigger.matches()) {
+            return triggerExistsAndMatches(connection, sql)
+                    ? MySqlMigrationJournal.ObjectState.PRESENT : MySqlMigrationJournal.ObjectState.ABSENT;
+        }
+        Matcher drop = DROP_TRIGGER.matcher(sql);
+        if (drop.matches()) {
+            try (PreparedStatement query = connection.prepareStatement(
+                    "SELECT 1 FROM information_schema.triggers "
+                            + "WHERE trigger_schema=DATABASE() AND trigger_name=?")) {
+                query.setString(1, drop.group(1));
+                try (ResultSet rs = query.executeQuery()) {
+                    return rs.next() ? MySqlMigrationJournal.ObjectState.ABSENT
+                            : MySqlMigrationJournal.ObjectState.PRESENT;
+                }
+            }
+        }
+        Matcher index = INDEX.matcher(sql);
+        if (index.matches()) {
+            IndexDefinition definition = parseIndexDefinition(sql);
+            return indexExistsAndMatches(connection, definition)
+                    ? MySqlMigrationJournal.ObjectState.PRESENT : MySqlMigrationJournal.ObjectState.ABSENT;
+        }
+        return MySqlMigrationJournal.ObjectState.UNKNOWN;
+    }
+
+    /**
      * Explicitly translates the finite set of data migrations in STEPS. The
      * two historical backfills are made retry-safe because MySQL DDL/DML and
      * journal state cannot share one atomic transaction.
