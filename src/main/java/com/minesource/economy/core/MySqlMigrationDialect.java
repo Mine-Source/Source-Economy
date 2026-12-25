@@ -612,6 +612,279 @@ final class MySqlMigrationDialect {
         }
     }
 
+
+    private static final Pattern CREATE_TABLE = Pattern.compile(
+            "^\\s*CREATE\\s+TABLE(\\s+IF\\s+NOT\\s+EXISTS)?\\s+"
+                    + "([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([\\s\\S]*)\\)\\s*;?\\s*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern ALTER_ADD_COLUMN = Pattern.compile(
+            "^\\s*ALTER\\s+TABLE\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+ADD\\s+COLUMN\\s+"
+                    + "([A-Za-z_][A-Za-z0-9_]*)\\s+(TEXT|INTEGER|REAL)\\b([\\s\\S]*)$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern COLUMN_PREFIX = Pattern.compile(
+            "^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s+(TEXT|INTEGER|REAL)\\b([\\s\\S]*)$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern INLINE_REFERENCE = Pattern.compile(
+            "(?is)\\s+REFERENCES\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*"
+                    + "\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)"
+                    + "(?:\\s+ON\\s+DELETE\\s+(NO\\s+ACTION|RESTRICT|CASCADE|SET\\s+NULL|SET\\s+DEFAULT))?"
+                    + "(?:\\s+ON\\s+UPDATE\\s+(NO\\s+ACTION|RESTRICT|CASCADE|SET\\s+NULL|SET\\s+DEFAULT))?",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern TABLE_REFERENCE = Pattern.compile(
+            "(?is)^\\s*(?:CONSTRAINT\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+)?FOREIGN\\s+KEY\\s*"
+                    + "\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)\\s+REFERENCES\\s+"
+                    + "([A-Za-z_][A-Za-z0-9_]*)\\s*\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)"
+                    + "(?:\\s+ON\\s+DELETE\\s+(NO\\s+ACTION|RESTRICT|CASCADE|SET\\s+NULL|SET\\s+DEFAULT))?"
+                    + "(?:\\s+ON\\s+UPDATE\\s+(NO\\s+ACTION|RESTRICT|CASCADE|SET\\s+NULL|SET\\s+DEFAULT))?\\s*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern CHECK_CLAUSE = Pattern.compile("(?is)\\bCHECK\\s*\\(");
+    private static final Pattern NAMED_CHECK = Pattern.compile(
+            "(?is)\\bCONSTRAINT\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+CHECK\\s*\\(");
+
+    /**
+     * Translates one catalog statement into one or more MySQL/MariaDB statements.
+     * Unknown DDL is rejected; it is never forwarded as if SQLite syntax were portable.
+     */
+    static List<String> translateStatement(String sql, Map<String, String> triggerTables) throws SQLException {
+        Matcher trigger = TRIGGER.matcher(sql);
+        if (trigger.matches()) return translateTriggerStatement(sql);
+        Matcher dropTrigger = DROP_TRIGGER.matcher(sql);
+        if (dropTrigger.matches()) return translateTriggerStatement(sql);
+        Matcher create = CREATE_TABLE.matcher(sql);
+        if (create.matches()) return List.of(translateCreateTable(sql, create));
+        Matcher alter = ALTER_ADD_COLUMN.matcher(sql);
+        if (alter.matches()) return List.of(translateAlterAddColumn(sql, alter));
+        Matcher index = INDEX.matcher(sql);
+        if (index.matches()) return List.of(translateIndexStatement(sql));
+        if (sql.matches("(?is)^\\s*(?:CREATE|ALTER|DROP)\\b[\\s\\S]*$")) {
+            throw new SQLException("Unsupported MySQL/MariaDB migration DDL; refusing unsafe passthrough: " + sql);
+        }
+        if (sql.matches("(?is).*\\b(?:AUTOINCREMENT|GLOB|RAISE\\s*\\(|COLLATE\\s+NOCASE|sqlite_master|sqlite_sequence)\\b.*")) {
+            throw new SQLException("SQLite-only syntax remains in MySQL/MariaDB migration statement: " + sql);
+        }
+        return List.of(sql);
+    }
+
+    private static String translateCreateTable(String source, Matcher match) throws SQLException {
+        String table = match.group(2);
+        List<String> definitions = splitDefinitions(match.group(3));
+        List<String> translated = new java.util.ArrayList<>();
+        List<String> foreignKeys = new java.util.ArrayList<>();
+        Map<String, Integer> generatedChecks = new java.util.HashMap<>();
+        for (String raw : definitions) {
+            String definition = raw.trim();
+            if (definition.matches("(?is)^(?:PRIMARY\\s+KEY|UNIQUE)\\b[\\s\\S]*$")) {
+                translated.add(definition);
+                continue;
+            }
+            Matcher tableForeign = TABLE_REFERENCE.matcher(definition);
+            if (tableForeign.matches()) {
+                String name = tableForeign.group(1);
+                String column = tableForeign.group(2);
+                String targetTable = tableForeign.group(3);
+                String targetColumn = tableForeign.group(4);
+                String delete = tableForeign.group(5);
+                String update = tableForeign.group(6);
+                foreignKeys.add(foreignKeyClause(table, name, column, targetTable, targetColumn, delete, update));
+                continue;
+            }
+            if (definition.matches("(?is)^(?:CONSTRAINT\\s+\\w+\\s+)?CHECK\\b[\\s\\S]*$")) {
+                throw new SQLException("Table-level CHECK constraints require an explicit MySQL mapping: " + definition);
+            }
+            Matcher column = COLUMN_PREFIX.matcher(definition);
+            if (!column.matches()) {
+                throw new SQLException("Unsupported MySQL/MariaDB table column definition: " + definition);
+            }
+            String columnName = column.group(1);
+            String type = column.group(2);
+            String options = column.group(3);
+            Matcher reference = INLINE_REFERENCE.matcher(options);
+            String targetTable = null, targetColumn = null, delete = null, update = null;
+            if (reference.find()) {
+                targetTable = reference.group(1);
+                targetColumn = reference.group(2);
+                delete = reference.group(3);
+                update = reference.group(4);
+                options = reference.replaceFirst("").trim();
+            }
+            String translatedColumn = translateColumnType(table, columnName, type, options);
+            translatedColumn = translateColumnCheck(table, columnName, translatedColumn, generatedChecks);
+            translated.add(translatedColumn);
+            if (targetTable != null) {
+                foreignKeys.add(foreignKeyClause(table, null, columnName, targetTable, targetColumn, delete, update));
+            }
+        }
+        translated.addAll(foreignKeys);
+        return "CREATE TABLE" + (match.group(1) == null ? "" : " IF NOT EXISTS") + " " + table
+                + " (" + String.join(", ", translated) + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+    }
+
+    private static String translateAlterAddColumn(String source, Matcher match) throws SQLException {
+        String table = match.group(1);
+        String column = match.group(2);
+        String type = match.group(3);
+        String options = match.group(4);
+        Matcher reference = INLINE_REFERENCE.matcher(options);
+        String targetTable = null, targetColumn = null, delete = null, update = null;
+        if (reference.find()) {
+            targetTable = reference.group(1);
+            targetColumn = reference.group(2);
+            delete = reference.group(3);
+            update = reference.group(4);
+            options = reference.replaceFirst("").trim();
+        }
+        String translatedColumn = translateColumnType(table, column, type, options);
+        translatedColumn = translateColumnCheck(table, column, translatedColumn, new java.util.HashMap<>());
+        StringBuilder ddl = new StringBuilder("ALTER TABLE ").append(table)
+                .append(" ADD COLUMN ").append(translatedColumn);
+        if (targetTable != null) {
+            ddl.append(", ADD ").append(foreignKeyClause(table, null, column, targetTable,
+                    targetColumn, delete, update));
+        }
+        return ddl.toString();
+    }
+
+    private static String translateColumnType(String table, String column, String sourceType, String options)
+            throws SQLException {
+        String type;
+        switch (sourceType.toUpperCase(java.util.Locale.ROOT)) {
+            case "INTEGER" -> type = "BIGINT";
+            case "REAL" -> type = "DOUBLE";
+            case "TEXT" -> type = isIndexedTextColumn(table, column) ? "VARCHAR(191)" : "LONGTEXT";
+            default -> throw new SQLException("Unsupported SQLite column type " + sourceType + " on " + table + "." + column);
+        }
+        String result = column + " " + type + " " + options.trim();
+        if (result.matches("(?is).*\\bAUTOINCREMENT\\b.*")) {
+            if (!"INTEGER".equalsIgnoreCase(sourceType)
+                    || !result.matches("(?is).*\\bPRIMARY\\s+KEY\\b.*")) {
+                throw new SQLException("AUTO_INCREMENT requires an INTEGER PRIMARY KEY: " + table + "." + column);
+            }
+            result = result.replaceAll("(?i)\\bAUTOINCREMENT\\b", "AUTO_INCREMENT");
+        }
+        if ("LONGTEXT".equals(type)) {
+            result = result.replaceAll("(?is)\\bDEFAULT\\s+('(?:''|[^'])*')", "DEFAULT ($1)");
+        }
+        if (result.matches("(?is).*\\bON\\s+CONFLICT\\b.*")) {
+            throw new SQLException("SQLite conflict clauses are unsupported in MySQL column DDL: " + table + "." + column);
+        }
+        return result.trim();
+    }
+
+    private static String translateColumnCheck(String table, String column, String definition,
+                                               Map<String, Integer> generatedChecks) throws SQLException {
+        Matcher check = CHECK_CLAUSE.matcher(definition);
+        if (!check.find()) return definition;
+        int open = definition.indexOf('(', check.start());
+        int close = matchingParen(definition, open);
+        if (close < 0) throw new SQLException("Unbalanced CHECK expression on " + table + "." + column);
+        String expression = definition.substring(open + 1, close);
+        String translated = translateCheckExpression(expression);
+        String prefix = definition.substring(0, check.start()).trim();
+        String suffix = definition.substring(close + 1).trim();
+        Matcher named = NAMED_CHECK.matcher(definition);
+        String name;
+        if (named.find()) {
+            name = named.group(1);
+            prefix = prefix.replaceFirst("(?is)\\bCONSTRAINT\\s+" + Pattern.quote(name) + "\\s*$", "").trim();
+        } else {
+            String key = table.toLowerCase(java.util.Locale.ROOT) + "." + column.toLowerCase(java.util.Locale.ROOT);
+            int number = generatedChecks.merge(key, 1, Integer::sum) - 1;
+            name = table + "_" + column + "_check" + (number == 0 ? "" : number);
+        }
+        requireIdentifierLength(name, "CHECK constraint");
+        String clause = "CONSTRAINT " + name + " CHECK (" + translated + ")";
+        return (prefix.isEmpty() ? "" : prefix + " ") + clause + (suffix.isEmpty() ? "" : " " + suffix);
+    }
+
+    private static String foreignKeyClause(String table, String requestedName, String column,
+                                           String targetTable, String targetColumn,
+                                           String delete, String update) throws SQLException {
+        String name = requestedName == null ? "fk_" + table + "_" + column : requestedName;
+        requireIdentifierLength(name, "foreign key");
+        if ("SET DEFAULT".equalsIgnoreCase(delete) || "SET DEFAULT".equalsIgnoreCase(update)) {
+            throw new SQLException("MySQL/MariaDB does not provide portable SET DEFAULT foreign-key actions: " + name);
+        }
+        StringBuilder result = new StringBuilder("CONSTRAINT ").append(name)
+                .append(" FOREIGN KEY (").append(column).append(") REFERENCES ")
+                .append(targetTable).append(" (").append(targetColumn).append(")");
+        if (delete != null) result.append(" ON DELETE ").append(normalize(delete));
+        if (update != null) result.append(" ON UPDATE ").append(normalize(update));
+        return result.toString();
+    }
+
+    private static boolean isIndexedTextColumn(String table, String column) throws SQLException {
+        String key = table.toLowerCase(java.util.Locale.ROOT) + "." + column.toLowerCase(java.util.Locale.ROOT);
+        for (Migrations.KeyConstraint constraint : Migrations.expectedKeyConstraints()) {
+            if (constraint.table().equalsIgnoreCase(table)
+                    && constraint.columns().stream().anyMatch(value -> value.equalsIgnoreCase(column))) return true;
+        }
+        for (Migrations.ForeignKey foreignKey : Migrations.expectedForeignKeys()) {
+            if (foreignKey.table().equalsIgnoreCase(table) && foreignKey.column().equalsIgnoreCase(column)
+                    || foreignKey.referencedTable().equalsIgnoreCase(table)
+                    && foreignKey.referencedColumn().equalsIgnoreCase(column)) return true;
+        }
+        Map<String, String> indexTables = Migrations.expectedIndexTables();
+        Map<String, List<String>> indexColumns = Migrations.expectedIndexColumns();
+        for (Map.Entry<String, String> index : indexTables.entrySet()) {
+            if (!index.getValue().equalsIgnoreCase(table)) continue;
+            for (String indexedColumn : indexColumns.getOrDefault(index.getKey(), List.of())) {
+                if (indexedColumn.equalsIgnoreCase(column)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<String> splitDefinitions(String body) throws SQLException {
+        List<String> definitions = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        int depth = 0;
+        boolean quoted = false;
+        for (int i = 0; i < body.length(); i++) {
+            char ch = body.charAt(i);
+            if (ch == '\'') {
+                current.append(ch);
+                if (quoted && i + 1 < body.length() && body.charAt(i + 1) == '\'') {
+                    current.append(body.charAt(++i));
+                } else {
+                    quoted = !quoted;
+                }
+            } else if (!quoted && ch == '(') {
+                depth++;
+                current.append(ch);
+            } else if (!quoted && ch == ')') {
+                if (--depth < 0) throw new SQLException("Unbalanced table DDL parentheses.");
+                current.append(ch);
+            } else if (!quoted && ch == ',' && depth == 0) {
+                definitions.add(current.toString().trim());
+                current.setLength(0);
+            } else {
+                current.append(ch);
+            }
+        }
+        if (quoted || depth != 0) throw new SQLException("Unbalanced quotes or parentheses in table DDL.");
+        if (current.length() > 0) definitions.add(current.toString().trim());
+        return List.copyOf(definitions);
+    }
+
+    private static int matchingParen(String sql, int open) {
+        int depth = 0;
+        boolean quoted = false;
+        for (int i = open; i < sql.length(); i++) {
+            char ch = sql.charAt(i);
+            if (ch == '\'' && (i + 1 >= sql.length() || sql.charAt(i + 1) != '\'')) quoted = !quoted;
+            else if (ch == '\'' && quoted && i + 1 < sql.length() && sql.charAt(i + 1) == '\'') i++;
+            else if (!quoted && ch == '(') depth++;
+            else if (!quoted && ch == ')' && --depth == 0) return i;
+        }
+        return -1;
+    }
+
+    private static void requireIdentifierLength(String name, String kind) throws SQLException {
+        if (name == null || !name.matches("[A-Za-z_][A-Za-z0-9_]*") || name.length() > 64) {
+            throw new SQLException("Invalid or overlong MySQL/MariaDB " + kind + " identifier: " + name);
+        }
+    }
+
     private static String normalize(String value) {
         return value.replaceAll("\\s+", " ").trim().toUpperCase(java.util.Locale.ROOT);
     }
