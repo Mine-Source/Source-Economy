@@ -161,16 +161,63 @@ final class MySqlMigrationJournal {
     }
 
     static void validateCatalogBounds(Connection connection, int supportedVersion) throws SQLException {
-        try (PreparedStatement query = connection.prepareStatement(
-                "SELECT migration_id,statement_no FROM " + TABLE
-                        + " WHERE migration_id<1 OR migration_id>? OR statement_no<0 ORDER BY migration_id,statement_no")) {
-            query.setInt(1, supportedVersion);
-            try (ResultSet rs = query.executeQuery()) {
-                if (rs.next()) {
+        int schemaVersion = readSchemaVersion(connection);
+        if (supportedVersion < schemaVersion || supportedVersion > Migrations.currentVersion()) {
+            throw new SQLException("Migration journal validation received an invalid supported version.");
+        }
+        java.util.Map<Integer, Integer> statementCounts = new java.util.HashMap<>();
+        java.util.Map<Integer, Integer> rowCounts = new java.util.HashMap<>();
+        String query = "SELECT migration_id,statement_no,state FROM " + TABLE
+                + " ORDER BY migration_id,statement_no";
+        try (PreparedStatement statement = connection.prepareStatement(query);
+             ResultSet rs = statement.executeQuery()) {
+            while (rs.next()) {
+                int migrationId = rs.getInt(1);
+                int statementNo = rs.getInt(2);
+                String state = rs.getString(3);
+                if (migrationId < 1 || migrationId > supportedVersion || statementNo < 0) {
                     throw new SQLException("Migration journal contains an unsupported future/invalid version "
-                            + rs.getInt(1) + ", statement " + rs.getInt(2) + ".");
+                            + migrationId + ", statement " + statementNo + ".");
                 }
+                int statementCount = statementCounts.computeIfAbsent(migrationId, version -> {
+                    try { return Migrations.mySqlMigrationPlan(version).size(); }
+                    catch (SQLException failure) { throw new JournalCatalogException(failure); }
+                });
+                if (statementNo >= statementCount) {
+                    throw new SQLException("Migration journal contains an out-of-range statement "
+                            + migrationId + ":" + statementNo + ".");
+                }
+                if (!"PENDING".equals(state) && !"RUNNING".equals(state) && !"APPLIED".equals(state)) {
+                    throw new SQLException("Migration journal contains an unknown state for "
+                            + migrationId + ":" + statementNo + ".");
+                }
+                if (migrationId <= schemaVersion && !"APPLIED".equals(state)) {
+                    throw new SQLException("Migration journal version " + migrationId
+                            + " is marked in schema_version but statement " + statementNo + " is not APPLIED.");
+                }
+                rowCounts.merge(migrationId, 1, Integer::sum);
             }
+        } catch (JournalCatalogException failure) {
+            throw failure.sqlException;
+        }
+        for (int version = 1; version <= schemaVersion; version++) {
+            int expected = statementCounts.computeIfAbsent(version, key -> {
+                try { return Migrations.mySqlMigrationPlan(key).size(); }
+                catch (SQLException failure) { throw new JournalCatalogException(failure); }
+            });
+            int actual = rowCounts.getOrDefault(version, 0);
+            if (actual != expected) {
+                throw new SQLException("Migration journal history for version " + version
+                        + " is incomplete: expected " + expected + " statements but found " + actual + ".");
+            }
+        }
+    }
+
+    private static final class JournalCatalogException extends RuntimeException {
+        private final SQLException sqlException;
+        private JournalCatalogException(SQLException cause) {
+            super(cause);
+            this.sqlException = cause;
         }
     }
 
