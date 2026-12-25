@@ -77,6 +77,7 @@ final class MySqlMigrationJournal {
         }
         verifyColumns(connection, "meta", java.util.Map.of("key", "varchar:191", "value", "longtext"));
         verifyIndex(connection, "meta", "PRIMARY", List.of("key"), true);
+        verifyNoUnexpectedIndexes(connection, "meta", List.of("PRIMARY"));
     }
 
     static int readSchemaVersion(Connection connection) throws SQLException {
@@ -251,6 +252,8 @@ final class MySqlMigrationJournal {
         verifyIndex(connection, TABLE, "PRIMARY", List.of("migration_id", "statement_no"), true);
         verifyIndex(connection, TABLE, "uq_source_economy_migration_statement_key",
                 List.of("statement_key"), true);
+        verifyNoUnexpectedIndexes(connection, TABLE,
+                List.of("PRIMARY", "uq_source_economy_migration_statement_key"));
     }
 
     private static void validateVersionRows(Connection connection, int version, int statementCount)
@@ -276,7 +279,7 @@ final class MySqlMigrationJournal {
                                        java.util.Map<String, String> expected) throws SQLException {
         java.util.Map<String, String> actual = new java.util.HashMap<>();
         try (PreparedStatement query = connection.prepareStatement(
-                "SELECT column_name,data_type,character_maximum_length FROM information_schema.columns "
+                "SELECT column_name,data_type,character_maximum_length,is_nullable FROM information_schema.columns "
                         + "WHERE table_schema=DATABASE() AND table_name=?")) {
             query.setString(1, table);
             try (ResultSet rs = query.executeQuery()) {
@@ -284,6 +287,10 @@ final class MySqlMigrationJournal {
                     String type = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
                     long length = rs.getLong(3);
                     if (!rs.wasNull()) type += ":" + length;
+                    if (!"NO".equalsIgnoreCase(rs.getString(4))) {
+                        throw new SQLException("MySQL/MariaDB " + table + "." + rs.getString(1)
+                                + " must be NOT NULL for durable migration metadata.");
+                    }
                     actual.put(rs.getString(1).toLowerCase(java.util.Locale.ROOT), type);
                 }
             }
@@ -301,7 +308,7 @@ final class MySqlMigrationJournal {
         java.util.List<String> actualColumns = new java.util.ArrayList<>();
         Boolean unique = null;
         try (PreparedStatement query = connection.prepareStatement(
-                "SELECT column_name,non_unique FROM information_schema.statistics "
+                "SELECT column_name,non_unique,index_type,sub_part,collation FROM information_schema.statistics "
                         + "WHERE table_schema=DATABASE() AND table_name=? AND index_name=? "
                         + "ORDER BY seq_in_index")) {
             query.setString(1, table);
@@ -309,6 +316,11 @@ final class MySqlMigrationJournal {
             try (ResultSet rs = query.executeQuery()) {
                 while (rs.next()) {
                     actualColumns.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+                    if (!"BTREE".equalsIgnoreCase(rs.getString(3)) || rs.getObject(4) != null
+                            || !"A".equalsIgnoreCase(rs.getString(5))) {
+                        throw new SQLException("MySQL/MariaDB " + table + "." + index
+                                + " must be a full-column ascending BTREE index.");
+                    }
                     boolean currentUnique = rs.getInt(2) == 0;
                     if (unique != null && unique != currentUnique) {
                         throw new SQLException("Inconsistent uniqueness metadata for " + table + "." + index + ".");
@@ -320,6 +332,22 @@ final class MySqlMigrationJournal {
         if (!expectedColumns.equals(actualColumns) || unique == null || unique != expectedUnique) {
             throw new SQLException("MySQL/MariaDB " + table + " index " + index
                     + " differs from its required definition.");
+        }
+    }
+
+
+    private static void verifyNoUnexpectedIndexes(Connection connection, String table, List<String> expectedNames) throws SQLException {
+        java.util.Set<String> expected = expectedNames.stream().map(name -> name.toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.toSet());
+        java.util.Set<String> actual = new java.util.HashSet<>();
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT DISTINCT index_name FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=?")) {
+            query.setString(1, table);
+            try (ResultSet rs = query.executeQuery()) {
+                while (rs.next()) actual.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        if (!actual.equals(expected)) {
+            throw new SQLException("MySQL/MariaDB " + table + " contains unexpected or missing indexes: expected " + expected + " but found " + actual + ".");
         }
     }
 
