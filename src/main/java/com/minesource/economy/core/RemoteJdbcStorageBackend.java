@@ -954,7 +954,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             String table = tableByIndex.get(key);
             String name = key.substring(key.indexOf('.') + 1);
             boolean unique = Boolean.TRUE.equals(uniqueByIndex.get(key));
-            List<String> columns = entry.getValue();
+            java.util.List<String> columns = entry.getValue();
             if ("primary".equals(name)) {
                 String signature = "p|" + table + "|" + String.join(",", columns);
                 if (!acceptedKeySignatures.contains(signature)) {
