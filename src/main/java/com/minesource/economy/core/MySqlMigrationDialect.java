@@ -533,7 +533,7 @@ final class MySqlMigrationDialect {
      * an error so journal recovery cannot mistake a same-name object for success.
      */
     static boolean indexExistsAndMatches(Connection connection, IndexDefinition expected) throws SQLException {
-        String query = "SELECT table_name, non_unique, seq_in_index, column_name, collation, index_type "
+        String query = "SELECT table_name, non_unique, seq_in_index, column_name, collation, index_type, sub_part "
                 + "FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? AND index_name=? "
                 + "ORDER BY seq_in_index";
         try (PreparedStatement statement = connection.prepareStatement(query)) {
@@ -550,6 +550,9 @@ final class MySqlMigrationDialect {
                     }
                     if (!"BTREE".equalsIgnoreCase(rs.getString("index_type"))) {
                         throw new SQLException("Index '" + expected.name() + "' uses an unexpected index type.");
+                    }
+                    if (rs.getObject("sub_part") != null) {
+                        throw new SQLException("Index '" + expected.name() + "' unexpectedly uses a prefix key.");
                     }
                     if (position >= expected.columns().size()) {
                         throw new SQLException("Index '" + expected.name() + "' has extra key columns.");
