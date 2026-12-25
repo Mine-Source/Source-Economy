@@ -68,11 +68,16 @@ final class MySqlMigrationDialect {
                 Matcher trigger = TRIGGER.matcher(sql);
                 if (!trigger.matches()) continue;
                 String name = trigger.group(1);
-                if (definitions.containsKey(name)
-                        && !sql.matches("(?is)^\\s*CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\b[\\s\\S]*$")) {
-                    throw new SQLException("MySQL/MariaDB trigger is recreated without a preceding DROP TRIGGER: " + name);
+                TriggerDefinition previous = definitions.get(name);
+                if (previous != null) {
+                    if (!previous.table().equalsIgnoreCase(trigger.group(4))) {
+                        throw new SQLException("MySQL/MariaDB trigger name is reused on a different table: " + name);
+                    }
+                    if (!sql.matches("(?is)^\\s*CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\b[\\s\\S]*$")) {
+                        throw new SQLException("MySQL/MariaDB trigger is recreated without a preceding DROP TRIGGER: " + name);
+                    }
+                    continue;
                 }
-                if (definitions.containsKey(name)) continue;
                 definitions.put(name, new TriggerDefinition(trigger.group(4),
                         normalize(trigger.group(2)), normalize(trigger.group(3))));
             }
