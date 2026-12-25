@@ -4,7 +4,7 @@
 
 [Español](README.md) | [English](README.en.md)
 
-**Source Economy** es un plugin de economía avanzada desarrollado por **Mine Source** para **Paper, Spigot y Purpur 1.21.11** con Java 21. Un solo JAR, sin NMS y sin panel web: **todo se administra dentro del juego** con menús (`/eco`). SQLite es local a una única instancia; no es una economía compartida entre servidores.
+**Source Economy** es un plugin de economía avanzada desarrollado por **Mine Source** para **Paper, Spigot y Purpur 1.21.11** con Java 21. Un solo JAR, sin NMS y sin panel web: **todo se administra dentro del juego** con menús (`/eco`). SQLite es el proveedor predeterminado y local. MySQL/MariaDB están disponibles como proveedores remotos opt-in para una economía compartida; la validación final en servidores reales sigue pendiente.
 
 Incluye: economía multimoneda, tienda, mercados personalizados, casa de subastas, bazaar, comerciantes para NPCs, intercambio entre jugadores, tiendas de jugadores, banco, bolsa de valores, empresas, tesorería e impuestos, y analítica. Se integra con **Vault** (opcional).
 
@@ -28,7 +28,7 @@ Incluye: economía multimoneda, tienda, mercados personalizados, casa de subasta
 
 ## Instalación
 1. Pon `SourceEconomy-<versión>.jar` en `plugins/`.
-2. Reinicia el servidor. Se crean `config.yml`, `messages.yml` y la base de datos en `plugins/SourceEconomy/data/economy.db`.
+2. Reinicia el servidor. Se crean `config.yml` y `messages.yml`; SQLite crea `plugins/SourceEconomy/data/economy.db`. Para MySQL/MariaDB configura `database.provider` y `database.remote` antes del primer arranque.
 3. Entra y escribe `/eco`. Si tienes `sourceeconomy.admin` verás el centro administrativo con un botón por cada módulo.
 
 Al actualizar el JAR, **tus datos y tu configuración se conservan**: las claves nuevas se añaden solas a `config.yml` y `messages.yml` sin pisar tus valores, y la base de datos se migra con backup previo.
@@ -216,7 +216,8 @@ Cada mercado puede además exigir un permiso propio, definido al crearlo.
 Todo está comentado en `config.yml`. Secciones principales:
 
 - `modules`: activa o desactiva los 16 módulos: `economy`, `shop`, `markets`, `auction`, `bazaar`, `traders`, `trade`, `playershops`, `bank`, `stocks`, `company`, `treasury`, `analytics`, `sinks`, `vault` y `showcase`.
-- `database.backup`: backups automáticos (`enabled`, `interval-hours`, `keep`, `on-shutdown`).
+- `database.provider`: `sqlite` (predeterminado), `mysql` o `mariadb`. Para remoto, configura `database.remote.host`, `port`, `database`, `username`, `password` y `tls`. Usa un usuario con permisos de creación/alteración de tablas, índices, claves foráneas y triggers. Los upgrades compartidos requieren detener los demás nodos.
+- `database.backup`: snapshots locales automáticos (`enabled`, `interval-hours`, `keep`, `on-shutdown`); solo aplica a SQLite.
 - `economy`: moneda por defecto, lista de monedas iniciales, transferencia mínima y comisión.
 - `auction-house`, `bazaar`, `trade`, `playershops`, `bank`, `stocks`: límites, comisiones, tiempos e intereses.
 - `companies`: coste de creación, acciones iniciales, nómina, dividendos, impuesto de sociedades y la lista `defaults` de **empresas predeterminadas** con sus productos.
@@ -286,8 +287,8 @@ Source Economy no crea NPCs. Se enlaza con los de otros plugins de dos formas:
 
 ## Datos, backups y seguridad
 
-- **Base de datos:** SQLite en `plugins/SourceEconomy/data/economy.db`, con WAL, índices y migraciones versionadas.
-- **Backups:** se hacen automáticamente al arrancar, cada `interval-hours`, al apagar limpiamente y antes de migraciones/restauraciones. Se guardan en `data/backups` y se rotan según `keep`. También con `/eco backup`; `/eco restore <archivo>` se ejecuta desde consola y requiere que no haya jugadores conectados.
+- **Base de datos:** SQLite en `plugins/SourceEconomy/data/economy.db`, con WAL, índices y migraciones versionadas. MySQL/MariaDB usan InnoDB, collation binaria NO PAD y journal de recuperación; los providers remotos aún esperan la validación final en servidores reales.
+- **Backups SQLite:** se hacen automáticamente al arrancar, cada `interval-hours`, al apagar limpiamente y antes de migraciones/restauraciones. Se guardan en `data/backups` y se rotan según `keep`. También con `/eco backup`; `/eco restore <archivo>` se ejecuta desde consola y requiere que no haya jugadores conectados. Para MySQL/MariaDB usa backups nativos del servidor; los snapshots locales no aplican.
 - **Asíncrono:** todas las operaciones de base de datos corren fuera del hilo principal, con un único escritor que serializa las transacciones; el servidor no se bloquea.
 - **Concurrencia y consistencia:** transacciones SQLite serializadas, reservas de dinero en escrow, reverificación de ofertas, diarios de operaciones de inventario y recibos idempotentes. CI ejecuta 1.000 transferencias concurrentes y termina el proceso de forma forzada antes y después del commit para comprobar que no haya pérdida ni duplicación de objetos.
 - **Sin NMS:** API pública Bukkit/Spigot; las funciones Adventure exclusivas de Paper se aíslan detrás de detección de capacidades y reflexión.
