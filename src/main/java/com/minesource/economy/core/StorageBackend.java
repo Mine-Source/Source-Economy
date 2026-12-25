@@ -25,6 +25,11 @@ interface StorageBackend {
     void checkpoint(Connection connection) throws SQLException;
     void verifyFileBackup(File candidate, int maximumSchemaVersion) throws SQLException;
     /** Verifies that the live schema preserves the tables, keys and constraints required by the economy. */
+    /** Read-only capability checks that must pass before any migration DDL is issued. */
+    default void verifyMigrationCapabilities(Connection connection) throws SQLException {
+        // Local providers have no remote server capabilities to preflight.
+    }
+
     default void verifySchema(Connection connection) throws SQLException {
         // Providers without additional catalog checks may rely on their migration contract.
     }
