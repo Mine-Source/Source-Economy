@@ -15,9 +15,9 @@ import java.util.List;
  * Durable per-statement journal for MySQL-family DDL migrations.
  *
  * <p>MySQL and MariaDB may implicitly commit DDL. This journal therefore
- * commits its state transitions independently of the DDL statement. It is
- * intentionally not called by startup until a complete dialect translator
- * and an exact catalog inspector are available.</p>
+ * commits its state transitions independently of the DDL statement. Startup
+ * uses it only after the complete migration plans and object inspectors have
+ * passed their fail-closed preflight.</p>
  */
 final class MySqlMigrationJournal {
     private static final String TABLE = "source_economy_migration_journal";
