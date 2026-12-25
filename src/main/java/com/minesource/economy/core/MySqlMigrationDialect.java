@@ -206,7 +206,37 @@ final class MySqlMigrationDialect {
     }
 
     private static String normalizeTriggerBody(String body) {
-        return body == null ? "" : body.replaceAll("\\s+", " ").trim();
+        if (body == null) return "";
+        String value = body.trim();
+        if (value.matches("(?is)^BEGIN\\b[\\s\\S]*\\bEND\\s*;?$")) {
+            value = value.replaceFirst("(?is)^BEGIN\\b", "")
+                    .replaceFirst("(?is)\\bEND\\s*;?$", "").trim();
+        }
+        StringBuilder normalized = new StringBuilder(value.length());
+        boolean quoted = false;
+        boolean pendingSpace = false;
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (quoted) {
+                normalized.append(ch);
+                if (ch == '\\'' && i + 1 < value.length() && value.charAt(i + 1) == '\\'') {
+                    normalized.append(value.charAt(++i));
+                } else if (ch == '\\'') quoted = false;
+            } else if (ch == '\\'') {
+                if (pendingSpace && normalized.length() > 0) normalized.append(' ');
+                pendingSpace = false;
+                quoted = true;
+                normalized.append(ch);
+            } else if (Character.isWhitespace(ch)) {
+                pendingSpace = true;
+            } else {
+                if (pendingSpace && normalized.length() > 0) normalized.append(' ');
+                pendingSpace = false;
+                normalized.append(Character.toLowerCase(ch));
+            }
+        }
+        if (quoted) return "";
+        return normalized.toString().trim();
     }
 
     static List<String> translateTriggerStatement(String sql) throws SQLException {
