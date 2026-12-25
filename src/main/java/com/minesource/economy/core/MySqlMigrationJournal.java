@@ -94,17 +94,34 @@ final class MySqlMigrationJournal {
         }
     }
 
-    static void persistSchemaVersion(Connection connection, int version) throws SQLException {
-        if (version < 1) throw new IllegalArgumentException("Schema version must be positive.");
-        try (PreparedStatement update = connection.prepareStatement(
-                "UPDATE meta SET value=? WHERE `key`='schema_version'")) {
-            update.setString(1, Integer.toString(version));
-            if (update.executeUpdate() != 0) return;
+    static void advanceSchemaVersion(Connection connection, int expectedCurrent, int nextVersion)
+            throws SQLException {
+        if (expectedCurrent < 0 || nextVersion != expectedCurrent + 1) {
+            throw new IllegalArgumentException("Schema versions must advance exactly one step.");
         }
-        try (PreparedStatement insert = connection.prepareStatement(
-                "INSERT INTO meta(`key`,value) VALUES('schema_version',?)")) {
-            insert.setString(1, Integer.toString(version));
-            if (insert.executeUpdate() != 1) throw new SQLException("Could not persist schema version " + version + ".");
+        int current = readSchemaVersion(connection);
+        if (current == nextVersion) return;
+        if (current != expectedCurrent) {
+            throw new SQLException("Schema version changed unexpectedly from " + expectedCurrent + " to "
+                    + current + "; refusing a non-monotonic migration update.");
+        }
+        if (current == 0) {
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO meta(`key`,value) VALUES('schema_version',?)")) {
+                insert.setString(1, Integer.toString(nextVersion));
+                if (insert.executeUpdate() != 1) {
+                    throw new SQLException("Could not persist schema version " + nextVersion + ".");
+                }
+            }
+            return;
+        }
+        try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE meta SET value=? WHERE `key`='schema_version' AND value=?")) {
+            update.setString(1, Integer.toString(nextVersion));
+            update.setString(2, Integer.toString(expectedCurrent));
+            if (update.executeUpdate() != 1) {
+                throw new SQLException("Schema version compare-and-set failed while advancing to " + nextVersion + ".");
+            }
         }
     }
 
