@@ -343,6 +343,52 @@ final class MySqlMigrationDialect {
 
 
 
+
+    static boolean foreignKeyExistsAndMatches(Connection connection, Migrations.ForeignKey expected)
+            throws SQLException {
+        String query = "SELECT kcu.referenced_table_name,kcu.referenced_column_name,"
+                + "rc.delete_rule,rc.update_rule FROM information_schema.key_column_usage kcu "
+                + "JOIN information_schema.referential_constraints rc "
+                + "ON rc.constraint_schema=kcu.constraint_schema AND rc.constraint_name=kcu.constraint_name "
+                + "AND rc.table_name=kcu.table_name "
+                + "WHERE kcu.constraint_schema=DATABASE() AND kcu.table_name=? "
+                + "AND kcu.column_name=? AND kcu.referenced_table_name IS NOT NULL";
+        try (PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setString(1, expected.table());
+            statement.setString(2, expected.column());
+            try (ResultSet rs = statement.executeQuery()) {
+                boolean found = false;
+                while (rs.next()) {
+                    if (!expected.referencedTable().equalsIgnoreCase(rs.getString(1))
+                            || !expected.referencedColumn().equalsIgnoreCase(rs.getString(2))) {
+                        throw new SQLException("MySQL/MariaDB foreign key on " + expected.table() + "."
+                                + expected.column() + " references an unexpected target.");
+                    }
+                    if (!matchesForeignKeyAction(expected.deleteAction(), rs.getString(3))
+                            || !matchesForeignKeyAction(expected.updateAction(), rs.getString(4))) {
+                        throw new SQLException("MySQL/MariaDB foreign key actions differ for "
+                                + expected.table() + "." + expected.column() + ".");
+                    }
+                    if (found) throw new SQLException("Duplicate foreign keys found for "
+                            + expected.table() + "." + expected.column() + ".");
+                    found = true;
+                }
+                return found;
+            }
+        }
+    }
+
+    private static boolean matchesForeignKeyAction(String expected, String actual) {
+        if (actual == null) return false;
+        return switch (expected) {
+            case "a", "r" -> "RESTRICT".equalsIgnoreCase(actual) || "NO ACTION".equalsIgnoreCase(actual);
+            case "c" -> "CASCADE".equalsIgnoreCase(actual);
+            case "n" -> "SET NULL".equalsIgnoreCase(actual);
+            case "d" -> "SET DEFAULT".equalsIgnoreCase(actual);
+            default -> false;
+        };
+    }
+
     static boolean checkConstraintExistsAndMatches(Connection connection, String table, String name,
                                                     String sqliteExpression) throws SQLException {
         if (table == null || !table.matches("[A-Za-z_][A-Za-z0-9_]*")
