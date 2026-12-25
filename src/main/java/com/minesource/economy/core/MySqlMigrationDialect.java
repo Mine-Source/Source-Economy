@@ -1112,21 +1112,31 @@ final class MySqlMigrationDialect {
         }
 
         List<String> definitions = splitDefinitions(create.group(3));
+        List<String> requiredColumnOrder = new java.util.ArrayList<>();
         java.util.Set<String> requiredColumns = new java.util.HashSet<>();
         for (String definition : definitions) {
             Matcher column = COLUMN_PREFIX.matcher(definition.trim());
-            if (column.matches()) requiredColumns.add(column.group(1).toLowerCase(java.util.Locale.ROOT));
+            if (column.matches()) {
+                String name = column.group(1).toLowerCase(java.util.Locale.ROOT);
+                requiredColumnOrder.add(name);
+                requiredColumns.add(name);
+            }
         }
         Map<String, Migrations.PostgreSqlColumnDefinition> expectedAll =
                 Migrations.expectedPostgreSqlColumnDefinitions().get(table);
         if (expectedAll == null) throw new SQLException("No expected MySQL/MariaDB column catalog for " + table + ".");
         java.util.Set<String> presentColumns = new java.util.HashSet<>();
+        List<String> actualColumnOrder = new java.util.ArrayList<>();
         try (PreparedStatement query = connection.prepareStatement(
                 "SELECT column_name FROM information_schema.columns "
-                        + "WHERE table_schema=DATABASE() AND table_name=?")) {
+                        + "WHERE table_schema=DATABASE() AND table_name=? ORDER BY ordinal_position")) {
             query.setString(1, table);
             try (ResultSet rs = query.executeQuery()) {
-                while (rs.next()) presentColumns.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+                while (rs.next()) {
+                    String name = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
+                    presentColumns.add(name);
+                    actualColumnOrder.add(name);
+                }
             }
         }
         for (String actual : presentColumns) {
@@ -1178,6 +1188,11 @@ final class MySqlMigrationDialect {
             missing.removeAll(actualColumns);
             throw new SQLException("MySQL/MariaDB table " + table + " is missing columns from its CREATE TABLE: "
                     + missing + ".");
+        }
+        if (actualColumnOrder.size() < requiredColumnOrder.size()
+                || !actualColumnOrder.subList(0, requiredColumnOrder.size()).equals(requiredColumnOrder)) {
+            throw new SQLException("MySQL/MariaDB table " + table
+                    + " does not preserve its original CREATE TABLE column order.");
         }
 
         verifyCreateTableKeys(connection, table);
