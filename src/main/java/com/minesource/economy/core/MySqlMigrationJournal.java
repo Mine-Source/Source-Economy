@@ -103,6 +103,7 @@ final class MySqlMigrationJournal {
             }
         }
         verifyColumns(connection, "meta", java.util.Map.of("key", "varchar:191", "value", "longtext"));
+        verifyInnoDbDynamicTable(connection, "meta");
         verifyTextCollation(connection, "meta", collation);
         verifyIndex(connection, "meta", "PRIMARY", List.of("key"), true);
         verifyNoUnexpectedIndexes(connection, "meta", List.of("PRIMARY"));
@@ -288,6 +289,7 @@ final class MySqlMigrationJournal {
                 "statement_hash", "char:64", "state", "varchar:16", "started_at", "bigint",
                 "completed_at", "bigint", "attempts", "int", "last_error_code", "varchar:64",
                 "last_error_message", "varchar:1000"));
+        verifyInnoDbDynamicTable(connection, TABLE);
         verifyTextCollation(connection, TABLE, collation);
         verifyIndex(connection, TABLE, "PRIMARY", List.of("migration_id", "statement_no"), true);
         verifyIndex(connection, TABLE, "uq_source_economy_migration_statement_key",
@@ -310,6 +312,21 @@ final class MySqlMigrationJournal {
                                 + actual + " for version " + version + ".");
                     }
                     expectedOrdinal++;
+                }
+            }
+        }
+    }
+
+    private static void verifyInnoDbDynamicTable(Connection connection, String table) throws SQLException {
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT engine,row_format FROM information_schema.tables "
+                        + "WHERE table_schema=DATABASE() AND table_name=?")) {
+            query.setString(1, table);
+            try (ResultSet rs = query.executeQuery()) {
+                if (!rs.next() || !"InnoDB".equalsIgnoreCase(rs.getString(1))
+                        || !"Dynamic".equalsIgnoreCase(rs.getString(2))) {
+                    throw new SQLException("MySQL/MariaDB migration metadata table " + table
+                            + " must use InnoDB ROW_FORMAT=DYNAMIC.");
                 }
             }
         }
