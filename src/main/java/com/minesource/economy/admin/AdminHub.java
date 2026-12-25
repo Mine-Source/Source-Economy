@@ -33,12 +33,15 @@ public final class AdminHub {
         Cmds.register(pl, "eco", "sourceeconomy.use", false, this::command, (s, a) -> {
             if (a.length == 1) {
                 List<String> o = new ArrayList<>();
-                if (s.hasPermission("sourceeconomy.admin")) o.addAll(Arrays.asList("give", "take", "set", "currency", "menus", "reload", "backup", "restore"));
+                if (s.hasPermission("sourceeconomy.admin")) {
+                    o.addAll(Arrays.asList("give", "take", "set", "currency", "menus", "reload"));
+                    if (pl.db().supportsFileBackup()) o.addAll(Arrays.asList("backup", "restore"));
+                }
                 if (s.hasPermission("sourceeconomy.mailbox.admin")) o.add("quarantine");
                 if (s instanceof Player) o.addAll(List.of("menu", "open"));
                 return Cmds.filter(o, a[0]);
             }
-            if (a.length == 2 && a[0].equalsIgnoreCase("restore") && s.hasPermission("sourceeconomy.admin")) {
+            if (a.length == 2 && a[0].equalsIgnoreCase("restore") && s.hasPermission("sourceeconomy.admin") && pl.db().supportsFileBackup()) {
                 java.io.File dir = pl.db().backupDir();
                 java.io.File[] backups = dir.listFiles((d, name) -> name.endsWith(".db") && !name.contains(".."));
                 List<String> names = new ArrayList<>();
@@ -102,10 +105,16 @@ public final class AdminHub {
         if (!s.hasPermission("sourceeconomy.admin")) { Msg.send(s, "no-permission"); return; }
         switch (sub) {
             case "reload" -> { pl.reloadAll(); Msg.send(s, "reloaded"); }
-            case "backup" -> pl.db().backup("economy-manual").whenComplete((f, t) -> Tasks.sync(() -> {
-                if (t != null) Msg.send(s, "backup-failed"); else Msg.send(s, "backup-done", f.getName());
-            }));
-            case "restore" -> restore(s, a);
+            case "backup" -> {
+                if (!pl.db().supportsFileBackup()) { Msg.send(s, "backup-remote-unsupported"); return; }
+                pl.db().backup("economy-manual").whenComplete((f, t) -> Tasks.sync(() -> {
+                    if (t != null) Msg.send(s, "backup-failed"); else Msg.send(s, "backup-done", f.getName());
+                }));
+            }
+            case "restore" -> {
+                if (!pl.db().supportsFileBackup()) { Msg.send(s, "backup-remote-unsupported"); return; }
+                restore(s, a);
+            }
             case "give", "take", "set" -> balanceOp(s, sub, a);
             case "currency", "moneda" -> currencyCmd(s, a);
             case "menus" -> menusCmd(s, a);
@@ -249,6 +258,7 @@ public final class AdminHub {
      * Console-only and refuses while players are online to prevent active sessions being rolled back.
      */
     private void restore(CommandSender sender, String[] args) {
+        if (!pl.db().supportsFileBackup()) { Msg.send(sender, "backup-remote-unsupported"); return; }
         if (sender instanceof Player) { Msg.send(sender, "restore-console-only"); return; }
         if (args.length != 2) { Msg.send(sender, "usage-eco"); return; }
         if (!org.bukkit.Bukkit.getOnlinePlayers().isEmpty()) { Msg.send(sender, "restore-players-online"); return; }
