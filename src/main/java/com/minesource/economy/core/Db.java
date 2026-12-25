@@ -153,6 +153,9 @@ public final class Db {
     }
 
     public File backupDir() {
+        if (!supportsFileBackup()) {
+            throw new IllegalStateException("The selected storage backend does not support local file snapshots.");
+        }
         File d = new File(plugin.getDataFolder(), "backups");
         if (!d.isDirectory() && !d.mkdirs() && !d.isDirectory()) {
             throw new IllegalStateException("No se pudo crear el directorio de copias: " + d);
@@ -534,6 +537,11 @@ public final class Db {
     private CompletableFuture<File> backup(String label, boolean rotateBackups) {
         if (label == null || !label.matches("[a-zA-Z0-9_-]{1,40}")) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Etiqueta de copia inválida"));
+        }
+        StorageBackend selectedBackend = backend;
+        if (selectedBackend == null || !selectedBackend.supportsFileBackup()) {
+            return CompletableFuture.failedFuture(new SQLException(
+                    "The selected storage backend does not support local file snapshots."));
         }
         CompletableFuture<File> f = new CompletableFuture<>();
         try {
