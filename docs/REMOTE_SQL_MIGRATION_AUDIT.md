@@ -467,3 +467,5 @@ El parser de índices ahora acepta `COLLATE NOCASE` únicamente en índices no �
 #### Verificación exacta de los 70 índices del catálogo
 
 Se añadió un catálogo de índices esperado derivado directamente de `Migrations.STEPS` y el verificador MySQL/MariaDB ahora inspecciona cada definición con `information_schema.statistics`: tabla, unicidad, BTREE, columnas completas (sin prefijos), cantidad/orden y dirección ASC/DESC. El inventario adicional sigue rechazando índices inesperados. El parser acepta la collation NOCASE únicamente en índices no únicos y la omite como optimización, mientras que índices UNIQUE NOCASE permanecen bloqueados. El catálogo solo se considerará cubierto cuando la traducción de tablas/índices y la inspección se validen en ambos motores.
+
+La comparación de cuerpos de triggers se endureció para ignorar diferencias de capitalización de identificadores/palabras clave y formato de espacios, conservando exactamente el contenido de literales de texto. También normaliza el wrapper exterior `BEGIN ... END` que puede presentar el catálogo. Un cuerpo con literales distintos, condición diferente o instrucciones diferentes sigue siendo conflicto.
