@@ -205,6 +205,86 @@ final class MySqlMigrationDialect {
         return translated;
     }
 
+
+    private static final Pattern INDEX = Pattern.compile(
+            "^\\s*CREATE\\s+(UNIQUE\\s+)?INDEX(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+"
+                    + "([A-Za-z_][A-Za-z0-9_]*)\\s+ON\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*"
+                    + "\\(([^()]+)\\)(?:\\s+WHERE\\s+([\\s\\S]+?))?\\s*;?\\s*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern INDEX_COLUMN = Pattern.compile(
+            "^\\s*([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(ASC|DESC))?\\s*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern NOT_NULL_PREDICATE = Pattern.compile(
+            "^\\s*([A-Za-z_][A-Za-z0-9_]*)\\s+IS\\s+NOT\\s+NULL\\s*$",
+            Pattern.CASE_INSENSITIVE);
+
+    record IndexDefinition(String name, String table, boolean unique, List<String> columns) {}
+
+    /**
+     * Translates the deliberately narrow SQLite index grammar. Partial unique
+     * indexes are equivalent only when their predicate is a single IS NOT NULL
+     * test on a column included in the key: MySQL and MariaDB UNIQUE indexes
+     * already permit multiple NULL key values. All other predicates fail closed.
+     */
+    static String translateIndexStatement(String sql) throws SQLException {
+        Matcher match = INDEX.matcher(sql);
+        if (!match.matches()) {
+            throw new SQLException("Unsupported MySQL/MariaDB index statement: " + sql);
+        }
+        boolean unique = match.group(1) != null;
+        String name = match.group(2);
+        String table = match.group(3);
+        String[] sourceColumns = match.group(4).split(",");
+        java.util.ArrayList<String> columns = new java.util.ArrayList<>();
+        for (String sourceColumn : sourceColumns) {
+            Matcher column = INDEX_COLUMN.matcher(sourceColumn);
+            if (!column.matches()) {
+                throw new SQLException("Unsupported index expression or collation in " + name
+                        + ": " + sourceColumn);
+            }
+            columns.add(column.group(1) + (column.group(2) == null ? "" : " " + normalize(column.group(2))));
+        }
+        String predicate = match.group(5);
+        if (predicate != null) {
+            if (!unique) {
+                throw new SQLException("Non-unique partial indexes cannot be translated without changing semantics: "
+                        + name);
+            }
+            Matcher notNull = NOT_NULL_PREDICATE.matcher(predicate);
+            if (!notNull.matches()) {
+                throw new SQLException("Unsupported partial unique index predicate in " + name + ": " + predicate);
+            }
+            String predicateColumn = notNull.group(1);
+            boolean included = columns.stream().anyMatch(c ->
+                    c.equalsIgnoreCase(predicateColumn)
+                            || c.toLowerCase(java.util.Locale.ROOT).startsWith(
+                                    predicateColumn.toLowerCase(java.util.Locale.ROOT) + " "));
+            if (!included) {
+                throw new SQLException("Partial unique index predicate column is not part of its key: " + name);
+            }
+            // MySQL/MariaDB UNIQUE indexes allow multiple NULLs; rows with NULL
+            // in this key component therefore remain unconstrained, as in SQLite.
+        }
+        return "CREATE " + (unique ? "UNIQUE " : "") + "INDEX " + name
+                + " ON " + table + " (" + String.join(", ", columns) + ")";
+    }
+
+    static IndexDefinition parseIndexDefinition(String sql) throws SQLException {
+        Matcher match = INDEX.matcher(sql);
+        if (!match.matches()) {
+            throw new SQLException("Unsupported MySQL/MariaDB index definition: " + sql);
+        }
+        String translated = translateIndexStatement(sql);
+        Matcher parsed = Pattern.compile("(?is)^CREATE\\s+(UNIQUE\\s+)?INDEX\\s+"
+                + "([A-Za-z_][A-Za-z0-9_]*)\\s+ON\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\((.*)\\)$")
+                .matcher(translated);
+        if (!parsed.matches()) throw new SQLException("Could not normalize index definition: " + sql);
+        java.util.ArrayList<String> columns = new java.util.ArrayList<>();
+        for (String column : parsed.group(4).split(",")) columns.add(column.trim());
+        return new IndexDefinition(parsed.group(2), parsed.group(3), parsed.group(1) != null,
+                List.copyOf(columns));
+    }
+
     private static String normalize(String value) {
         return value.replaceAll("\\s+", " ").trim().toUpperCase(java.util.Locale.ROOT);
     }
