@@ -1207,7 +1207,7 @@ final class Migrations {
         try (Statement statement = connection.createStatement();
              ResultSet rs = statement.executeQuery(
                      "SELECT table_name,table_type FROM information_schema.tables WHERE table_schema=DATABASE() "
-                             + "AND table_name NOT IN ('meta','source_economy_migration_journal') LIMIT 1")) {
+                             + "AND table_name<>'meta' LIMIT 1")) {
             if (rs.next()) {
                 throw new SQLException("MySQL/MariaDB target schema is not empty but has no Source Economy "
                         + "schema version; refusing to adopt existing object '" + rs.getString(1) + "'.");
