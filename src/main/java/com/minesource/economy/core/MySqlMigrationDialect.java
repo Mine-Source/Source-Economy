@@ -613,6 +613,22 @@ final class MySqlMigrationDialect {
     }
 
 
+    private static String requiredBinaryNoPadCollation(Connection connection) throws SQLException {
+        String query = "SELECT collation_name FROM information_schema.collations "
+                + "WHERE character_set_name='utf8mb4' AND RIGHT(LOWER(collation_name),4)='_bin' "
+                + "AND UPPER(pad_attribute)='NO PAD' "
+                + "ORDER BY CASE WHEN collation_name='utf8mb4_0900_bin' THEN 0 "
+                + "WHEN collation_name='utf8mb4_nopad_bin' THEN 1 ELSE 2 END LIMIT 1";
+        try (Statement statement = connection.createStatement(); ResultSet rs = statement.executeQuery(query)) {
+            if (!rs.next()) throw new SQLException("No utf8mb4 binary NO PAD collation is available for MySQL/MariaDB DDL.");
+            String collation = rs.getString(1);
+            if (collation == null || !collation.matches("[A-Za-z0-9_]{1,64}") || rs.next()) {
+                throw new SQLException("MySQL/MariaDB returned an invalid or ambiguous binary NO PAD collation.");
+            }
+            return collation;
+        }
+    }
+
     private static final Pattern CREATE_TABLE = Pattern.compile(
             "^\\s*CREATE\\s+TABLE(\\s+IF\\s+NOT\\s+EXISTS)?\\s+"
                     + "([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([\\s\\S]*)\\)\\s*;?\\s*$",
@@ -645,13 +661,15 @@ final class MySqlMigrationDialect {
      * Translates one catalog statement into one or more MySQL/MariaDB statements.
      * Unknown DDL is rejected; it is never forwarded as if SQLite syntax were portable.
      */
-    static List<String> translateStatement(String sql, Map<String, String> triggerTables) throws SQLException {
+    static List<String> translateStatement(Connection connection, String sql, Map<String, String> triggerTables) throws SQLException {
+        if (connection == null || connection.isClosed()) throw new SQLException("A live MySQL/MariaDB connection is required for DDL translation.");
+        String binaryNoPadCollation = requiredBinaryNoPadCollation(connection);
         Matcher trigger = TRIGGER.matcher(sql);
         if (trigger.matches()) return translateTriggerStatement(sql);
         Matcher dropTrigger = DROP_TRIGGER.matcher(sql);
         if (dropTrigger.matches()) return translateTriggerStatement(sql);
         Matcher create = CREATE_TABLE.matcher(sql);
-        if (create.matches()) return List.of(translateCreateTable(sql, create));
+        if (create.matches()) return List.of(translateCreateTable(sql, create, binaryNoPadCollation));
         Matcher alter = ALTER_ADD_COLUMN.matcher(sql);
         if (alter.matches()) return List.of(translateAlterAddColumn(sql, alter));
         Matcher index = INDEX.matcher(sql);
@@ -665,7 +683,7 @@ final class MySqlMigrationDialect {
         return List.of(sql);
     }
 
-    private static String translateCreateTable(String source, Matcher match) throws SQLException {
+    private static String translateCreateTable(String source, Matcher match, String collation) throws SQLException {
         String table = match.group(2);
         List<String> definitions = splitDefinitions(match.group(3));
         List<String> translated = new java.util.ArrayList<>();
@@ -716,7 +734,7 @@ final class MySqlMigrationDialect {
         }
         translated.addAll(foreignKeys);
         return "CREATE TABLE" + (match.group(1) == null ? "" : " IF NOT EXISTS") + " " + table
-                + " (" + String.join(", ", translated) + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+                + " (" + String.join(", ", translated) + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=" + collation;
     }
 
     private static String translateAlterAddColumn(String source, Matcher match) throws SQLException {
