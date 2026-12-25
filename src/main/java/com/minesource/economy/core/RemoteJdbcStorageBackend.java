@@ -192,6 +192,14 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             throw new SQLException("MariaDB 10.8 or newer is required for the supported migration dialect; found "
                     + metadata.getDatabaseProductVersion() + ".");
         }
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery(
+                     "SELECT @@innodb_page_size,@@SESSION.innodb_strict_mode")) {
+            if (!rs.next() || rs.getLong(1) < 16384 || rs.getInt(2) != 1) {
+                throw new SQLException(id() + " requires InnoDB page size >=16 KiB and innodb_strict_mode=ON "
+                        + "for full-length utf8mb4 index keys.");
+            }
+        }
         verifyForeignKeyEnforcement(connection);
         verifyCheckConstraintEnforcement(connection);
     }
