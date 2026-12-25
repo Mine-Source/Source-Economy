@@ -686,6 +686,37 @@ final class MySqlMigrationDialect {
     }
 
 
+    static MySqlMigrationJournal.RecoveryPolicy recoveryPolicyForStatement(String sql) throws SQLException {
+        if (TRIGGER.matcher(sql).matches()) {
+            translateTriggerStatement(sql);
+            return MySqlMigrationJournal.RecoveryPolicy.INSPECT_OBJECT;
+        }
+        if (DROP_TRIGGER.matcher(sql).matches()) {
+            translateTriggerStatement(sql);
+            return MySqlMigrationJournal.RecoveryPolicy.INSPECT_OBJECT;
+        }
+        Matcher index = INDEX.matcher(sql);
+        if (index.matches()) {
+            translateIndexStatement(sql);
+            return MySqlMigrationJournal.RecoveryPolicy.INSPECT_OBJECT;
+        }
+        Matcher create = CREATE_TABLE.matcher(sql);
+        if (create.matches()) {
+            translateCreateTable(sql, create, "utf8mb4_nopad_bin");
+            return MySqlMigrationJournal.RecoveryPolicy.MANUAL_ONLY;
+        }
+        Matcher alter = ALTER_ADD_COLUMN.matcher(sql);
+        if (alter.matches()) {
+            translateAlterAddColumn(sql, alter);
+            return MySqlMigrationJournal.RecoveryPolicy.MANUAL_ONLY;
+        }
+        if (sql.matches("(?is)^\\s*(?:INSERT|UPDATE|DELETE)\\b[\\s\\S]*$")) {
+            translateDmlStatement(sql);
+            return MySqlMigrationJournal.RecoveryPolicy.RETRY_IDEMPOTENT;
+        }
+        throw new SQLException("No recovery policy exists for MySQL/MariaDB migration statement: " + sql);
+    }
+
     /**
      * Exact recovery inspection for objects whose full shape is represented by
      * an existing catalog contract. Table/column DDL remains UNKNOWN until its
