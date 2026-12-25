@@ -252,7 +252,7 @@ final class MySqlMigrationJournal {
         }
     }
 
-    private static void ensureJournal(Connection connection) throws SQLException {
+    static void ensureJournal(Connection connection) throws SQLException {
         String collation = requiredBinaryNoPadCollation(connection);
         boolean previousAutoCommit = connection.getAutoCommit();
         if (!previousAutoCommit) {
