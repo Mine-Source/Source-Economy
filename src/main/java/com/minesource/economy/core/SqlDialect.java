@@ -70,6 +70,12 @@ public enum SqlDialect {
                 : this == POSTGRESQL ? " AS BIGINT)" : " AS INTEGER)");
     }
 
+    public String castDecimal(String expression) {
+        requireExpression(expression);
+        return "CAST(" + expression + (this == MYSQL || this == MARIADB
+                ? " AS DECIMAL(65,30))" : " AS NUMERIC)");
+    }
+
     /** ASCII-only case folding matching SQLite NOCASE/LOWER semantics. */
     public String lower(String expression) {
         requireExpression(expression);
