@@ -968,10 +968,14 @@ final class MySqlMigrationDialect {
         boolean quoted = false;
         for (int i = open; i < sql.length(); i++) {
             char ch = sql.charAt(i);
-            if (ch == '\'' && (i + 1 >= sql.length() || sql.charAt(i + 1) != '\'')) quoted = !quoted;
-            else if (ch == '\'' && quoted && i + 1 < sql.length() && sql.charAt(i + 1) == '\'') i++;
-            else if (!quoted && ch == '(') depth++;
-            else if (!quoted && ch == ')' && --depth == 0) return i;
+            if (ch == '\'') {
+                if (quoted && i + 1 < sql.length() && sql.charAt(i + 1) == '\'') i++;
+                else quoted = !quoted;
+            } else if (!quoted && ch == '(') {
+                depth++;
+            } else if (!quoted && ch == ')') {
+                if (--depth == 0) return i;
+            }
         }
         return -1;
     }
