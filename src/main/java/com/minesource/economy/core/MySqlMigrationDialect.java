@@ -1119,12 +1119,26 @@ final class MySqlMigrationDialect {
         Map<String, Migrations.PostgreSqlColumnDefinition> expectedAll =
                 Migrations.expectedPostgreSqlColumnDefinitions().get(table);
         if (expectedAll == null) throw new SQLException("No expected MySQL/MariaDB column catalog for " + table + ".");
+        java.util.Set<String> presentColumns = new java.util.HashSet<>();
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT column_name FROM information_schema.columns "
+                        + "WHERE table_schema=DATABASE() AND table_name=?")) {
+            query.setString(1, table);
+            try (ResultSet rs = query.executeQuery()) {
+                while (rs.next()) presentColumns.add(rs.getString(1).toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        for (String actual : presentColumns) {
+            if (!expectedAll.containsKey(actual)) {
+                throw new SQLException("MySQL/MariaDB table " + table + " contains an unexpected column " + actual + ".");
+            }
+        }
         java.util.Set<String> actualColumns = new java.util.HashSet<>();
         for (Map.Entry<String, Migrations.PostgreSqlColumnDefinition> entry : expectedAll.entrySet()) {
             String name = entry.getKey().toLowerCase(java.util.Locale.ROOT);
             Migrations.PostgreSqlColumnDefinition expected = entry.getValue();
             String expectedType = mysqlTypeForCatalog(table, name, expected.type());
-            if (!columnExists(connection, table, name)) continue;
+            if (!presentColumns.contains(name)) continue;
             try (PreparedStatement query = connection.prepareStatement(
                     "SELECT data_type,column_type,is_nullable,column_default,extra,collation_name "
                             + "FROM information_schema.columns WHERE table_schema=DATABASE() "
