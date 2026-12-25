@@ -1108,6 +1108,12 @@ final class MySqlMigrationDialect {
                 Matcher keys = Pattern.compile("(?is)^PRIMARY\\s+KEY\\s*\\(([^)]*)\\)$").matcher(trimmed);
                 if (!keys.matches()) throw new SQLException("Unsupported primary-key definition: " + trimmed);
                 for (String key : keys.group(1).split(",")) primaryColumns.add(key.trim().toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        for (String definition : definitions) {
+            String trimmed = definition.trim();
+            if (trimmed.matches("(?is)^(?:PRIMARY\\s+KEY)\\b[\\s\\S]*$")) {
+                // Primary-key columns were collected before parsing nullability.
             } else if (trimmed.matches("(?is)^UNIQUE\\b[\\s\\S]*$")) {
                 // The exact unique-key signature is checked through information_schema below.
             } else if (TABLE_REFERENCE.matcher(trimmed).matches()) {
@@ -1280,9 +1286,6 @@ final class MySqlMigrationDialect {
                 int open = translated.indexOf('(', check.start());
                 int close = matchingParen(translated, open);
                 if (close < 0) throw new SQLException("Unbalanced translated CHECK on " + table + "." + name);
-                String raw = CHECK_CLAUSE.matcher(definition).find()
-                        ? definition.substring(definition.toLowerCase(java.util.Locale.ROOT).indexOf("check") + 5).trim()
-                        : "";
                 Matcher sourceCheck = CHECK_CLAUSE.matcher(definition);
                 if (!sourceCheck.find()) continue;
                 int sourceOpen = definition.indexOf('(', sourceCheck.start());
@@ -1425,7 +1428,12 @@ final class MySqlMigrationDialect {
             }
             return value;
         }
-        return value.replaceAll("^'(-?\\d+(?:\\.\\d+)?)'$", "$1");
+        value = value.replaceAll("^'(-?\\d+(?:\\.\\d+)?)'$", "$1");
+        try {
+            return new java.math.BigDecimal(value).stripTrailingZeros().toPlainString();
+        } catch (NumberFormatException ignored) {
+            return value;
+        }
     }
 
     private static String normalize(String value) {
