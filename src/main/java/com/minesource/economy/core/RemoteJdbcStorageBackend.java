@@ -177,8 +177,54 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
 
+    void verifyMigrationCapabilities(Connection connection) throws SQLException {
+        java.sql.DatabaseMetaData metadata = connection.getMetaData();
+        int major = metadata.getDatabaseMajorVersion();
+        int minor = metadata.getDatabaseMinorVersion();
+        int patch = metadata.getDatabaseProductVersion() == null ? 0
+                : parseServerPatch(metadata.getDatabaseProductVersion());
+        if (dialect() == SqlDialect.MYSQL) {
+            if (major < 8 || major == 8 && minor == 0 && patch < 16) {
+                throw new SQLException("MySQL 8.0.16 or newer is required for enforced CHECK constraints; found "
+                        + metadata.getDatabaseProductVersion() + ".");
+            }
+        } else if (major < 10 || major == 10 && minor < 8) {
+            throw new SQLException("MariaDB 10.8 or newer is required for the supported migration dialect; found "
+                    + metadata.getDatabaseProductVersion() + ".");
+        }
+        verifyForeignKeyEnforcement(connection);
+        verifyCheckConstraintEnforcement(connection);
+    }
+
+    private static int parseServerPatch(String version) {
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("^(?:\\d+\\.){2}(\\d+)").matcher(version.trim());
+        if (!matcher.find()) return 0;
+        try { return Integer.parseInt(matcher.group(1)); }
+        catch (NumberFormatException invalid) { return 0; }
+    }
+
+    private void verifyCheckConstraintEnforcement(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement();
+             java.sql.ResultSet rs = statement.executeQuery("SHOW VARIABLES LIKE 'check_constraint_checks'")) {
+            if (rs.next()) {
+                String value = rs.getString(2);
+                if (!"ON".equalsIgnoreCase(value) && !"1".equals(value)) {
+                    throw new SQLException(id() + " has CHECK constraint enforcement disabled for this session.");
+                }
+            } else if (dialect() == SqlDialect.MARIADB) {
+                throw new SQLException("MariaDB did not expose check_constraint_checks; refusing to assume CHECK enforcement.");
+            }
+        } catch (SQLException failure) {
+            if (failure.getMessage() != null
+                    && failure.getMessage().contains("CHECK constraint enforcement disabled")) throw failure;
+            throw new SQLException(id() + " cannot confirm CHECK constraint enforcement for this session.", failure);
+        }
+    }
+
     @Override public void verifySchema(Connection connection) throws SQLException {
         if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
+            verifyMigrationCapabilities(connection);
             verifySelectedCatalog(connection, "SELECT DATABASE()");
             verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
                     + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE'");
