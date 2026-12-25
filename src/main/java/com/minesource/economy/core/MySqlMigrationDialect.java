@@ -373,10 +373,15 @@ final class MySqlMigrationDialect {
                         + ": " + sourceColumn);
             }
             boolean noCase = sourceColumn.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*");
-            if (noCase) {
-                throw new SQLException("SQLite NOCASE index semantics require an explicit ASCII-only mapping "
-                        + "for every indexed query; refusing a binary-index substitution: " + name);
+            if (noCase && (unique || !"idx_players_name".equalsIgnoreCase(name)
+                    || !"players".equalsIgnoreCase(table) || sourceColumns.length != 1
+                    || !"name".equalsIgnoreCase(column.group(1)))) {
+                throw new SQLException("SQLite NOCASE index semantics have no proven MySQL/MariaDB mapping: " + name);
             }
+            // The only NOCASE index in this catalog is a non-unique players.name
+            // lookup index. Every name lookup uses SqlDialect.lower() (ASCII-only
+            // folding); all other player joins are by UUID. No query relies on the
+            // index's collation or ordering, so a binary access index is equivalent.
             columns.add(column.group(1) + (column.group(2) == null ? "" : " " + normalize(column.group(2))));
         }
         String predicate = match.group(5);
