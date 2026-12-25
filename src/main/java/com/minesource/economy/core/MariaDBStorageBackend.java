@@ -2,7 +2,7 @@ package com.minesource.economy.core;
 
 import java.util.Properties;
 
-/** MariaDB JDBC connection provider. Kept unavailable until MariaDB migrations are complete. */
+/** Opt-in MariaDB JDBC connection provider. */
 final class MariaDBStorageBackend extends RemoteJdbcStorageBackend {
     MariaDBStorageBackend(ClassLoader loader, String host, int port, String database,
                           String username, String password, boolean tls) throws Exception {
