@@ -15,7 +15,7 @@ final class MySQLStorageBackend extends RemoteJdbcStorageBackend {
         return "jdbc:mysql://" + host + ":" + port + "/" + database
                 + "?useUnicode=true&characterEncoding=UTF-8&serverTimezone=UTC"
                 + "&sslMode=" + (tls ? "VERIFY_IDENTITY" : "DISABLED")
-                + "&connectTimeout=5000&socketTimeout=10000&tcpKeepAlive=true"
+                + "&connectTimeout=5000&socketTimeout=120000&tcpKeepAlive=true"
                 + "&allowPublicKeyRetrieval=false";
     }
 
@@ -32,7 +32,7 @@ final class MySQLStorageBackend extends RemoteJdbcStorageBackend {
     @Override void configureTls(Properties properties, boolean tls) {
         properties.setProperty("sslMode", tls ? "VERIFY_IDENTITY" : "DISABLED");
         properties.setProperty("connectTimeout", "5000");
-        properties.setProperty("socketTimeout", "10000");
+        properties.setProperty("socketTimeout", "120000");
         properties.setProperty("tcpKeepAlive", "true");
     }
 }
