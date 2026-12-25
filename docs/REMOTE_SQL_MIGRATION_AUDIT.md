@@ -7,6 +7,33 @@ Fuente de esquema: `src/main/java/com/minesource/economy/core/Migrations.java`
 Versión observada: `Migrations.currentVersion() = STEPS.length`  
 Tamaño del archivo: variable según los cambios de la rama; inventario de esquema observado: 34 bloques versionados.
 
+## Seguimiento de la subfase 6.4 — MySQL y MariaDB
+
+Estado: **en curso; proveedores bloqueados y sin habilitar**.
+
+La inspección del código de la rama confirma que existen proveedores JDBC y comprobaciones de preflight para MySQL/MariaDB, pero eso no equivale a disponer de migraciones ejecutables. La ruta compartida Migrations.runMigrations rechaza ambos dialectos antes de modificar el esquema porque todavía no existe un port DDL completo ni un journal recuperable para DDL con commit implícito. Db.open y StorageBackends.create también mantienen los proveedores remotos fuera de la configuración activa.
+
+### Ya existe en código
+
+- Proveedores JDBC separados y validación de endpoint para MySQL y MariaDB.
+- Detección de producto/versión mínima, transacciones, savepoints, aislamiento, row locks y generated keys.
+- Comprobaciones de InnoDB, modo SQL estricto, enforcement de claves foráneas y CHECK cuando el motor lo expone.
+- Preflight de tablas, columnas, tipos, defaults, identities, índices, collation, claves foráneas y acciones referenciales.
+- Dialecto SQL con helpers para concatenación, casts, upsert y locks.
+
+### Bloqueos reales para cerrar 6.4
+
+1. **DDL por motor:** no hay generador versionado de tablas, identities, constraints, índices y triggers para MySQL/MariaDB. No se debe reutilizar directamente el DDL SQLite ni el traductor PostgreSQL.
+2. **Reglas de integridad:** las 93 reglas SQLite basadas en triggers todavía necesitan equivalentes nativos SIGNAL SQLSTATE y validación de semántica INSERT/UPDATE/DELETE para ambos motores.
+3. **Journal DDL reanudable:** MySQL/MariaDB pueden confirmar DDL implícitamente. Falta registrar cada paso, sus precondiciones, estado parcial y recuperación idempotente después de una caída.
+4. **Índices y unicidad:** los 11 índices parciales requieren una representación equivalente que conserve exactamente sus predicados; no basta con que el índice exista por nombre.
+5. **Paridad de runtime:** completar la auditoría semántica de consultas, upserts, generated keys, collation, timestamps y locks en los 139 archivos Java de producción.
+6. **Concurrencia de migraciones:** implementar un lock distribuido de migración y bloquear upgrades mientras existan nodos activos, con comportamiento equivalente en ambos motores.
+
+### Regla de cierre
+
+La subfase 6.4 no se considerará terminada por tener drivers, dialectos o verificadores de esquema. Sólo se cerrará cuando ambos motores dispongan de migraciones completas, journal recuperable, reglas de integridad equivalentes y runtime SQL compatible. Hasta entonces, MySQL y MariaDB seguirán rechazados antes de cualquier modificación de la base de datos.
+
 ## Inventario comprobado
 
 | Elemento | Cantidad |
