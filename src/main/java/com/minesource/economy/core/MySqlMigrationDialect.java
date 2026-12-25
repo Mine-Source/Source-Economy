@@ -486,10 +486,11 @@ final class MySqlMigrationDialect {
      */
     static boolean indexExistsAndMatches(Connection connection, IndexDefinition expected) throws SQLException {
         String query = "SELECT table_name, non_unique, seq_in_index, column_name, collation, index_type "
-                + "FROM information_schema.statistics WHERE table_schema=DATABASE() AND index_name=? "
+                + "FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name=? AND index_name=? "
                 + "ORDER BY seq_in_index";
         try (PreparedStatement statement = connection.prepareStatement(query)) {
-            statement.setString(1, expected.name());
+            statement.setString(1, expected.table());
+            statement.setString(2, expected.name());
             try (ResultSet rs = statement.executeQuery()) {
                 int position = 0;
                 while (rs.next()) {
