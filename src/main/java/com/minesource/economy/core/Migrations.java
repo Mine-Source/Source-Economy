@@ -1150,6 +1150,12 @@ final class Migrations {
             throw new SQLException("MySQL/MariaDB migrations require a live auto-commit connection.");
         }
         try (MySqlMigrationLock ignored = MySqlMigrationLock.acquire(connection, 30)) {
+            List<List<MySqlMigrationJournal.PlannedStatement>> plans =
+                    new java.util.ArrayList<>(STEPS.length);
+            for (int version = 1; version <= STEPS.length; version++) {
+                plans.add(mySqlMigrationPlan(version));
+            }
+
             boolean metaExists;
             try (PreparedStatement query = connection.prepareStatement(
                     "SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='meta'");
@@ -1190,7 +1196,7 @@ final class Migrations {
             MySqlMigrationJournal.validateCatalogBounds(connection, STEPS.length);
             Map<String, String> triggerTables = expectedTriggerTables();
             for (int version = currentVersion + 1; version <= STEPS.length; version++) {
-                List<MySqlMigrationJournal.PlannedStatement> plan = mySqlMigrationPlan(version);
+                List<MySqlMigrationJournal.PlannedStatement> plan = plans.get(version - 1);
                 MySqlMigrationJournal.executeVersion(connection, version, plan,
                         MySqlMigrationDialect::inspectObject,
                         (jdbc, statement) -> MySqlMigrationDialect.executePlannedStatement(
