@@ -479,7 +479,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
 
 
     private void verifyMySqlTriggers(Connection connection) throws SQLException {
-        java.util.Map<String, String> expected = MySqlMigrationDialect.collectTriggerStatements(Migrations.steps());
+        java.util.Map<String, String> expected = Migrations.expectedMySqlTriggerStatements();
         java.util.Set<String> remaining = new java.util.HashSet<>(expected.keySet());
         String query = "SELECT trigger_name,event_object_table FROM information_schema.triggers "
                 + "WHERE trigger_schema=DATABASE() AND event_object_table IN " + expectedPluginTableList();
