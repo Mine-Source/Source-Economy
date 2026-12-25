@@ -781,9 +781,9 @@ final class MySqlMigrationDialect {
     }
 
     /**
-     * Exact recovery inspection for objects whose full shape is represented by
-     * an existing catalog contract. Table/column DDL remains UNKNOWN until its
-     * complete column and constraint inspector is supplied.
+     * Exact recovery inspection for supported migration objects. Any object
+     * outside the explicitly parsed catalog remains UNKNOWN and cannot be
+     * auto-recovered by the journal.
      */
     static MySqlMigrationJournal.ObjectState inspectObject(
             Connection connection, MySqlMigrationJournal.PlannedStatement planned) throws SQLException {
