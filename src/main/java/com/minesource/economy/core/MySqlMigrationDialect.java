@@ -56,6 +56,43 @@ final class MySqlMigrationDialect {
         return Map.copyOf(tables);
     }
 
+
+    static Map<String, String> collectTriggerStatements(String[][] steps) throws SQLException {
+        Map<String, String> statements = new java.util.LinkedHashMap<>();
+        for (String[] step : steps) {
+            for (String sql : step) {
+                Matcher drop = DROP_TRIGGER.matcher(sql);
+                if (drop.matches()) {
+                    statements.remove(drop.group(1));
+                    continue;
+                }
+                Matcher trigger = TRIGGER.matcher(sql);
+                if (!trigger.matches()) continue;
+                String name = trigger.group(1);
+                String previous = statements.get(name);
+                if (previous == null) {
+                    statements.put(name, sql);
+                    continue;
+                }
+                if (!previous.matches("(?is)^\\s*CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\b[\\s\\S]*$")
+                        || !sql.matches("(?is)^\\s*CREATE\\s+TRIGGER\\s+IF\\s+NOT\\s+EXISTS\\b[\\s\\S]*$")) {
+                    throw new SQLException("MySQL/MariaDB trigger is duplicated without a stable IF NOT EXISTS contract: "
+                            + name);
+                }
+                Matcher previousTrigger = TRIGGER.matcher(previous);
+                if (!previousTrigger.matches()
+                        || !previousTrigger.group(4).equalsIgnoreCase(trigger.group(4))
+                        || !normalize(previousTrigger.group(2)).equals(normalize(trigger.group(2)))
+                        || !normalize(previousTrigger.group(3)).equals(normalize(trigger.group(3)))
+                        || !java.util.Objects.equals(previousTrigger.group(5), trigger.group(5))
+                        || !previousTrigger.group(6).equals(trigger.group(6))) {
+                    throw new SQLException("Repeated MySQL/MariaDB trigger name has conflicting definitions: " + name);
+                }
+            }
+        }
+        return Map.copyOf(statements);
+    }
+
     static Map<String, TriggerDefinition> collectTriggerDefinitions(String[][] steps) throws SQLException {
         Map<String, TriggerDefinition> definitions = new HashMap<>();
         for (String[] step : steps) {
