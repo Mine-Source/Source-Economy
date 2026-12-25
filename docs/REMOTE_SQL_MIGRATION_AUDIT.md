@@ -428,3 +428,10 @@ El contrato detallado de journal, recuperación ante caídas, inspección de cat
 La relectura directa de `Migrations.java` en el HEAD auditado confirma **70 sentencias CREATE TABLE en total: 68 con IF NOT EXISTS y 2 sin esa cláusula**, para 70 nombres de tabla distintos en el catálogo. Una frase anterior de esta auditoría indicaba 69 CREATE TABLE; ese total era incorrecto y queda sustituido por el conteo 70. Los demás conteos estructurales del inventario se mantienen: 70 índices, 33 ALTER TABLE y 93 definiciones de triggers.
 
 Este ajuste es importante para MySQL/MariaDB: el traductor no puede considerarse completo hasta cubrir las 70 tablas y las 33 alteraciones históricas en orden de versión, tanto en instalación vacía como en upgrades. El conteo no implica que ya exista una representación DDL compatible ni que las migraciones puedan ejecutarse en esos motores. Los proveedores siguen rechazados antes de tocar la base de datos.
+
+
+#### Avance del traductor de índices MySQL/MariaDB
+
+Se añadió un parser fail-closed para sentencias `CREATE [UNIQUE] INDEX` del catálogo. Acepta únicamente claves compuestas de columnas identificadoras con orden ASC/DESC explícito u omitido; rechaza expresiones, collations y formas que no pueda inspeccionar sin ambigüedad. Las cláusulas `IF NOT EXISTS` se normalizan fuera del DDL resultante: la idempotencia debe decidirla el journal mediante inspección exacta, no una cláusula que MySQL no soporta.
+
+El parser permite traducir índices únicos parciales únicamente cuando el predicado es una condición simple `columna IS NOT NULL` y esa columna forma parte de la clave. En ese caso, la semántica se conserva porque los índices UNIQUE de MySQL/MariaDB permiten múltiples claves NULL. Predicados parciales no únicos, predicados más complejos y collations como SQLite NOCASE siguen rechazados. Este avance no integra todavía el parser con el runner ni constituye verificación del catálogo real.
