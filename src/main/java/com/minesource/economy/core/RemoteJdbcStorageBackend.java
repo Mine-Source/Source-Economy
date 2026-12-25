@@ -177,7 +177,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
     }
 
 
-    void verifyMigrationCapabilities(Connection connection) throws SQLException {
+    @Override public void verifyMigrationCapabilities(Connection connection) throws SQLException {
         java.sql.DatabaseMetaData metadata = connection.getMetaData();
         String productName = metadata.getDatabaseProductName() == null ? ""
                 : metadata.getDatabaseProductName().toLowerCase(java.util.Locale.ROOT);
