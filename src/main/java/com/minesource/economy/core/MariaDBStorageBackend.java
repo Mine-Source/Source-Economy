@@ -15,7 +15,7 @@ final class MariaDBStorageBackend extends RemoteJdbcStorageBackend {
         return "jdbc:mariadb://" + host + ":" + port + "/" + database
                 + "?useUnicode=true&characterEncoding=UTF-8&serverTimezone=UTC"
                 + "&sslMode=" + (tls ? "verify-full" : "disable")
-                + "&connectTimeout=5000&socketTimeout=10000&tcpKeepAlive=true";
+                + "&connectTimeout=5000&socketTimeout=120000&tcpKeepAlive=true";
     }
 
     private static void validateEndpoint(String host, int port, String database) {
@@ -31,7 +31,7 @@ final class MariaDBStorageBackend extends RemoteJdbcStorageBackend {
     @Override void configureTls(Properties properties, boolean tls) {
         properties.setProperty("sslMode", tls ? "verify-full" : "disable");
         properties.setProperty("connectTimeout", "5000");
-        properties.setProperty("socketTimeout", "10000");
+        properties.setProperty("socketTimeout", "120000");
         properties.setProperty("tcpKeepAlive", "true");
     }
 }
