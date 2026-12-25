@@ -1200,10 +1200,19 @@ final class MySqlMigrationDialect {
     }
 
     private static void verifyCreateTableKeys(Connection connection, String table) throws SQLException {
-        java.util.Set<String> expected = new java.util.HashSet<>();
+        java.util.Set<String> required = new java.util.HashSet<>();
+        java.util.Set<String> allowed = new java.util.HashSet<>();
         for (Migrations.KeyConstraint key : Migrations.expectedKeyConstraints()) {
             if (key.table().equalsIgnoreCase(table)) {
-                expected.add(key.kind() + "|" + String.join(",", key.columns()));
+                String signature = key.kind() + "|" + String.join(",", key.columns());
+                required.add(signature);
+                allowed.add(signature);
+            }
+        }
+        Map<String, IndexDefinition> expectedIndexes = Migrations.expectedMySqlIndexDefinitions();
+        for (IndexDefinition index : expectedIndexes.values()) {
+            if (index.unique() && index.table().equalsIgnoreCase(table)) {
+                allowed.add("u|" + String.join(",", index.columns()));
             }
         }
         java.util.Map<String, java.util.List<String>> actualColumns = new java.util.HashMap<>();
@@ -1234,9 +1243,17 @@ final class MySqlMigrationDialect {
                         + table + ": " + signature + ".");
             }
         }
-        if (!actual.equals(expected)) {
+        if (!actual.containsAll(required) || !allowed.containsAll(actual)) {
             throw new SQLException("MySQL/MariaDB primary/unique constraints differ for table " + table
-                    + ": expected " + expected + " but found " + actual + ".");
+                    + ": required " + required + ", allowed " + allowed + " but found " + actual + ".");
+        }
+        for (IndexDefinition index : expectedIndexes.values()) {
+            String signature = "u|" + String.join(",", index.columns());
+            if (index.unique() && index.table().equalsIgnoreCase(table) && actual.contains(signature)
+                    && !indexExistsAndMatches(connection, index)) {
+                throw new SQLException("MySQL/MariaDB unique index '" + index.name()
+                        + "' differs from its migration definition.");
+            }
         }
     }
 
