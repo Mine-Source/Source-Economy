@@ -677,10 +677,53 @@ final class MySqlMigrationDialect {
         if (sql.matches("(?is)^\\s*(?:CREATE|ALTER|DROP)\\b[\\s\\S]*$")) {
             throw new SQLException("Unsupported MySQL/MariaDB migration DDL; refusing unsafe passthrough: " + sql);
         }
-        if (sql.matches("(?is).*\\b(?:AUTOINCREMENT|GLOB|RAISE\\s*\\(|COLLATE\\s+NOCASE|sqlite_master|sqlite_sequence)\\b.*")) {
-            throw new SQLException("SQLite-only syntax remains in MySQL/MariaDB migration statement: " + sql);
+        if (sql.matches("(?is)^\\s*(?:INSERT|UPDATE|DELETE)\\b[\\s\\S]*$")) {
+            return List.of(translateDmlStatement(sql));
         }
-        return List.of(sql);
+        throw new SQLException("Unsupported MySQL/MariaDB migration statement; refusing unsafe passthrough: " + sql);
+    }
+
+
+    /**
+     * Explicitly translates the finite set of data migrations in STEPS. The
+     * two historical backfills are made retry-safe because MySQL DDL/DML and
+     * journal state cannot share one atomic transaction.
+     */
+    private static String translateDmlStatement(String sql) throws SQLException {
+        String normalized = sql.replaceAll("\\s+", " ").trim();
+        if (normalized.matches("(?is)^UPDATE bank_accounts SET interest_enabled=0$")) return normalized;
+        if (normalized.matches("(?is)^UPDATE company_ledger SET kind='LEGACY_SALE' WHERE kind='SALE'$")) return normalized;
+        if (normalized.matches("(?is)^UPDATE company_ledger SET kind='LEGACY_FEE' WHERE kind='TAX'$")) return normalized;
+        if (normalized.matches("(?is)^UPDATE companies SET legacy_distributable_profit=distributable_profit,distributable_profit='0' WHERE CAST\\(distributable_profit AS NUMERIC\\)>0$")) {
+            return normalized.replaceAll("(?i)CAST\\(distributable_profit AS NUMERIC\\)",
+                    "CAST(distributable_profit AS DECIMAL(65,30))");
+        }
+        if (normalized.matches("(?is)^INSERT INTO company_inventory_ledger\\(company,product_id,ts,kind,quantity,total_cost\\) SELECT company,id,0,'CONTRIBUTION',stock,'0' FROM company_products WHERE kind='PRODUCT' AND stock>0$")) {
+            return "INSERT INTO company_inventory_ledger(company,product_id,ts,kind,quantity,total_cost,operation_id) "
+                    + "SELECT p.company,p.id,0,'CONTRIBUTION',p.stock,'0',CONCAT('legacy-inventory:',p.id) "
+                    + "FROM company_products p WHERE p.kind='PRODUCT' AND p.stock>0 "
+                    + "AND NOT EXISTS (SELECT 1 FROM company_inventory_ledger l "
+                    + "WHERE l.operation_id=CONCAT('legacy-inventory:',p.id))";
+        }
+        if (normalized.matches("(?is)^INSERT INTO economic_operations\\(operation_id,kind,fingerprint,state,result,created,completed_at\\) SELECT 'legacy-bank-interest:' \\|\\| account \\|\\| ':' \\|\\| period_key,'LEGACY_BANK_INTEREST',printf\\('%064d',0\\),'PENDING','',MAX\\(ts,1\\),0 FROM bank_interest_runs WHERE operation_id IS NULL$")) {
+            return "INSERT INTO economic_operations(operation_id,kind,fingerprint,state,result,created,completed_at) "
+                    + "SELECT CONCAT('legacy-bank-interest:',account,':',period_key),'LEGACY_BANK_INTEREST',"
+                    + "'0000000000000000000000000000000000000000000000000000000000000000','PENDING','',"
+                    + "GREATEST(ts,1),0 FROM bank_interest_runs r WHERE r.operation_id IS NULL "
+                    + "AND NOT EXISTS (SELECT 1 FROM economic_operations e WHERE e.operation_id="
+                    + "CONCAT('legacy-bank-interest:',r.account,':',r.period_key))";
+        }
+        if (normalized.matches("(?is)^UPDATE economic_operations SET state='COMMITTED', result=\\(SELECT r.amount FROM bank_interest_runs r WHERE economic_operations.operation_id='legacy-bank-interest:' \\|\\| r.account \\|\\| ':' \\|\\| r.period_key\\), completed_at=MAX\\(created,1\\) WHERE kind='LEGACY_BANK_INTEREST' AND state='PENDING'$")) {
+            return "UPDATE economic_operations SET state='COMMITTED',"
+                    + "result=(SELECT r.amount FROM bank_interest_runs r WHERE economic_operations.operation_id="
+                    + "CONCAT('legacy-bank-interest:',r.account,':',r.period_key)),"
+                    + "completed_at=GREATEST(created,1) WHERE kind='LEGACY_BANK_INTEREST' AND state='PENDING'";
+        }
+        if (normalized.matches("(?is)^UPDATE bank_interest_runs SET operation_id='legacy-bank-interest:' \\|\\| account \\|\\| ':' \\|\\| period_key WHERE operation_id IS NULL$")) {
+            return "UPDATE bank_interest_runs SET operation_id=CONCAT('legacy-bank-interest:',account,':',period_key) "
+                    + "WHERE operation_id IS NULL";
+        }
+        throw new SQLException("Unrecognized or non-retry-safe MySQL/MariaDB data migration: " + sql);
     }
 
     private static String translateCreateTable(String source, Matcher match, String collation) throws SQLException {
