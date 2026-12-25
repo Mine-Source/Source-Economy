@@ -1112,13 +1112,11 @@ final class MySqlMigrationDialect {
         }
 
         List<String> definitions = splitDefinitions(create.group(3));
-        List<String> requiredColumnOrder = new java.util.ArrayList<>();
         java.util.Set<String> requiredColumns = new java.util.HashSet<>();
         for (String definition : definitions) {
             Matcher column = COLUMN_PREFIX.matcher(definition.trim());
             if (column.matches()) {
                 String name = column.group(1).toLowerCase(java.util.Locale.ROOT);
-                requiredColumnOrder.add(name);
                 requiredColumns.add(name);
             }
         }
@@ -1189,10 +1187,12 @@ final class MySqlMigrationDialect {
             throw new SQLException("MySQL/MariaDB table " + table + " is missing columns from its CREATE TABLE: "
                     + missing + ".");
         }
-        if (actualColumnOrder.size() < requiredColumnOrder.size()
-                || !actualColumnOrder.subList(0, requiredColumnOrder.size()).equals(requiredColumnOrder)) {
+        List<String> expectedPresentOrder = expectedAll.keySet().stream()
+                .map(name -> name.toLowerCase(java.util.Locale.ROOT))
+                .filter(presentColumns::contains).toList();
+        if (!actualColumnOrder.equals(expectedPresentOrder)) {
             throw new SQLException("MySQL/MariaDB table " + table
-                    + " does not preserve its original CREATE TABLE column order.");
+                    + " does not preserve the migration catalog column order.");
         }
 
         verifyCreateTableKeys(connection, table);
