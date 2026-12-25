@@ -408,6 +408,7 @@ Hallazgos y cambios:
 - Los índices únicos parciales encontrados usan predicados IS NOT NULL; su port debe conservar la semántica de múltiples valores NULL permitidos por índices UNIQUE, y verificarse por catálogo.
 
 Bloqueos restantes antes de habilitar:
+- Se añadió `MySqlMigrationLock`, un primitive de lock de sesión compartido por MySQL/MariaDB basado en `GET_LOCK`/`RELEASE_LOCK`, con timeout acotado, validación de resultado y liberación idempotente. Aún no está conectado al arranque: debe envolverse alrededor del futuro journal/runner usando la misma conexión física que ejecuta el DDL.
 - Serialización de upgrades: `Migrations.run` solo adquiere un advisory lock de sesión para PostgreSQL. Antes de habilitar MySQL/MariaDB debe existir un lock de migración específico por motor (con adquisición no bloqueante, timeout, propietario de sesión y liberación segura), sin depender del lock de PostgreSQL ni de una transacción alrededor del DDL.
 - Traductor DDL completo para tablas, columnas, índices funcionales/descendentes y triggers; UPDATE OF requiere emulación segura.
 - Journal por sentencia para CREATE/ALTER/INDEX/TRIGGER, porque MySQL/MariaDB hacen commit implícito de DDL y no pueden reutilizar el journal transaccional SQLite/PostgreSQL.
