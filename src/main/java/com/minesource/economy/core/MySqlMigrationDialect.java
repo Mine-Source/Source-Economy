@@ -1410,7 +1410,7 @@ final class MySqlMigrationDialect {
 
     private static String extractMySqlDefault(String options) throws SQLException {
         Matcher matcher = Pattern.compile(
-                "(?is)\\bDEFAULT\\s+('(?:''|[^'])*'|-?\\d+(?:\\.\\d+)?|NULL)(?=\\s|$)")
+                "(?is)\\bDEFAULT\\s+\\(?('(?:''|[^'])*'|-?\\d+(?:\\.\\d+)?|NULL)\\)?(?=\\s|$)")
                 .matcher(options);
         if (!matcher.find()) {
             if (Pattern.compile("(?i)\\bDEFAULT\\b").matcher(options).find()) {
