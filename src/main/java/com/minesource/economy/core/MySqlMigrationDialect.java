@@ -663,13 +663,15 @@ final class MySqlMigrationDialect {
      */
     static List<String> translateStatement(Connection connection, String sql, Map<String, String> triggerTables) throws SQLException {
         if (connection == null || connection.isClosed()) throw new SQLException("A live MySQL/MariaDB connection is required for DDL translation.");
-        String binaryNoPadCollation = requiredBinaryNoPadCollation(connection);
         Matcher trigger = TRIGGER.matcher(sql);
         if (trigger.matches()) return translateTriggerStatement(sql);
         Matcher dropTrigger = DROP_TRIGGER.matcher(sql);
         if (dropTrigger.matches()) return translateTriggerStatement(sql);
         Matcher create = CREATE_TABLE.matcher(sql);
-        if (create.matches()) return List.of(translateCreateTable(sql, create, binaryNoPadCollation));
+        if (create.matches()) {
+            String collation = requiredBinaryNoPadCollation(connection);
+            return List.of(translateCreateTable(sql, create, collation));
+        }
         Matcher alter = ALTER_ADD_COLUMN.matcher(sql);
         if (alter.matches()) return List.of(translateAlterAddColumn(sql, alter));
         Matcher index = INDEX.matcher(sql);
