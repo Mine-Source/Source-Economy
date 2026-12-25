@@ -1,6 +1,6 @@
 package com.minesource.economy.core;
 
-/** Selects only backends whose complete schema and SQL dialect are implemented. */
+/** Selects the local SQLite or opt-in remote MySQL/MariaDB providers. */
 final class StorageBackends {
     private StorageBackends() {}
 
