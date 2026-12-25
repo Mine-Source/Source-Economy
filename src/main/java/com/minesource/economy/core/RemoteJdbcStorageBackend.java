@@ -852,7 +852,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 boolean incompatibleTextShape = "text".equals(definition.type())
                         && (indexedText
                             ? !"varchar".equals(found.type())
-                                || !mysqlVarcharLengthAtLeast(found.columnType(), requiredKeyLength)
+                                || !mysqlVarcharLengthEquals(found.columnType(), requiredKeyLength)
                             : !"longtext".equals(found.type()));
                 if (!mysqlTypeMatches(definition.type(), found.type())
                         || found.columnType().contains("unsigned") || incompatibleTextShape) {
@@ -911,7 +911,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         return false;
     }
 
-    private static boolean mysqlVarcharLengthAtLeast(String columnType, int minimum) {
+    private static boolean mysqlVarcharLengthEquals(String columnType, int expected) {
         java.util.regex.Matcher length = java.util.regex.Pattern.compile("(?i)^varchar\\((\\d+)\\)").matcher(columnType);
         return length.find() && Integer.parseInt(length.group(1)) >= minimum;
     }
