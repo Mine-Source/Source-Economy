@@ -500,6 +500,26 @@ final class Migrations {
         return MySqlMigrationDialect.collectTriggerStatements(STEPS);
     }
 
+    static Map<String, MySqlMigrationDialect.IndexDefinition> expectedMySqlIndexDefinitions()
+            throws SQLException {
+        Map<String, MySqlMigrationDialect.IndexDefinition> indexes = new java.util.LinkedHashMap<>();
+        for (String[] step : STEPS) {
+            for (String sql : step) {
+                if (!sql.stripLeading().regionMatches(true, 0, "CREATE", 0, 6)) continue;
+                if (!sql.matches("(?is)^\\s*CREATE\\s+(?:UNIQUE\\s+)?INDEX\\b[\\s\\S]*$")) continue;
+                MySqlMigrationDialect.IndexDefinition definition =
+                        MySqlMigrationDialect.parseIndexDefinition(sql);
+                MySqlMigrationDialect.IndexDefinition previous = indexes.putIfAbsent(
+                        definition.name().toLowerCase(java.util.Locale.ROOT), definition);
+                if (previous != null && !previous.equals(definition)) {
+                    throw new SQLException("MySQL/MariaDB index name is reused with a different definition: "
+                            + definition.name());
+                }
+            }
+        }
+        return Map.copyOf(indexes);
+    }
+
     record KeyConstraint(String table, String kind, List<String> columns) {}
 
     /** Primary and table/column UNIQUE constraints required by the migration DDL. */
