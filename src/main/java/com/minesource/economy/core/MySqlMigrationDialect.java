@@ -214,6 +214,7 @@ final class MySqlMigrationDialect {
             value = value.replaceFirst("(?is)^BEGIN\\b", "")
                     .replaceFirst("(?is)\\bEND\\s*;?$", "").trim();
         }
+        while (value.endsWith(";")) value = value.substring(0, value.length() - 1).trim();
         StringBuilder normalized = new StringBuilder(value.length());
         boolean quoted = false;
         boolean pendingSpace = false;
