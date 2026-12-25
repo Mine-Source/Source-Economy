@@ -28,6 +28,8 @@ final class MySqlMigrationDialect {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern DISTINCT_IDENTIFIERS = Pattern.compile(
             "(?i)([A-Za-z_][A-Za-z0-9_.]*)\\s+IS\\s+DISTINCT\\s+FROM\\s+([A-Za-z_][A-Za-z0-9_.]*)");
+    private static final Pattern POSTGRES_GLOB_PREDICATE = Pattern.compile(
+            "(?is)\\(([^()]+?)\\s+COLLATE\\s+\"C\"\\)\\s*~\\s*'((?:''|[^'])*)'");
 
     private MySqlMigrationDialect() {}
 
@@ -153,13 +155,24 @@ final class MySqlMigrationDialect {
     }
 
     private static String translateCondition(String condition, String triggerName) throws SQLException {
-        if (condition.matches("(?is).*\\bGLOB\\b.*")
-                || condition.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*")) {
-            throw new SQLException("SQLite GLOB/NOCASE trigger predicates need an explicit byte-equivalent "
+        if (condition.matches("(?is).*\\bCOLLATE\\s+NOCASE\\b.*")) {
+            throw new SQLException("SQLite NOCASE trigger predicates need an explicit byte-equivalent "
                     + "MySQL/MariaDB mapping: " + triggerName);
         }
         String translated = PostgreSqlMigrationDialect.translateCheckExpression(condition);
-        translated = translated.replaceAll("(?i)COLLATE\\s+\"C\"", "COLLATE utf8mb4_bin");
+        Matcher glob = POSTGRES_GLOB_PREDICATE.matcher(translated);
+        StringBuffer globbed = new StringBuffer();
+        while (glob.find()) {
+            String expression = glob.group(1).trim();
+            String regex = glob.group(2).replace("''", "'");
+            if (regex.length() > 512 || regex.indexOf('\\\\') >= 0) {
+                throw new SQLException("Unsupported SQLite GLOB regular expression in trigger " + triggerName);
+            }
+            String replacement = "REGEXP_LIKE(" + expression + ", '" + regex.replace("'", "''") + "', 'c')";
+            glob.appendReplacement(globbed, Matcher.quoteReplacement(replacement));
+        }
+        glob.appendTail(globbed);
+        translated = globbed.toString();
         translated = translated.replaceAll("(?i)AS\\s+DOUBLE\\s+PRECISION\\)", "AS DOUBLE)");
         Matcher distinct = DISTINCT_IDENTIFIERS.matcher(translated);
         StringBuffer output = new StringBuffer();
