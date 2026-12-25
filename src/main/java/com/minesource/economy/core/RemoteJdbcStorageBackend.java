@@ -865,6 +865,9 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         if (expression == null || "NULL".equalsIgnoreCase(expression.trim())) return "";
         if ("text".equals(type)) {
             String value = expression.trim();
+            while (hasSingleOuterParenthesisPair(value)) {
+                value = value.substring(1, value.length() - 1).trim();
+            }
             if (value.length() >= 2 && value.charAt(0) == '\'' && value.charAt(value.length() - 1) == '\'') {
                 value = value.substring(1, value.length() - 1).replace("''", "'");
             }
