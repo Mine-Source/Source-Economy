@@ -199,7 +199,7 @@ public final class Sql {
         for (SQLException current = failure; current != null; current = current.getNextException()) {
             if (current.getErrorCode() != 1062 || current.getMessage() == null) continue;
             Matcher matcher = keyPattern.matcher(current.getMessage().trim());
-            if (!matcher.find()) return null;
+            if (!matcher.find()) continue;
             String name = matcher.group(1).trim();
             int separator = name.lastIndexOf('.');
             return separator >= 0 ? name.substring(separator + 1) : name;
