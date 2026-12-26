@@ -6,6 +6,8 @@ Status: **implemented in the opt-in providers; real-server certification is pend
 
 MySQL/MariaDB use the dedicated `runMySqlMigrations` path; they never enter the SQLite or PostgreSQL migration runner. Before application DDL, the backend validates server product/version, selected database, InnoDB requirements, page size, row format, strict mode, and FK/CHECK enforcement. MySQL 8.0.17+ and MariaDB 10.8+ are required. MySQL 8.0.17 is necessary because the translated CHECK expressions use explicit `CAST(... AS DOUBLE)`, which MySQL added in 8.0.17.
 
+Changing `database.provider` does not copy or migrate existing SQLite records. The remote bootstrap creates the remote schema only; perform a separately planned and verified data export/import before switching a live economy.
+
 One physical JDBC connection owns the full migration lifecycle. `MySqlMigrationLock` acquires `GET_LOCK` on that connection, and the same connection is used for metadata, journal transitions, DDL, inspection, and schema-version advancement. If the connection is lost, the server releases its session lock.
 
 ## Journal model
