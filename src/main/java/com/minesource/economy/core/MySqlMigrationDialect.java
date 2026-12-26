@@ -162,6 +162,11 @@ final class MySqlMigrationDialect {
      * body is a hard mismatch and must never satisfy journal recovery.
      */
     static boolean triggerExistsAndMatches(Connection connection, String sqliteStatement) throws SQLException {
+        return triggerMatches(connection, sqliteStatement, true);
+    }
+
+    private static boolean triggerMatches(Connection connection, String sqliteStatement,
+                                          boolean failOnMismatch) throws SQLException {
         Matcher source = TRIGGER.matcher(sqliteStatement);
         if (!source.matches()) {
             throw new SQLException("Unsupported source trigger supplied to catalog inspector.");
@@ -184,10 +189,11 @@ final class MySqlMigrationDialect {
                 String timing = normalize(rs.getString("action_timing"));
                 String event = normalize(rs.getString("event_manipulation"));
                 String body = rs.getString("action_statement");
-                if (!expectedTable.equalsIgnoreCase(table) || !expectedTiming.equals(timing)
-                        || !expectedEvent.equals(event)
-                        || !normalizeTriggerBody(extractTriggerBody(expectedBody))
-                                .equals(normalizeTriggerBody(body))) {
+                boolean matches = expectedTable.equalsIgnoreCase(table) && expectedTiming.equals(timing)
+                        && expectedEvent.equals(event)
+                        && normalizeTriggerBody(extractTriggerBody(expectedBody))
+                                .equals(normalizeTriggerBody(body));
+                if (!matches && failOnMismatch) {
                     throw new SQLException("MySQL/MariaDB trigger '" + expectedName
                             + "' exists but its table, timing, event or body differs from the migration.");
                 }
@@ -195,7 +201,18 @@ final class MySqlMigrationDialect {
                     throw new SQLException("MySQL/MariaDB returned duplicate catalog rows for trigger "
                             + expectedName + ".");
                 }
-                return true;
+                return matches;
+            }
+        }
+    }
+
+    private static boolean triggerExists(Connection connection, String triggerName) throws SQLException {
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT 1 FROM information_schema.triggers "
+                        + "WHERE trigger_schema=DATABASE() AND trigger_name=?")) {
+            query.setString(1, triggerName);
+            try (ResultSet rs = query.executeQuery()) {
+                return rs.next();
             }
         }
     }
