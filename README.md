@@ -4,7 +4,7 @@
 
 [Español](README.md) | [English](README.en.md)
 
-**Source Economy** es un plugin de economía avanzada desarrollado por **Mine Source** para **Paper, Spigot y Purpur 1.21.11** con Java 21. Un solo JAR, sin NMS y sin panel web: **todo se administra dentro del juego** con menús (`/eco`). SQLite es el proveedor predeterminado y local. MySQL/MariaDB están disponibles como proveedores remotos opt-in para una economía compartida; la validación final en servidores reales sigue pendiente.
+**Source Economy** es un plugin de economía avanzada desarrollado por **Mine Source** para **Paper, Spigot y Purpur 1.21.11** con Java 21. Un solo JAR, sin NMS y sin panel web: **todo se administra dentro del juego** con menús (`/eco`). SQLite es el proveedor predeterminado y local. MySQL/MariaDB (MySQL 8.0.17+, MariaDB 10.8+) están disponibles como proveedores remotos opt-in para una economía compartida; la validación final en servidores reales sigue pendiente.
 
 Incluye: economía multimoneda, tienda, mercados personalizados, casa de subastas, bazaar, comerciantes para NPCs, intercambio entre jugadores, tiendas de jugadores, banco, bolsa de valores, empresas, tesorería e impuestos, y analítica. Se integra con **Vault** (opcional).
 
