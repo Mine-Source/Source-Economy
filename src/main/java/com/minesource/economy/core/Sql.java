@@ -159,6 +159,7 @@ public final class Sql {
     private static List<String> matchingUniqueIndexes(Tx tx, String table, List<String> targetColumns)
             throws SQLException {
         java.util.Map<String, List<String>> indexes = new java.util.LinkedHashMap<>();
+        java.util.Set<String> unsupportedIndexes = new java.util.HashSet<>();
         try (PreparedStatement query = tx.c().prepareStatement(
                 "SELECT index_name,column_name,sub_part FROM information_schema.statistics "
                         + "WHERE table_schema=DATABASE() AND table_name=? AND non_unique=0 "
@@ -168,11 +169,13 @@ public final class Sql {
                 while (rs.next()) {
                     String name = rs.getString(1);
                     String column = rs.getString(2);
-                    if (name == null || column == null) {
+                    if (name == null) {
                         throw new SQLException("MySQL/MariaDB returned incomplete unique-index metadata for " + table + ".");
                     }
-                    if (rs.getObject(3) != null) {
+                    if (unsupportedIndexes.contains(name)) continue;
+                    if (column == null || rs.getObject(3) != null) {
                         indexes.remove(name);
+                        unsupportedIndexes.add(name);
                         continue;
                     }
                     indexes.computeIfAbsent(name, ignored -> new ArrayList<>())
