@@ -87,3 +87,8 @@ Local file backups and restore commands are available only for SQLite. Remote SQ
 - [ ] If clustering is enabled, validate multiple nodes, lock contention, heartbeat loss, lease expiry, fencing and recovery.
 
 No builds, tests, simulations or server connections were run during this code-only phase. Do not describe MySQL/MariaDB support as certified until the checklist above is completed.
+
+
+### Runtime SQL compatibility hardening
+
+The runtime audit now quotes the reserved meta key identifier through the active dialect in cluster, stock, sink, and placeholder paths. MySQL-family upsert assignments quote identifiers as well. MySQL/MariaDB GLOB translations and integrity-audit character/decimal checks use case-sensitive REGEXP_LIKE(..., 'c') rather than regex operations on binary strings. The 142-file scan was static only; real MySQL and MariaDB server validation remains the final certification step.
