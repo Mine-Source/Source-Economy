@@ -4,7 +4,7 @@ Status: **implemented in the opt-in providers; real-server certification is pend
 
 ## Startup safety
 
-MySQL/MariaDB use the dedicated `runMySqlMigrations` path; they never enter the SQLite or PostgreSQL migration runner. Before application DDL, the backend validates server product/version, selected database, InnoDB requirements, page size, row format, strict mode, and FK/CHECK enforcement. MySQL 8.0.16+ and MariaDB 10.8+ are required.
+MySQL/MariaDB use the dedicated `runMySqlMigrations` path; they never enter the SQLite or PostgreSQL migration runner. Before application DDL, the backend validates server product/version, selected database, InnoDB requirements, page size, row format, strict mode, and FK/CHECK enforcement. MySQL 8.0.17+ and MariaDB 10.8+ are required. MySQL 8.0.17 is necessary because the translated CHECK expressions use explicit `CAST(... AS DOUBLE)`, which MySQL added in 8.0.17.
 
 One physical JDBC connection owns the full migration lifecycle. `MySqlMigrationLock` acquires `GET_LOCK` on that connection, and the same connection is used for metadata, journal transitions, DDL, inspection, and schema-version advancement. If the connection is lost, the server releases its session lock.
 
@@ -78,7 +78,7 @@ Local file backups and restore commands are available only for SQLite. Remote SQ
 
 ## Certification still required
 
-- [ ] Run clean-install and upgrade scenarios on MySQL 8.0.16+.
+- [ ] Run clean-install and upgrade scenarios on MySQL 8.0.17+.
 - [ ] Run clean-install and upgrade scenarios on MariaDB 10.8+.
 - [ ] Interrupt DDL and DML at each journal transition and verify recovery.
 - [ ] Verify trigger, CHECK, FK, collation and key behavior on both engines.
