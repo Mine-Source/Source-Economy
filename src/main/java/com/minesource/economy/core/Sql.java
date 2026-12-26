@@ -212,8 +212,11 @@ public final class Sql {
         for (int i = 0; i < lookup.columns().size(); i++) {
             if (i > 0) query.append(" AND ");
             String column = lookup.columns().get(i);
-            query.append((char) 96).append(column).append((char) 96).append(" <=> ?");
             targetValues[i] = parameters[lookup.parameterIndexes()[i]];
+            // Targeted DO NOTHING does not treat NULL as a unique-key conflict.
+            // Do not suppress an unrelated duplicate based on NULL-safe equality.
+            if (targetValues[i] == null) return false;
+            query.append((char) 96).append(column).append((char) 96).append(" <=> ?");
         }
         // A locking read is a current read in InnoDB: a prior consistent
         // read in REPEATABLE READ must not hide the row whose committed unique
