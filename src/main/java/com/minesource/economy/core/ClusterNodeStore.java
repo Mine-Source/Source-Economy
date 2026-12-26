@@ -16,9 +16,9 @@ public final class ClusterNodeStore {
         String versionKey = "cluster:plugin-version";
         String storedVersion = null;
         if (firstClaim) {
-            Sql.execIgnore(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", versionKey, version);
+            Sql.execIgnore(tx, "INSERT INTO meta(" + tx.dialect().quoteIdentifier("key") + ",value) VALUES(?,?)", "key", versionKey, version);
             storedVersion = Sql.one(tx, tx.dialect().selectForUpdate(
-                            "SELECT value FROM meta WHERE key=?"),
+                            "SELECT value FROM meta WHERE " + tx.dialect().quoteIdentifier("key") + "=?"),
                     rs -> rs.getString(1), versionKey);
             if (storedVersion == null) throw new SQLException("Cluster version marker could not be locked.");
             now = Sql.now(tx);
@@ -43,7 +43,7 @@ public final class ClusterNodeStore {
                     + version + "'. All active nodes must use the same exact plugin version.");
         }
         if (firstClaim && !version.equals(storedVersion)) {
-            Sql.exec(tx, "UPDATE meta SET value=? WHERE key=?", version, versionKey);
+            Sql.exec(tx, "UPDATE meta SET value=? WHERE " + tx.dialect().quoteIdentifier("key") + "=?", version, versionKey);
         }
     }
 
@@ -127,7 +127,7 @@ public final class ClusterNodeStore {
 
     /** Serializes one-time shared-schema seed/bootstrap work across all database nodes. */
     public static void lockBootstrap(Tx tx) throws SQLException {
-        String version = Sql.one(tx, tx.dialect().selectForUpdate("SELECT value FROM meta WHERE key=?"),
+        String version = Sql.one(tx, tx.dialect().selectForUpdate("SELECT value FROM meta WHERE " + tx.dialect().quoteIdentifier("key") + "=?"),
                 rs -> rs.getString(1), "schema_version");
         if (version == null) throw new SQLException("Database schema version is missing during shared bootstrap.");
     }
