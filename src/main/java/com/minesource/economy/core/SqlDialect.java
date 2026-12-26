@@ -203,8 +203,9 @@ public enum SqlDialect {
     }
 
     /**
-     * Explicit conflict-target variant for portable inserts. PostgreSQL and SQLite
-     * require the target to be named; MySQL-family engines use their unique indexes.
+     * Explicit conflict-target variant for SQLite/PostgreSQL. MySQL-family
+     * duplicate handling must go through Sql.execIgnore so duplicate-key errors
+     * can be checked without firing UPDATE triggers.
      */
     String insertIgnore(String insertSql, String conflictTarget) {
         if (insertSql == null || !insertSql.stripLeading().regionMatches(true, 0, "INSERT", 0, 6)
