@@ -722,6 +722,11 @@ final class MySqlMigrationDialect {
             throw new SQLException("No exact MySQL/MariaDB inspector is available for " + planned.key() + ".");
         }
 
+        Matcher updateTrigger = TRIGGER.matcher(planned.sql());
+        if (updateTrigger.matches() && normalize(updateTrigger.group(3)).startsWith("UPDATE OF ")) {
+            verifyUpdateTriggerPreconditions(connection, updateTrigger);
+        }
+
         Matcher create = CREATE_TABLE.matcher(planned.sql());
         if (create.matches() && tableExists(connection, create.group(2))) {
             throw new SQLException("MySQL/MariaDB table already exists but has no exact recovery inspector: "
@@ -735,6 +740,40 @@ final class MySqlMigrationDialect {
         for (String translated : translateStatement(connection, planned.sql(), triggerTables)) {
             try (Statement statement = connection.createStatement()) {
                 statement.execute(translated);
+            }
+        }
+    }
+
+    /**
+     * SQLite UPDATE OF triggers run only when one of their listed columns is
+     * assigned. MySQL-family triggers can only be declared for UPDATE as a
+     * whole, so the translated trigger checks whether a listed value changed.
+     * Before installing that stricter event, reject any pre-existing row that
+     * would make an unrelated UPDATE fail the original invariant predicate.
+     * Transition predicates that reference OLD are intentionally excluded.
+     */
+    private static void verifyUpdateTriggerPreconditions(Connection connection, Matcher trigger)
+            throws SQLException {
+        String condition = trigger.group(5);
+        if (condition == null || condition.isBlank()
+                || condition.matches("(?is).*\bOLD\s*\.[A-Za-z_][A-Za-z0-9_]*.*")) {
+            return;
+        }
+        String translated = translateCondition(condition, trigger.group(1));
+        translated = translated.replaceAll("(?i)\bNEW\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)",
+                "source_row.$1");
+        if (translated.matches("(?is).*\b(?:NEW|OLD)\s*\..*")) {
+            throw new SQLException("Cannot safely validate existing rows before installing UPDATE OF trigger "
+                    + trigger.group(1) + ".");
+        }
+        String table = trigger.group(4);
+        String query = "SELECT 1 FROM " + table + " AS source_row WHERE (" + translated + ") LIMIT 1";
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(query)) {
+            if (rs.next()) {
+                throw new SQLException("Existing rows violate the invariant enforced by UPDATE OF trigger '"
+                        + trigger.group(1) + "' on " + table
+                        + "; reconcile those rows before enabling MySQL/MariaDB migration support.");
             }
         }
     }
