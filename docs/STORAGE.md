@@ -48,3 +48,7 @@ El outbox ofrece **at-least-once**, no exactly-once. Un proceso puede ejecutar u
 6. Validar reintentos, fencing, caídas de nodos, failover y reconciliación antes de declarar soporte de clúster.
 
 Hasta completar esos puntos, la única configuración segura es `provider: sqlite` y `cluster.enabled: false`. No se han ejecutado builds, pruebas ni simulaciones durante esta fase, conforme a la instrucción de posponerlas hasta finalizar toda la implementación.
+
+#### Conflictos de claves en MySQL/MariaDB
+
+Los helpers de upsert usan una guarda de clave: MySQL/MariaDB no permiten indicar el conflict target como SQLite/PostgreSQL, así que una colisión en una clave única distinta de la declarada debe fallar, no actualizar otra fila ni descartarse silenciosamente. Los callsites deben declarar claves primarias no nulas y no repetir sus columnas en la lista de actualización.
