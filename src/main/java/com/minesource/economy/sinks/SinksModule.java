@@ -158,8 +158,8 @@ public final class SinksModule extends Module implements Listener {
                 }
             }
             if (decayPct.signum() > 0) {
-                String cursorOwner = Sql.one(tx, "SELECT value FROM meta WHERE key='sinks.inactivity.cursor.owner'", rs -> rs.getString(1));
-                String cursorCurrency = Sql.one(tx, "SELECT value FROM meta WHERE key='sinks.inactivity.cursor.currency'", rs -> rs.getString(1));
+                String cursorOwner = Sql.one(tx, "SELECT value FROM meta WHERE " + tx.dialect().quoteIdentifier("key") + "="'sinks.inactivity.cursor.owner'", rs -> rs.getString(1));
+                String cursorCurrency = Sql.one(tx, "SELECT value FROM meta WHERE " + tx.dialect().quoteIdentifier("key") + "="'sinks.inactivity.cursor.currency'", rs -> rs.getString(1));
                 cursorOwner = cursorOwner == null ? "" : cursorOwner;
                 cursorCurrency = cursorCurrency == null ? "" : cursorCurrency;
 
@@ -187,8 +187,8 @@ public final class SinksModule extends Module implements Listener {
 
                 if (!rows.isEmpty()) {
                     String[] last = rows.get(rows.size() - 1);
-                    Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.owner", last[0]);
-                    Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.currency", last[1]);
+                    Sql.execUpsert(tx, "INSERT INTO meta(" + tx.dialect().quoteIdentifier("key") + ",value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.owner", last[0]);
+                    Sql.execUpsert(tx, "INSERT INTO meta(" + tx.dialect().quoteIdentifier("key") + ",value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.currency", last[1]);
 
                     for (String[] r : rows) {
                         Tx.Mark mark = tx.savepoint("sinkdecay");
@@ -212,8 +212,8 @@ public final class SinksModule extends Module implements Listener {
                         }
                     }
                 } else {
-                    Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.owner", "");
-                    Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.currency", "");
+                    Sql.execUpsert(tx, "INSERT INTO meta(" + tx.dialect().quoteIdentifier("key") + ",value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.owner", "");
+                    Sql.execUpsert(tx, "INSERT INTO meta(" + tx.dialect().quoteIdentifier("key") + ",value) VALUES(?,?)", "key", new String[]{"value"}, "sinks.inactivity.cursor.currency", "");
                 }
             }
             OperationStore.complete(tx, periodOperationId, "completed");
