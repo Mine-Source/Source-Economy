@@ -31,7 +31,7 @@ public final class SinkSettings {
         this.pl = pl;
         pl.db().read(tx -> {
             for (String[] r : Sql.list(tx, "SELECT " + tx.dialect().quoteIdentifier("key")
-                    + ",value FROM meta WHERE " + tx.dialect().quoteIdentifier("key")
+                    + ",value FROM meta WHERE " + tx.dialect().lower(tx.dialect().quoteIdentifier("key"))
                     + " LIKE 'sinks.%'", rs -> new String[]{rs.getString(1), rs.getString(2)}))
                 values.put(r[0].substring(6), r[1]);
             return null;
