@@ -8,13 +8,13 @@
 
 Features include multi-currency balances, shop, custom markets, auction house, bazaar order book, NPC traders, player trades, player shops, banks, stock exchange, companies, treasury, taxes, analytics, money sinks, personal vaults, and showcases.
 
-SQLite is local to one server instance. Shared multi-server databases and Folia are not supported.
+SQLite is the default local provider. MySQL/MariaDB are opt-in remote providers for a shared economy (MySQL 8.0.17+, MariaDB 10.8+); real-server validation is still pending, so they are not yet certified for production. PostgreSQL remains disabled. Folia is not supported.
 
 ## Quick start
 
 1. Stop the server.
 2. Place one SourceEconomy JAR in the plugins folder.
-3. Start the server and check the console for successful module enablement and migration/SQLite errors.
+3. Start the server and check the console for successful module enablement and database migration errors. SQLite creates a local file; for MySQL/MariaDB, configure `database.provider` and `database.remote.*` before first startup.
 4. Open /eco as an administrator.
 5. Review the default currency, fees, taxes, sinks, and module settings before opening the server to players.
 
