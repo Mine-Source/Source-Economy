@@ -1205,6 +1205,7 @@ final class Migrations {
             throw new SQLException("MySQL/MariaDB migrations require a live auto-commit connection.");
         }
         try (MySqlMigrationLock ignored = MySqlMigrationLock.acquire(connection, 30)) {
+            verifyMySqlOnlyPluginTables(connection);
             List<List<MySqlMigrationJournal.PlannedStatement>> plans =
                     new java.util.ArrayList<>(STEPS.length);
             for (int version = 1; version <= STEPS.length; version++) {
@@ -1326,6 +1327,27 @@ final class Migrations {
             if (rs.next()) {
                 throw new SQLException("PostgreSQL schema upgrade is blocked while cluster node '"
                         + rs.getString(1) + "' is still marked ONLINE/DRAINING. Stop every Source Economy node cleanly before upgrading the shared schema.");
+            }
+        }
+    }
+
+    private static void verifyMySqlOnlyPluginTables(Connection connection) throws SQLException {
+        java.util.Set<String> allowed = expectedTableNames().stream()
+                .map(name -> name.toLowerCase(java.util.Locale.ROOT))
+                .collect(java.util.stream.Collectors.toCollection(java.util.HashSet::new));
+        allowed.add("meta");
+        allowed.add("source_economy_migration_journal");
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(
+                     "SELECT table_name,table_type FROM information_schema.tables WHERE table_schema=DATABASE()")) {
+            while (rs.next()) {
+                String name = rs.getString(1);
+                String type = rs.getString(2);
+                if (name == null || !allowed.contains(name.toLowerCase(java.util.Locale.ROOT))
+                        || !"BASE TABLE".equalsIgnoreCase(type)) {
+                    throw new SQLException("MySQL/MariaDB database must be dedicated to Source Economy; "
+                            + "unexpected schema object '" + name + "' (" + type + ").");
+                }
             }
         }
     }
