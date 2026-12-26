@@ -1331,7 +1331,7 @@ final class Migrations {
         }
     }
 
-    private static void verifyMySqlOnlyPluginTables(Connection connection) throws SQLException {
+    static void verifyMySqlOnlyPluginTables(Connection connection) throws SQLException {
         java.util.Set<String> allowed = expectedTableNames().stream()
                 .map(name -> name.toLowerCase(java.util.Locale.ROOT))
                 .collect(java.util.stream.Collectors.toCollection(java.util.HashSet::new));
