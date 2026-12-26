@@ -35,9 +35,9 @@ LuckPerms is an optional soft dependency. Permissions use Bukkit's permission sy
 
 ## Storage and topology
 
-- SQLite is the supported storage backend.
-- The database is local to one Minecraft server process. Do not share one live SQLite database between multiple Minecraft servers.
-- MySQL, MariaDB, PostgreSQL, Redis, and multi-server synchronization are not supported by this release.
+- SQLite is the default and currently certified storage backend.
+- MySQL/MariaDB are opt-in remote providers implemented in code (MySQL 8.0.17+, MariaDB 10.8+); installation, upgrade, recovery and multi-node certification against real servers remain pending.
+- PostgreSQL remains disabled. Do not share one live SQLite database between multiple Minecraft servers.
 
 ## CI coverage
 
