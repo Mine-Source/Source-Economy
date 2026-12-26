@@ -210,7 +210,10 @@ public final class Sql {
             query.append((char) 96).append(column).append((char) 96).append(" <=> ?");
             targetValues[i] = parameters[lookup.parameterIndexes()[i]];
         }
-        query.append(" LIMIT 1");
+        // A locking read is a current read in InnoDB: a prior consistent
+        // read in REPEATABLE READ must not hide the row whose committed unique
+        // key caused the INSERT to fail.
+        query.append(" LIMIT 1 FOR UPDATE");
         try (PreparedStatement statement = tx.c().prepareStatement(query.toString())) {
             bind(statement, targetValues);
             try (ResultSet rs = statement.executeQuery()) {
