@@ -148,6 +148,11 @@ final class MySqlMigrationJournal {
                     + current + "; refusing a non-monotonic migration update.");
         }
         if (current == 0) {
+            try (PreparedStatement update = connection.prepareStatement(
+                    "UPDATE meta SET value=? WHERE `key`='schema_version' AND value='0'")) {
+                update.setString(1, Integer.toString(nextVersion));
+                if (update.executeUpdate() == 1) return;
+            }
             try (PreparedStatement insert = connection.prepareStatement(
                     "INSERT INTO meta(`key`,value) VALUES('schema_version',?)")) {
                 insert.setString(1, Integer.toString(nextVersion));
