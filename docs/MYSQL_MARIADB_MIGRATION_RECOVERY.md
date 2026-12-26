@@ -1,106 +1,89 @@
-# MySQL/MariaDB DDL migration recovery contract
+# MySQL/MariaDB DDL migration recovery
 
-Status: design contract only. This document does not enable either provider and is not evidence of runtime validation.
+Status: **implemented in the opt-in providers; real-server certification is pending**. SQLite remains the default. PostgreSQL is a separate, disabled provider.
 
-## Non-negotiable startup rule
+## Startup safety
 
-MySQL and MariaDB remain rejected by `Migrations.runMigrations` until the DDL catalog, journal, schema verifier, and runtime SQL audit are implemented for both engines. Never route these engines through the SQLite or PostgreSQL migration runner. Never run DDL merely because a migration version is absent from `meta`.
+MySQL/MariaDB use the dedicated `runMySqlMigrations` path; they never enter the SQLite or PostgreSQL migration runner. Before application DDL, the backend validates server product/version, selected database, InnoDB requirements, page size, row format, strict mode, and FK/CHECK enforcement. MySQL 8.0.16+ and MariaDB 10.8+ are required.
 
-## Why a transaction is not a recovery boundary
-
-MySQL-family DDL can cause implicit commits. A JDBC rollback cannot reliably undo a completed `CREATE`, `ALTER`, index, or trigger statement. Therefore a migration version must be represented as an ordered sequence of individually journaled statements, not as one transaction assumed to be atomic.
+One physical JDBC connection owns the full migration lifecycle. `MySqlMigrationLock` acquires `GET_LOCK` on that connection, and the same connection is used for metadata, journal transitions, DDL, inspection, and schema-version advancement. If the connection is lost, the server releases its session lock.
 
 ## Journal model
 
-The implementation must create a dedicated journal table before any application DDL. Required logical fields:
+The InnoDB journal stores:
 
-- `migration_id`: stable version identifier, primary key.
-- `statement_no`: zero-based ordinal, part of the primary key.
-- `statement_key`: stable deterministic key derived from the catalog entry; never derived from mutable SQL whitespace alone.
-- `statement_hash`: SHA-256 of the canonical statement payload.
-- `state`: `PENDING`, `RUNNING`, or `APPLIED`.
-- `started_at`, `completed_at`: UTC epoch milliseconds.
-- `attempts`: monotonically increasing attempt count.
-- `last_error_code`, `last_error_message`: bounded diagnostic fields.
+- `migration_id` and zero-based `statement_no` as the composite primary key;
+- stable `statement_key` and SHA-256 `statement_hash`;
+- `PENDING`, `RUNNING`, or `APPLIED` state;
+- `started_at`, `completed_at`, `attempts`;
+- bounded `last_error_code` and `last_error_message`.
 
-The journal must use InnoDB. Journal DML is committed independently before and after each DDL statement. A journal row with a different hash from the shipped catalog is a hard stop; it must never be silently rewritten or skipped.
+The runner verifies the complete journal shape, InnoDB/DYNAMIC storage, binary NO PAD text collation, primary/unique indexes, nullable-field contract, statement ordinals, source keys and hashes. It rejects unknown/future versions, hash changes, gaps, impossible states, and incomplete history for already-confirmed schema versions.
 
-## Required execution protocol
+Each version executes in catalog order. The journal commits `RUNNING` before a statement and `APPLIED` only after its postcondition is verified. DDL is not assumed transactional. `schema_version` advances one version at a time using a compare-and-set operation after every statement in that version is confirmed.
 
-1. Open one physical JDBC connection and establish strict SQL mode, UTC session time zone, required charset/collation, and engine-specific safety settings.
-2. Acquire `MySqlMigrationLock` on that exact connection. Do not return the connection to a pool while the lock is held.
-3. Verify server product/version and all preflight requirements. Reject unknown products and unsupported versions.
-4. Create/verify the journal table using an idempotent bootstrap statement. Verify its engine and required unique key before proceeding.
-5. Read the catalog version and journal rows. Reject unknown future versions, duplicate ordinals, missing prior ordinals, hash mismatches, and impossible state transitions.
-6. For each statement in catalog order, durably write `RUNNING` and increment attempts; commit that journal update.
-7. Execute exactly one DDL statement. Do not batch DDL statements.
-8. Inspect the resulting catalog object and compare it with the expected definition before marking the journal row `APPLIED`.
-9. Durably write `APPLIED` and completion time; commit the journal update.
-10. Only after every statement and object verification for a migration succeeds, advance the schema version. The version update must be monotonic and must not skip a migration.
-11. Release the session lock in a `finally` path. If release cannot be confirmed, discard/close the physical connection and fail startup.
+## Execution and recovery protocol
 
-## Crash recovery matrix
+1. Connect and run read-only server capability checks.
+2. Acquire the session migration lock on the writer connection.
+3. Build and validate every version's plan before application DDL.
+4. Validate the target schema and reject unknown objects or unsafe bootstrap state.
+5. Create/verify `meta` and the InnoDB journal.
+6. Validate historical journal rows and their fingerprints.
+7. For each statement, persist `PENDING` then `RUNNING`, execute only its explicit translated SQL, inspect the exact resulting object, and persist `APPLIED`.
+8. Advance `schema_version` monotonically after a complete version.
+9. Release the lock; discard the physical connection if release or transaction state cannot be trusted.
 
-| Observed journal state | Catalog inspection | Required action |
+### Recovery decisions
+
+| Journal state | Catalog inspection | Action |
 |---|---|---|
-| no row | object absent | create PENDING/RUNNING and execute |
-| no row | object already exactly matches | stop: unjournaled DDL is ambiguous; require explicit recovery policy |
-| RUNNING | object absent | retry only if the statement is proven idempotent, otherwise stop |
-| RUNNING | object exactly matches | record APPLIED after full verification |
-| RUNNING | object partially/differently matches | stop; never auto-drop or rewrite user data |
-| APPLIED | object exactly matches | continue |
-| APPLIED | object absent/different | stop as schema drift/corruption |
-| any state | statement hash differs | stop and require operator intervention |
+| no row | object absent | create journal row and execute |
+| no row | object exactly matches a catalog `IF NOT EXISTS` definition | accept only after the exact inspector and bootstrap/plan guards pass; record `APPLIED` |
+| `RUNNING` | object absent | re-execute only when the statement has an explicit safe recovery policy |
+| `RUNNING` | object exactly matches | record `APPLIED` after exact verification |
+| `RUNNING` | object partially/differently matches | stop; never drop or rewrite user data |
+| `APPLIED` | object exactly matches | continue |
+| `APPLIED` | object absent/different | stop as schema drift/corruption |
+| any state | statement key/hash differs | stop and require operator intervention |
 
-A retry must not be based only on an error string such as “already exists”. It must compare the full object definition, including columns, nullability, defaults, indexes, constraints, trigger events, trigger body, and referenced tables.
+The current inspectors cover translated tables, added columns, indexes, triggers and dropped triggers. A same-name object with a divergent definition is a hard conflict. DML is whitelisted and retried only when its transformation is explicitly idempotent.
 
-## DDL catalog requirements
+## DML recovery
 
-The catalog must preserve the historical migration order and explicitly cover all current source definitions: 70 tables, 33 ALTER statements, 70 indexes, 93 triggers, and 10 CHECK-constraint groups. It must represent each object as structured metadata as well as executable engine-specific SQL. The catalog must distinguish initial installation from upgrades and include a stable statement key for every operation.
+The translator accepts only the finite data migrations in `Migrations.STEPS`. It rewrites the SQLite numeric cast, scalar `MAX`, `printf` zero fingerprint, and concatenation where required. Legacy inventory and bank-interest receipt backfills use deterministic IDs and `NOT EXISTS` guards. Unknown DML is rejected before migration execution.
 
-SQLite partial unique indexes currently use `IS NOT NULL` predicates. MySQL/MariaDB may use nullable UNIQUE keys only where that produces exactly the same multi-NULL behavior and the indexed expression/collation is equivalent. Do not replace partial uniqueness with a prefix index or a generated-column workaround unless the verifier proves exact equivalence for the complete domain.
+## Schema translation and verification
 
-## Trigger translation requirements
+The current source catalog contains 70 tables, 33 ALTER statements, 70 indexes, 93 trigger definitions and 10 CHECK-constraint groups. The MySQL/MariaDB translator covers the catalog's supported subset and fails closed for unsupported DDL. It verifies:
 
-The current SQLite trigger inventory includes `BEFORE` validation triggers, `UPDATE OF` column lists, conditional predicates, subqueries, and abort behavior. MySQL/MariaDB translation must preserve:
+- exact table/column order, types, defaults, nullability and identity metadata;
+- InnoDB, `ROW_FORMAT=DYNAMIC`, binary NO PAD collation;
+- primary/unique constraints and index uniqueness, type, full columns, order and direction;
+- foreign-key targets and ON DELETE/ON UPDATE actions;
+- CHECK names and translated expressions;
+- trigger names, target tables, timing, events and normalized bodies.
 
-- event and timing;
-- exact table and updated-column scope;
-- row-level semantics;
-- NULL behavior and predicate truth tables;
-- abort behavior through a deliberate SQLSTATE/condition;
-- parent/child existence checks and FK action semantics.
+`TEXT` is mapped to bounded `VARCHAR(254)` only for key/index/FK columns and to `LONGTEXT` elsewhere. `meta.key` retains its 191-character contract. `SET DEFAULT`, table-level CHECK syntax, unsupported expressions and unknown DDL are rejected.
 
-MySQL/MariaDB do not support SQLite's `UPDATE OF column_list` trigger syntax. The translation must generate a safe conditional guard based on OLD/NEW values or a supported engine-specific mechanism, and must prove equivalence for NULL transitions. It must not simply create an UPDATE trigger that fires for every column and assume this is equivalent.
+## Trigger translation
 
-## Runtime SQL gate
+SQLite `UPDATE OF column_list` cannot be represented exactly because MySQL/MariaDB triggers cannot inspect the original `SET` column list. The port uses a `BEFORE UPDATE` trigger and evaluates the original invariant predicate on every update. Before creating each such trigger, the runner queries existing rows with the translated predicate and aborts if any row already violates it. Transition predicates that use `OLD` remain transition checks. This is deliberately conservative and must be validated against real MySQL and MariaDB servers before certification.
 
-DDL completion is insufficient. Before provider activation, audit every production SQL call site for:
+## Runtime SQL safeguards
 
-- conflict-target differences in `ON DUPLICATE KEY UPDATE`;
-- UPDATE-trigger side effects on duplicate-key no-op inserts;
-- `INSERT IGNORE` coercion/suppression differences;
-- generated-key retrieval and batch behavior;
-- case/accent/trailing-space collation semantics;
-- signed/unsigned and integer-width behavior;
-- timestamp precision and timezone;
-- locking reads, deadlocks, and transaction isolation;
-- FK/CHECK enforcement and cascade/restrict behavior.
+The runtime audit covers the SQL dialect helpers and the service callsites reviewed for conflict operations, case folding, casts, concatenation, row locks, generated keys and SQLite-only syntax. MySQL/MariaDB do not use `INSERT IGNORE`. Their `ON DUPLICATE KEY UPDATE` helpers include a conflict-target guard: if a duplicate originates from a different unique key, the operation fails rather than silently updating/ignoring a different row. All current callsites target declared non-null primary keys; tables with additional unique keys (such as `bank_interest_runs.operation_id`) rely on that guard.
 
-Any call site whose conflict can be triggered by a different UNIQUE key must use a different implementation, not the generic MySQL upsert helper.
+Local file backups and restore commands are available only for SQLite. Remote SQL deployments must use native MySQL/MariaDB backup and restore procedures.
 
-## Provider activation checklist
+## Certification still required
 
-Activation is forbidden until all are true:
+- [ ] Run clean-install and upgrade scenarios on MySQL 8.0.16+.
+- [ ] Run clean-install and upgrade scenarios on MariaDB 10.8+.
+- [ ] Interrupt DDL and DML at each journal transition and verify recovery.
+- [ ] Verify trigger, CHECK, FK, collation and key behavior on both engines.
+- [ ] Exercise economic operations concurrently, including conflict races and generated keys.
+- [ ] Verify TLS/certificate configuration and least-privilege SQL permissions.
+- [ ] If clustering is enabled, validate multiple nodes, lock contention, heartbeat loss, lease expiry, fencing and recovery.
 
-- [ ] Separate, versioned MySQL and MariaDB DDL catalogs exist.
-- [ ] All historical migration steps have deterministic journal keys and hashes.
-- [ ] Journal recovery behavior is implemented for every DDL statement category.
-- [ ] Session lock is integrated around the entire migration lifecycle on the same physical connection.
-- [ ] Post-migration verifier checks exact schema objects and trigger definitions.
-- [ ] Runtime SQL audit is closed with explicit per-call-site decisions.
-- [ ] MySQL and MariaDB server-version/preflight checks fail closed.
-- [ ] Independent real-server validation has been authorized and completed.
-- [ ] Provider selection is enabled only after all preceding gates pass.
-
-Until then SQLite remains the only enabled provider; PostgreSQL remains separately gated and must not be conflated with this work.
+No builds, tests, simulations or server connections were run during this code-only phase. Do not describe MySQL/MariaDB support as certified until the checklist above is completed.
