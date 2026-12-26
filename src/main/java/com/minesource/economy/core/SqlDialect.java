@@ -121,6 +121,10 @@ public enum SqlDialect {
         }
         String[] targetColumns = conflictTarget.split("\\s*,\\s*");
         java.util.Set<String> targetSet = new java.util.HashSet<>(java.util.Arrays.asList(targetColumns));
+        if (targetSet.size() != targetColumns.length) {
+            throw new IllegalArgumentException("Duplicate upsert conflict-target column");
+        }
+        java.util.Set<String> updateSet = new java.util.HashSet<>();
         StringBuilder updates = new StringBuilder();
         if (this == MYSQL || this == MARIADB) {
             // MySQL-family engines cannot name a conflict target. Guard the
@@ -130,8 +134,8 @@ public enum SqlDialect {
         }
         for (String column : updateColumns) {
             if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*")
-                    || targetSet.contains(column)) {
-                throw new IllegalArgumentException("Invalid or conflicting upsert update column");
+                    || targetSet.contains(column) || !updateSet.add(column)) {
+                throw new IllegalArgumentException("Invalid, repeated or conflicting upsert update column");
             }
             if (updates.length() > 0) updates.append(',');
             if (this == MYSQL || this == MARIADB) {
@@ -161,6 +165,9 @@ public enum SqlDialect {
         }
         String[] targetColumns = conflictTarget.split("\\s*,\\s*");
         java.util.Set<String> columns = new java.util.HashSet<>(java.util.Arrays.asList(targetColumns));
+        if (columns.size() != targetColumns.length) {
+            throw new IllegalArgumentException("Duplicate upsert conflict-target column");
+        }
         StringBuilder updates = new StringBuilder();
         if (this == MYSQL || this == MARIADB) {
             updates.append(mysqlConflictTargetGuard(targetColumns));
