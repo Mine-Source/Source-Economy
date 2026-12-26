@@ -334,8 +334,8 @@ final class MySqlMigrationDialect {
             if (regex.length() > 512 || regex.indexOf('\\') >= 0) {
                 throw new SQLException("Unsupported SQLite GLOB regular expression in " + context);
             }
-            String replacement = "(BINARY " + expression + " REGEXP BINARY '"
-                    + regex.replace("'", "''") + "')";
+            String replacement = "REGEXP_LIKE(" + expression + ", '"
+                    + regex.replace("'", "''") + "', 'c')";
             glob.appendReplacement(globbed, Matcher.quoteReplacement(replacement));
         }
         glob.appendTail(globbed);
