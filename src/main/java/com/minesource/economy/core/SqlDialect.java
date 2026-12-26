@@ -160,8 +160,7 @@ public enum SqlDialect {
             throw new IllegalArgumentException("A conflict target and at least one update column are required");
         }
         String[] targetColumns = conflictTarget.split("\\s*,\\s*");
-        java.util.Set<String> targetSet = new java.util.HashSet<>(java.util.Arrays.asList(targetColumns));
-        java.util.Set<String> columns = new java.util.HashSet<>(targetSet);
+        java.util.Set<String> columns = new java.util.HashSet<>(java.util.Arrays.asList(targetColumns));
         StringBuilder updates = new StringBuilder();
         if (this == MYSQL || this == MARIADB) {
             updates.append(mysqlConflictTargetGuard(targetColumns));
@@ -222,7 +221,6 @@ public enum SqlDialect {
             // different unique index attempts to NULL the NOT NULL key column
             // and fails instead of being silently swallowed.
             String[] targetColumns = conflictTarget.split("\\s*,\\s*");
-            String first = targetColumns[0];
             return insertSql + " ON DUPLICATE KEY UPDATE " + mysqlConflictTargetGuard(targetColumns);
         }
         return insertSql + " ON CONFLICT (" + conflictTarget + ") DO NOTHING";
