@@ -8,10 +8,10 @@ import java.sql.SQLException;
 /**
  * Connection and durability boundary for the persistence layer.
  *
- * Implementations must return independent JDBC connections and configure every
- * connection before it is exposed to application code. SQLite is the only
- * production backend currently enabled; shared SQL backends must not be enabled
- * until their dialect-aware migrations and transaction semantics are complete.
+ * Implementations return independent JDBC connections and configure every
+ * connection before exposing it to application code. SQLite is the default
+ * local provider; MySQL and MariaDB are opt-in shared providers with explicit
+ * migration, transaction, integrity and schema-verification contracts.
  */
 interface StorageBackend {
     String id();
@@ -24,7 +24,6 @@ interface StorageBackend {
     void backup(Connection connection, File destination) throws SQLException;
     void checkpoint(Connection connection) throws SQLException;
     void verifyFileBackup(File candidate, int maximumSchemaVersion) throws SQLException;
-    /** Verifies that the live schema preserves the tables, keys and constraints required by the economy. */
     /** Read-only capability checks that must pass before any migration DDL is issued. */
     default void verifyMigrationCapabilities(Connection connection) throws SQLException {
         // Local providers have no remote server capabilities to preflight.
