@@ -242,7 +242,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
             verifyMigrationCapabilities(connection);
             verifySelectedCatalog(connection, "SELECT DATABASE()");
-            verifyMySqlUnexpectedTables(connection);
+            Migrations.verifyMySqlOnlyPluginTables(connection);
             verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
                     + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE'");
             verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
@@ -947,27 +947,6 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             return value;
         }
         return normalizeColumnDefault(expression, type);
-    }
-
-    private void verifyMySqlUnexpectedTables(Connection connection) throws SQLException {
-        java.util.Set<String> allowed = Migrations.expectedTableNames().stream()
-                .map(name -> name.toLowerCase(java.util.Locale.ROOT))
-                .collect(java.util.stream.Collectors.toCollection(java.util.HashSet::new));
-        allowed.add("meta");
-        allowed.add("source_economy_migration_journal");
-        try (Statement statement = connection.createStatement();
-             ResultSet rs = statement.executeQuery(
-                     "SELECT table_name,table_type FROM information_schema.tables WHERE table_schema=DATABASE()")) {
-            while (rs.next()) {
-                String name = rs.getString(1);
-                String type = rs.getString(2);
-                if (name == null || !allowed.contains(name.toLowerCase(java.util.Locale.ROOT))
-                        || !"BASE TABLE".equalsIgnoreCase(type)) {
-                    throw new SQLException("MySQL/MariaDB database must be dedicated to Source Economy; "
-                            + "unexpected schema object '" + name + "' (" + type + ").");
-                }
-            }
-        }
     }
 
     private void verifyMySqlUnexpectedIndexes(Connection connection) throws SQLException {
