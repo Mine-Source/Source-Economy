@@ -30,7 +30,9 @@ public final class SinkSettings {
     public SinkSettings(SourceEconomyPlugin pl) {
         this.pl = pl;
         pl.db().read(tx -> {
-            for (String[] r : Sql.list(tx, "SELECT key,value FROM meta WHERE key LIKE 'sinks.%'", rs -> new String[]{rs.getString(1), rs.getString(2)}))
+            for (String[] r : Sql.list(tx, "SELECT " + tx.dialect().quoteIdentifier("key")
+                    + ",value FROM meta WHERE " + tx.dialect().quoteIdentifier("key")
+                    + " LIKE 'sinks.%'", rs -> new String[]{rs.getString(1), rs.getString(2)}))
                 values.put(r[0].substring(6), r[1]);
             return null;
         });
@@ -73,8 +75,8 @@ public final class SinkSettings {
         }
         String stored = normalized;
         return pl.db().tx(tx -> {
-            Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)",
-                    "key", new String[]{"value"}, "sinks." + key, stored);
+            Sql.execUpsert(tx, "INSERT INTO meta(" + tx.dialect().quoteIdentifier("key")
+                    + ",value) VALUES(?,?)", "key", new String[]{"value"}, "sinks." + key, stored);
             return null;
         }).thenRun(() -> values.put(key, stored));
     }
