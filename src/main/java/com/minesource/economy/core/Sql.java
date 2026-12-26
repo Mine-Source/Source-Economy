@@ -82,6 +82,8 @@ public final class Sql {
         try {
             return exec(tx, insertSql, p);
         } catch (SQLException failure) {
+            // Error 1062 alone is insufficient: a different UNIQUE index may
+            // have rejected this INSERT. Suppress only the declared target key.
             String violatedIndex = duplicateKeyName(failure);
             if (violatedIndex == null) throw failure;
             List<String> targetIndexes;
