@@ -746,7 +746,6 @@ final class MySqlMigrationDialect {
                                          MySqlMigrationJournal.PlannedStatement planned,
                                          Map<String, String> triggerTables) throws SQLException {
         MySqlMigrationJournal.ObjectState state = inspectObject(connection, planned);
-        if (state == MySqlMigrationJournal.ObjectState.PRESENT) return;
         if (state == MySqlMigrationJournal.ObjectState.UNKNOWN
                 && planned.recoveryPolicy() == MySqlMigrationJournal.RecoveryPolicy.INSPECT_OBJECT) {
             throw new SQLException("No exact MySQL/MariaDB inspector is available for " + planned.key() + ".");
@@ -756,6 +755,7 @@ final class MySqlMigrationDialect {
         if (updateTrigger.matches() && normalize(updateTrigger.group(3)).startsWith("UPDATE OF ")) {
             verifyUpdateTriggerPreconditions(connection, updateTrigger);
         }
+        if (state == MySqlMigrationJournal.ObjectState.PRESENT) return;
 
         Matcher create = CREATE_TABLE.matcher(planned.sql());
         if (create.matches() && tableExists(connection, create.group(2))) {
