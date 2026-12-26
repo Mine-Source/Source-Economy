@@ -30,6 +30,15 @@ public enum SqlDialect {
 
     String id() { return id; }
 
+    /** Quotes one validated SQL identifier for the active engine. */
+    public String quoteIdentifier(String identifier) {
+        if (identifier == null || !identifier.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            throw new IllegalArgumentException("Invalid SQL identifier");
+        }
+        char quote = this == MYSQL || this == MARIADB ? (char) 96 : (char) 34;
+        return quote + identifier + quote;
+    }
+
     /** Database-authoritative epoch milliseconds for cross-node leases and heartbeats. */
     String currentTimeMillisExpression() {
         return switch (this) {
@@ -141,7 +150,8 @@ public enum SqlDialect {
             }
             if (updates.length() > 0) updates.append(',');
             if (this == MYSQL || this == MARIADB) {
-                updates.append(column).append("=VALUES(").append(column).append(')');
+                updates.append((char) 96).append(column).append((char) 96)
+                        .append("=VALUES(").append((char) 96).append(column).append((char) 96).append(')');
             } else {
                 updates.append(column).append("=excluded.").append(column);
             }
@@ -204,9 +214,10 @@ public enum SqlDialect {
         StringBuilder predicate = new StringBuilder();
         for (String column : targetColumns) {
             if (predicate.length() > 0) predicate.append(" AND ");
-            predicate.append(column).append(" <=> VALUES(").append(column).append(')');
+            predicate.append((char) 96).append(column).append((char) 96)
+                    .append(" <=> VALUES(").append((char) 96).append(column).append((char) 96).append(')');
         }
-        String first = targetColumns[0];
+        String first = new String(new char[]{(char) 96}) + targetColumns[0] + (char) 96;
         // The first conflict column must be NOT NULL (all current call sites
         // target declared primary keys). NULL therefore aborts an unrelated
         // unique-key collision without silently accepting it.
