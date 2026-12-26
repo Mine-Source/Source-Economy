@@ -381,11 +381,11 @@ public final class StockService {
 
 
     private static String meta(Tx tx, String k) throws SQLException {
-        return Sql.one(tx, "SELECT value FROM meta WHERE key=?", rs -> rs.getString(1), k);
+        return Sql.one(tx, "SELECT value FROM meta WHERE " + tx.dialect().quoteIdentifier("key") + "=?", rs -> rs.getString(1), k);
     }
 
     private static void setMeta(Tx tx, String k, String v) throws SQLException {
-        Sql.execUpsert(tx, "INSERT INTO meta(key,value) VALUES(?,?)", "key", new String[]{"value"}, k, v);
+        Sql.execUpsert(tx, "INSERT INTO meta(" + tx.dialect().quoteIdentifier("key") + ",value) VALUES(?,?)", "key", new String[]{"value"}, k, v);
     }
 
     /** Stores a history point per company and recomputes the market index (cap-weighted, continuous when the listing set changes). */
