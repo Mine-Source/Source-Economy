@@ -445,3 +445,5 @@ Correcciones adicionales aplicadas:
 El barrido sigue siendo estático: no sustituye una compilación, pruebas automatizadas ni las pruebas de integración en servidores reales. No se ejecutó ninguna de ellas; quedan reservadas para el cierre de la fase.
 
 - El descubrimiento de referencias de moneda ahora se limita a las tablas del catálogo de Source-Economy; no inspecciona ni modifica tablas ajenas que compartan el mismo schema SQL.
+
+- La eliminación de monedas ahora excluye también las tablas históricas de subastas, ejecuciones de intereses bancarios y hallazgos de auditoría de escrow; no reescribe la moneda con la que ocurrieron hechos pasados.
