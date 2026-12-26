@@ -66,7 +66,7 @@ public final class Sql {
             "(?is)^\\s*INSERT\\s+INTO\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^()]*)\\)\\s*"
                     + "VALUES\\s*\\(([\\s\\S]*)\\)\\s*;?\\s*$");
 
-    private record ConflictLookup(String table, List<String> columns, int[] parameterIndexes) {}
+    private record ConflictLookup(String table, List<String> columns, int[] parameterIndexes, List<String> uniqueIndexNames) {}
 
     /**
      * Executes an idempotent insert with an explicit unique-key conflict target.
@@ -78,11 +78,15 @@ public final class Sql {
         if (tx.dialect() != SqlDialect.MYSQL && tx.dialect() != SqlDialect.MARIADB) {
             return exec(tx, tx.dialect().insertIgnore(insertSql, conflictTarget), p);
         }
-        ConflictLookup lookup = parseConflictLookup(insertSql, conflictTarget, p.length);
+        ConflictLookup lookup = parseConflictLookup(tx, insertSql, conflictTarget, p.length);
         try {
             return exec(tx, insertSql, p);
         } catch (SQLException failure) {
-            if (!isDuplicateKeyViolation(failure)) throw failure;
+            String violatedIndex = duplicateKeyName(failure);
+            if (violatedIndex == null || lookup.uniqueIndexNames().stream()
+                    .noneMatch(name -> name.equalsIgnoreCase(violatedIndex))) {
+                throw failure;
+            }
             try {
                 if (conflictTargetExists(tx, lookup, p)) return 0;
             } catch (SQLException inspectionFailure) {
@@ -92,7 +96,7 @@ public final class Sql {
         }
     }
 
-    private static ConflictLookup parseConflictLookup(String insertSql, String conflictTarget,
+    private static ConflictLookup parseConflictLookup(Tx tx, String insertSql, String conflictTarget,
                                                         int parameterCount) throws SQLException {
         Matcher insert = SIMPLE_INSERT_VALUES.matcher(insertSql);
         if (!insert.matches()) {
@@ -130,6 +134,9 @@ public final class Sql {
         }
         List<String> targetColumns = java.util.Arrays.stream(conflictTarget.split("\\s*,\\s*"))
                 .map(value -> value.toLowerCase(java.util.Locale.ROOT)).toList();
+        if (new java.util.HashSet<>(targetColumns).size() != targetColumns.size()) {
+            throw new SQLException("MySQL/MariaDB conflict target contains duplicate columns.");
+        }
         int[] indexes = new int[targetColumns.size()];
         for (int i = 0; i < targetColumns.size(); i++) {
             Integer index = parameterByColumn.get(targetColumns.get(i));
@@ -139,7 +146,56 @@ public final class Sql {
             }
             indexes[i] = index;
         }
-        return new ConflictLookup(table, targetColumns, indexes);
+        List<String> uniqueIndexes = matchingUniqueIndexes(tx, table, targetColumns);
+        if (uniqueIndexes.isEmpty()) {
+            throw new SQLException("MySQL/MariaDB conflict target does not match a declared unique key on "
+                    + table + ": " + targetColumns + ".");
+        }
+        return new ConflictLookup(table, targetColumns, indexes, uniqueIndexes);
+    }
+
+    private static List<String> matchingUniqueIndexes(Tx tx, String table, List<String> targetColumns)
+            throws SQLException {
+        java.util.Map<String, List<String>> indexes = new java.util.LinkedHashMap<>();
+        try (PreparedStatement query = tx.c().prepareStatement(
+                "SELECT index_name,column_name FROM information_schema.statistics "
+                        + "WHERE table_schema=DATABASE() AND table_name=? AND non_unique=0 "
+                        + "ORDER BY index_name,seq_in_index")) {
+            query.setString(1, table);
+            try (ResultSet rs = query.executeQuery()) {
+                while (rs.next()) {
+                    String name = rs.getString(1);
+                    String column = rs.getString(2);
+                    if (name == null || column == null) {
+                        throw new SQLException("MySQL/MariaDB returned incomplete unique-index metadata for " + table + ".");
+                    }
+                    indexes.computeIfAbsent(name, ignored -> new ArrayList<>())
+                            .add(column.toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+        }
+        java.util.Set<String> target = new java.util.HashSet<>(targetColumns);
+        List<String> matches = new ArrayList<>();
+        for (java.util.Map.Entry<String, List<String>> entry : indexes.entrySet()) {
+            List<String> columns = entry.getValue();
+            if (columns.size() == target.size() && new java.util.HashSet<>(columns).equals(target)) {
+                matches.add(entry.getKey());
+            }
+        }
+        return List.copyOf(matches);
+    }
+
+    private static String duplicateKeyName(SQLException failure) {
+        Pattern keyPattern = Pattern.compile("(?i)\\bfor\\s+key\\s+['\\x60]?([^'\\x60]+)['\\x60]?\\s*$");
+        for (SQLException current = failure; current != null; current = current.getNextException()) {
+            if (current.getErrorCode() != 1062 || current.getMessage() == null) continue;
+            Matcher matcher = keyPattern.matcher(current.getMessage().trim());
+            if (!matcher.find()) return null;
+            String name = matcher.group(1).trim();
+            int separator = name.lastIndexOf('.');
+            return separator >= 0 ? name.substring(separator + 1) : name;
+        }
+        return null;
     }
 
     private static List<String> splitSqlList(String source) throws SQLException {
@@ -196,13 +252,6 @@ public final class Sql {
         }
         if (quote != 0) throw new SQLException("Unbalanced quoted INSERT value.");
         return count;
-    }
-
-    private static boolean isDuplicateKeyViolation(SQLException failure) {
-        for (SQLException current = failure; current != null; current = current.getNextException()) {
-            if (current.getErrorCode() == 1062) return true;
-        }
-        return false;
     }
 
     private static boolean conflictTargetExists(Tx tx, ConflictLookup lookup, Object[] parameters)
