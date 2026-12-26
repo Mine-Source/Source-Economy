@@ -44,10 +44,9 @@ public final class Ledger {
         // The local SQLite backend already serializes every writer on one connection.
         // Cross-process SQL engines must acquire a real row lock before read/modify/write.
         if (!tx.dialect().supportsSelectForUpdate()) return;
-        String insert = tx.dialect().insertIgnore(
+        Sql.execIgnore(tx,
                 "INSERT INTO balance_locks(owner_type,owner_id,currency) VALUES(?,?,?)",
-                "owner_type,owner_id,currency");
-        Sql.exec(tx, insert, account.type(), account.id(), currency);
+                "owner_type,owner_id,currency", account.type(), account.id(), currency);
         String lock = tx.dialect().selectForUpdate(
                 "SELECT owner_type FROM balance_locks WHERE owner_type=? AND owner_id=? AND currency=?");
         String found = Sql.one(tx, lock, rs -> rs.getString(1), account.type(), account.id(), currency);
