@@ -71,8 +71,9 @@ public final class Sql {
     /**
      * Executes an idempotent insert with an explicit unique-key conflict target.
      * MySQL-family engines use a plain INSERT and catch only duplicate-key error
-     * 1062. This avoids ON DUPLICATE KEY UPDATE, which fires UPDATE triggers and
-     * can change the behavior of an INSERT ... DO NOTHING operation.
+     * 1062. They suppress it only when the reported unique index exactly matches
+     * the declared conflict target and that target row exists. This avoids
+     * ON DUPLICATE KEY UPDATE, which fires UPDATE triggers and changes DO NOTHING semantics.
      */
     public static int execIgnore(Tx tx, String insertSql, String conflictTarget, Object... p) throws SQLException {
         if (tx.dialect() != SqlDialect.MYSQL && tx.dialect() != SqlDialect.MARIADB) {
