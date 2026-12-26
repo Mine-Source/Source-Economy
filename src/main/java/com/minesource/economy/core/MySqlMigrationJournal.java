@@ -111,12 +111,19 @@ final class MySqlMigrationJournal {
 
     static int readSchemaVersion(Connection connection) throws SQLException {
         String value = null;
+        boolean found = false;
         try (PreparedStatement query = connection.prepareStatement(
                 "SELECT value FROM meta WHERE `key`='schema_version'");
              ResultSet rs = query.executeQuery()) {
-            if (rs.next()) value = rs.getString(1);
+            if (rs.next()) {
+                found = true;
+                value = rs.getString(1);
+            }
         }
-        if (value == null) return 0;
+        if (!found) return 0;
+        if (value == null) {
+            throw new SQLException("MySQL/MariaDB schema_version exists but is NULL; refusing to modify the database.");
+        }
         try {
             int version = Integer.parseInt(value);
             if (version < 0) throw new NumberFormatException("negative version");
