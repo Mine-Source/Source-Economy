@@ -191,8 +191,9 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         int patch = metadata.getDatabaseProductVersion() == null ? 0
                 : parseServerPatch(metadata.getDatabaseProductVersion());
         if (dialect() == SqlDialect.MYSQL) {
-            if (major < 8 || major == 8 && minor == 0 && patch < 16) {
-                throw new SQLException("MySQL 8.0.16 or newer is required for enforced CHECK constraints; found "
+            if (major < 8 || major == 8 && minor == 0 && patch < 17) {
+                throw new SQLException("MySQL 8.0.17 or newer is required for enforced CHECK constraints and "
+                        + "the explicit DOUBLE casts used by the migration dialect; found "
                         + metadata.getDatabaseProductVersion() + ".");
             }
         } else if (major < 10 || major == 10 && minor < 8) {
