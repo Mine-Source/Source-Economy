@@ -8,6 +8,8 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Tiny JDBC helpers. Always used inside a Tx on a dedicated database worker thread. */
 public final class Sql {
@@ -60,10 +62,161 @@ public final class Sql {
         }
     }
 
-    /** Executes an idempotent insert with an explicit unique-key conflict target. */
+    private static final Pattern SIMPLE_INSERT_VALUES = Pattern.compile(
+            "(?is)^\\s*INSERT\\s+INTO\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^()]*)\\)\\s*"
+                    + "VALUES\\s*\\(([\\s\\S]*)\\)\\s*;?\\s*$");
+
+    private record ConflictLookup(String table, List<String> columns, int[] parameterIndexes) {}
+
+    /**
+     * Executes an idempotent insert with an explicit unique-key conflict target.
+     * MySQL-family engines use a plain INSERT and catch only duplicate-key error
+     * 1062. This avoids ON DUPLICATE KEY UPDATE, which fires UPDATE triggers and
+     * can change the behavior of an INSERT ... DO NOTHING operation.
+     */
     public static int execIgnore(Tx tx, String insertSql, String conflictTarget, Object... p) throws SQLException {
-        String sql = tx.dialect().insertIgnore(insertSql, conflictTarget);
-        return exec(tx, sql, p);
+        if (tx.dialect() != SqlDialect.MYSQL && tx.dialect() != SqlDialect.MARIADB) {
+            return exec(tx, tx.dialect().insertIgnore(insertSql, conflictTarget), p);
+        }
+        ConflictLookup lookup = parseConflictLookup(insertSql, conflictTarget, p.length);
+        try {
+            return exec(tx, insertSql, p);
+        } catch (SQLException failure) {
+            if (!isDuplicateKeyViolation(failure)) throw failure;
+            try {
+                if (conflictTargetExists(tx, lookup, p)) return 0;
+            } catch (SQLException inspectionFailure) {
+                failure.addSuppressed(inspectionFailure);
+            }
+            throw failure;
+        }
+    }
+
+    private static ConflictLookup parseConflictLookup(String insertSql, String conflictTarget,
+                                                        int parameterCount) throws SQLException {
+        Matcher insert = SIMPLE_INSERT_VALUES.matcher(insertSql);
+        if (!insert.matches()) {
+            throw new SQLException("MySQL/MariaDB execIgnore requires a simple single-row INSERT ... VALUES statement.");
+        }
+        String table = insert.group(1);
+        List<String> columns = splitSqlList(insert.group(2));
+        List<String> values = splitSqlList(insert.group(3));
+        if (columns.isEmpty() || columns.size() != values.size()) {
+            throw new SQLException("Cannot map MySQL/MariaDB insert columns to values for conflict inspection.");
+        }
+        java.util.Map<String, Integer> parameterByColumn = new java.util.HashMap<>();
+        int parameterIndex = 0;
+        for (int i = 0; i < columns.size(); i++) {
+            String column = columns.get(i).trim();
+            if (!column.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                throw new SQLException("Unsafe insert column in MySQL/MariaDB execIgnore: " + column);
+            }
+            String value = values.get(i).trim();
+            int markers = countParameters(value);
+            if ("?".equals(value)) parameterByColumn.put(column.toLowerCase(java.util.Locale.ROOT), parameterIndex);
+            parameterIndex += markers;
+        }
+        if (parameterIndex != parameterCount) {
+            throw new SQLException("MySQL/MariaDB execIgnore parameter count does not match its INSERT values.");
+        }
+        if (conflictTarget == null || !conflictTarget.matches(
+                "[A-Za-z_][A-Za-z0-9_]*(\\s*,\\s*[A-Za-z_][A-Za-z0-9_]*)*")) {
+            throw new SQLException("Invalid MySQL/MariaDB conflict target.");
+        }
+        List<String> targetColumns = java.util.Arrays.stream(conflictTarget.split("\\s*,\\s*"))
+                .map(value -> value.toLowerCase(java.util.Locale.ROOT)).toList();
+        int[] indexes = new int[targetColumns.size()];
+        for (int i = 0; i < targetColumns.size(); i++) {
+            Integer index = parameterByColumn.get(targetColumns.get(i));
+            if (index == null) {
+                throw new SQLException("MySQL/MariaDB conflict target column " + targetColumns.get(i)
+                        + " must map to a direct INSERT placeholder.");
+            }
+            indexes[i] = index;
+        }
+        return new ConflictLookup(table, targetColumns, indexes);
+    }
+
+    private static List<String> splitSqlList(String source) throws SQLException {
+        List<String> values = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        int depth = 0;
+        char quote = 0;
+        for (int i = 0; i < source.length(); i++) {
+            char ch = source.charAt(i);
+            if (quote != 0) {
+                current.append(ch);
+                if (ch == quote) {
+                    if (i + 1 < source.length() && source.charAt(i + 1) == quote) {
+                        current.append(source.charAt(++i));
+                    } else {
+                        quote = 0;
+                    }
+                } else if (ch == 92 && i + 1 < source.length()) {
+                    current.append(source.charAt(++i));
+                }
+            } else if (ch == 39 || ch == 34 || ch == 96) {
+                quote = ch;
+                current.append(ch);
+            } else if (ch == '(') {
+                depth++;
+                current.append(ch);
+            } else if (ch == ')') {
+                if (--depth < 0) throw new SQLException("Unbalanced INSERT values.");
+                current.append(ch);
+            } else if (ch == ',' && depth == 0) {
+                values.add(current.toString().trim());
+                current.setLength(0);
+            } else {
+                current.append(ch);
+            }
+        }
+        if (quote != 0 || depth != 0) throw new SQLException("Unbalanced INSERT values.");
+        if (current.length() > 0) values.add(current.toString().trim());
+        return List.copyOf(values);
+    }
+
+    private static int countParameters(String expression) throws SQLException {
+        int count = 0;
+        char quote = 0;
+        for (int i = 0; i < expression.length(); i++) {
+            char ch = expression.charAt(i);
+            if (quote != 0) {
+                if (ch == quote) {
+                    if (i + 1 < expression.length() && expression.charAt(i + 1) == quote) i++;
+                    else quote = 0;
+                } else if (ch == 92 && i + 1 < expression.length()) i++;
+            } else if (ch == 39 || ch == 34 || ch == 96) quote = ch;
+            else if (ch == '?') count++;
+        }
+        if (quote != 0) throw new SQLException("Unbalanced quoted INSERT value.");
+        return count;
+    }
+
+    private static boolean isDuplicateKeyViolation(SQLException failure) {
+        for (SQLException current = failure; current != null; current = current.getNextException()) {
+            if (current.getErrorCode() == 1062) return true;
+        }
+        return false;
+    }
+
+    private static boolean conflictTargetExists(Tx tx, ConflictLookup lookup, Object[] parameters)
+            throws SQLException {
+        StringBuilder query = new StringBuilder("SELECT 1 FROM ").append(lookup.table()).append(" WHERE ");
+        Object[] targetValues = new Object[lookup.columns().size()];
+        for (int i = 0; i < lookup.columns().size(); i++) {
+            if (i > 0) query.append(" AND ");
+            String column = lookup.columns().get(i);
+            query.append((char) 96).append(column).append((char) 96).append(" <=> ?");
+            targetValues[i] = parameters[lookup.parameterIndexes()[i]];
+        }
+        query.append(" LIMIT 1");
+        try (PreparedStatement statement = tx.c().prepareStatement(query.toString())) {
+            bind(statement, targetValues);
+            try (ResultSet rs = statement.executeQuery()) {
+                return rs.next();
+            }
+        }
     }
 
     /** Executes an upsert with explicit key and update columns, rendered for the active dialect. */
