@@ -158,8 +158,10 @@ public final class SinksModule extends Module implements Listener {
                 }
             }
             if (decayPct.signum() > 0) {
-                String cursorOwner = Sql.one(tx, "SELECT value FROM meta WHERE " + tx.dialect().quoteIdentifier("key") + "="'sinks.inactivity.cursor.owner'", rs -> rs.getString(1));
-                String cursorCurrency = Sql.one(tx, "SELECT value FROM meta WHERE " + tx.dialect().quoteIdentifier("key") + "="'sinks.inactivity.cursor.currency'", rs -> rs.getString(1));
+                String cursorOwner = Sql.one(tx, "SELECT value FROM meta WHERE " + tx.dialect().quoteIdentifier("key")
+                        + "='sinks.inactivity.cursor.owner'", rs -> rs.getString(1));
+                String cursorCurrency = Sql.one(tx, "SELECT value FROM meta WHERE " + tx.dialect().quoteIdentifier("key")
+                        + "='sinks.inactivity.cursor.currency'", rs -> rs.getString(1));
                 cursorOwner = cursorOwner == null ? "" : cursorOwner;
                 cursorCurrency = cursorCurrency == null ? "" : cursorCurrency;
 
