@@ -174,7 +174,8 @@ final class MySqlMigrationJournal {
         }
         java.util.Map<Integer, List<PlannedStatement>> plans = new java.util.HashMap<>();
         java.util.Map<Integer, Integer> rowCounts = new java.util.HashMap<>();
-        String query = "SELECT migration_id,statement_no,statement_key,statement_hash,state FROM " + TABLE
+        String query = "SELECT migration_id,statement_no,statement_key,statement_hash,state,"
+                + "started_at,completed_at,attempts,last_error_code,last_error_message FROM " + TABLE
                 + " ORDER BY migration_id,statement_no";
         try (PreparedStatement statement = connection.prepareStatement(query);
              ResultSet rs = statement.executeQuery()) {
@@ -201,8 +202,22 @@ final class MySqlMigrationJournal {
                             + migrationId + ":" + statementNo + ".");
                 }
                 String state = rs.getString(5);
+                long startedAt = rs.getLong(6);
+                long completedAt = rs.getLong(7);
+                int attempts = rs.getInt(8);
+                String lastErrorCode = rs.getString(9);
+                String lastErrorMessage = rs.getString(10);
                 if (!"PENDING".equals(state) && !"RUNNING".equals(state) && !"APPLIED".equals(state)) {
                     throw new SQLException("Migration journal contains an unknown state for "
+                            + migrationId + ":" + statementNo + ".");
+                }
+                if (startedAt < 0 || completedAt < 0 || attempts < 0
+                        || "PENDING".equals(state) && (startedAt != 0 || completedAt != 0 || attempts != 0)
+                        || "RUNNING".equals(state) && (startedAt == 0 || completedAt != 0 || attempts == 0)
+                        || "APPLIED".equals(state) && (startedAt == 0 || completedAt == 0 || attempts == 0
+                                || lastErrorCode == null || !lastErrorCode.isEmpty()
+                                || lastErrorMessage == null || !lastErrorMessage.isEmpty())) {
+                    throw new SQLException("Migration journal timestamps, attempts or error fields are inconsistent for "
                             + migrationId + ":" + statementNo + ".");
                 }
                 if (migrationId <= schemaVersion && !"APPLIED".equals(state)) {
