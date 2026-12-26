@@ -31,8 +31,8 @@ Each version executes in catalog order. The journal commits `RUNNING` before a s
 3. Build and validate every version's plan before application DDL.
 4. Validate the target schema and reject unknown objects or unsafe bootstrap state.
 5. Create/verify `meta` and the InnoDB journal.
-6. Validate historical journal rows and their fingerprints.
-7. For each statement, persist `PENDING` then `RUNNING`, execute only its explicit translated SQL, inspect the exact resulting object, and persist `APPLIED`.
+6. Validate historical journal rows and their fingerprints; before an upgrade, inspect every previously applied DDL object (tables, columns, indexes, triggers and constraints) and stop on schema drift.
+7. For each new statement, persist `PENDING` then `RUNNING`, execute only its explicit translated SQL, inspect the exact resulting object, and persist `APPLIED`.
 8. Advance `schema_version` monotonically after a complete version.
 9. Release the lock; discard the physical connection if release or transaction state cannot be trusted.
 
