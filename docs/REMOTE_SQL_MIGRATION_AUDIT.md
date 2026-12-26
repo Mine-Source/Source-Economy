@@ -1,39 +1,40 @@
 # Auditoría de portabilidad SQL remota
 
-Estado: **auditoría estática; no habilita MySQL, MariaDB ni PostgreSQL**.
+Estado: **implementación de MySQL/MariaDB integrada en código y disponible como proveedor opt-in; certificación en servidores reales pendiente**. SQLite continúa como predeterminado. PostgreSQL permanece deshabilitado.
 
 Rama auditada: `work/phase1-p0`  
 Fuente de esquema: `src/main/java/com/minesource/economy/core/Migrations.java`  
 Versión observada: `Migrations.currentVersion() = STEPS.length`  
-Tamaño del archivo: variable según los cambios de la rama; inventario de esquema observado: 34 bloques versionados.
+Inventario del catálogo: 34 bloques versionados.
 
 ## Seguimiento de la subfase 6.4 — MySQL y MariaDB
 
-Estado: **en curso; proveedores bloqueados y sin habilitar**.
-
-La inspección del código de la rama confirma que existen proveedores JDBC y comprobaciones de preflight para MySQL/MariaDB, pero eso no equivale a disponer de migraciones ejecutables. La ruta compartida Migrations.runMigrations rechaza ambos dialectos antes de modificar el esquema porque todavía no existe un port DDL completo ni un journal recuperable para DDL con commit implícito. Db.open y StorageBackends.create también mantienen los proveedores remotos fuera de la configuración activa.
+Estado: **código integrado; pendiente certificación real de ambos motores**.
 
 ### Ya existe en código
 
-- Proveedores JDBC separados y validación de endpoint para MySQL y MariaDB.
-- Detección de producto/versión mínima, transacciones, savepoints, aislamiento, row locks y generated keys.
-- Comprobaciones de InnoDB, modo SQL estricto, enforcement de claves foráneas y CHECK cuando el motor lo expone.
-- Preflight de tablas, columnas, tipos, defaults, identities, índices, collation, claves foráneas y acciones referenciales.
-- Dialecto SQL con helpers para concatenación, casts, upsert y locks.
+- Proveedores JDBC separados, configuración remota opt-in y TLS con verificación de certificado/hostname.
+- Preflight de producto/versión, base dedicada, InnoDB, page size, ROW_FORMAT, modo estricto, enforcement de FK/CHECK y capacidades JDBC.
+- Traductor DDL fail-closed para el catálogo: tablas, tipos, columnas, AUTO_INCREMENT, claves, FKs, CHECK, índices y triggers.
+- Traducción de las 93 definiciones de triggers, incluida la adaptación conservadora de UPDATE OF y validación previa de filas.
+- Journal InnoDB con fingerprints SHA-256, estados PENDING/RUNNING/APPLIED, recuperación por inspección exacta y avance monotónico de schema_version.
+- Lock GET_LOCK en la misma conexión física que journal, DDL, inspección y avance de versión.
+- Verificación de objetos exactos, columnas, orden, defaults, nulabilidad, índices, claves, FKs, CHECK, triggers, collation binaria NO PAD y engines.
+- Auditoría estática de SQL runtime en los 142 archivos Java de producción; helpers de upsert, inserción idempotente, locks, generated keys, concatenación y plegado ASCII.
+- Backups locales y restore limitados a SQLite; documentación de backup nativo para MySQL/MariaDB.
 
-### Bloqueos reales para cerrar 6.4
+### Pendiente para cerrar la certificación
 
-1. **DDL por motor:** no hay generador versionado de tablas, identities, constraints, índices y triggers para MySQL/MariaDB. No se debe reutilizar directamente el DDL SQLite ni el traductor PostgreSQL.
-2. **Reglas de integridad:** las 93 reglas SQLite basadas en triggers todavía necesitan equivalentes nativos SIGNAL SQLSTATE y validación de semántica INSERT/UPDATE/DELETE para ambos motores.
-3. **Journal DDL reanudable:** MySQL/MariaDB pueden confirmar DDL implícitamente. Falta registrar cada paso, sus precondiciones, estado parcial y recuperación idempotente después de una caída.
-4. **Índices y unicidad:** los 11 índices parciales requieren una representación equivalente que conserve exactamente sus predicados; no basta con que el índice exista por nombre.
-5. **Paridad de runtime:** completar la auditoría semántica de consultas, upserts, generated keys, collation, timestamps y locks en los 139 archivos Java de producción.
-6. **Concurrencia de migraciones:** implementar un lock distribuido de migración y bloquear upgrades mientras existan nodos activos, con comportamiento equivalente en ambos motores.
+1. Ejecutar instalación limpia y upgrades en MySQL 8.0.17 o superior.
+2. Ejecutar instalación limpia y upgrades en MariaDB 10.8 o superior.
+3. Interrumpir DDL y DML en transiciones del journal y comprobar recuperación después de reinicios y pérdida de conexión.
+4. Verificar triggers, CHECK, FKs, índices, collation, generated keys, operaciones económicas concurrentes y TLS con ambos drivers.
+5. Corregir cualquier diferencia real y repetir la validación completa.
+6. Si se habilitará cluster, validar dos o más nodos, heartbeats, leases, fencing, lock contention y failover.
 
 ### Regla de cierre
 
-La subfase 6.4 no se considerará terminada por tener drivers, dialectos o verificadores de esquema. Sólo se cerrará cuando ambos motores dispongan de migraciones completas, journal recuperable, reglas de integridad equivalentes y runtime SQL compatible. Hasta entonces, MySQL y MariaDB seguirán rechazados antes de cualquier modificación de la base de datos.
-
+El trabajo de código de la subfase está integrado en esta rama. No se considera soporte certificado hasta completar y aprobar el runbook de MySQL y MariaDB en servidores reales. No ejecutar builds, tests ni simulaciones antes de terminar la implementación; las pruebas de servidor quedan para el cierre.
 ## Inventario comprobado
 
 | Elemento | Cantidad |
