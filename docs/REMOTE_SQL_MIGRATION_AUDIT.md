@@ -430,3 +430,16 @@ Esta adaptación es deliberadamente conservadora: debe confirmarse con datos rea
 
 No se han ejecutado builds, tests, simulaciones ni pruebas de servidor en este tramo, de acuerdo con la instrucción de posponerlas hasta cerrar el trabajo de código. La compatibilidad está integrada en código, pero no debe anunciarse como certificada hasta completar las pruebas reales de ambos motores.
 
+
+
+#### Barrido adicional de SQL runtime (actualización)
+
+Se extendió la búsqueda estática a los 142 archivos Java de producción presentes en esta rama, incluyendo GUI y API, y se revisaron los call sites Sql.* encontrados fuera de los servicios principales. Esto actualiza la limitación histórica indicada arriba: GUI/API ya no quedan fuera de la búsqueda por patrones.
+
+Correcciones adicionales aplicadas:
+- PlaceholderData, SinkSettings y SinksModule consultaban o escribían meta.key sin quoting. Ahora usan SqlDialect.quoteIdentifier("key"); también se corrigieron ClusterNodeStore y StockService. El traductor DDL y el journal mantienen el quoting específico de MySQL/MariaDB.
+- SqlDialect ahora quotea los identificadores de asignación de ON DUPLICATE KEY UPDATE y upsertIncrement; el parser de execIgnore acepta columnas entrecomilladas.
+- IntegrityAuditor y el traductor de migraciones usaban expresiones regex sobre cadenas BINARY. Se sustituyeron por REGEXP_LIKE(..., 'c') para preservar sensibilidad a mayúsculas sin depender del soporte de regex sobre cadenas binarias.
+- Se confirmó que las expresiones de concatenación y orden decimal de AuctionService y EconomyService tienen ramas específicas para MySQL/MariaDB; las consultas adicionales de API, GUI, sinks y vigilancia usan SQL portable o helpers del dialecto.
+
+El barrido sigue siendo estático: no sustituye una compilación, pruebas automatizadas ni las pruebas de integración en servidores reales. No se ejecutó ninguna de ellas; quedan reservadas para el cierre de la fase.
