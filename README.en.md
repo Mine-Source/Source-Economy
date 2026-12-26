@@ -8,7 +8,7 @@
 
 Features include multi-currency balances, shop, custom markets, auction house, bazaar order book, NPC traders, player trades, player shops, banks, stock exchange, companies, treasury, taxes, analytics, money sinks, personal vaults, and showcases.
 
-SQLite is the default local provider. MySQL/MariaDB are opt-in remote providers for a shared economy (MySQL 8.0.17+, MariaDB 10.8+); real-server validation is still pending, so they are not yet certified for production. PostgreSQL remains disabled. Folia is not supported.
+SQLite is the default local provider. MySQL/MariaDB are opt-in remote providers for a shared economy (MySQL 8.0.17+, MariaDB 10.8+); real-server validation is still pending, so they are not yet certified for production. Switching from SQLite does not copy existing data; migrate it separately. PostgreSQL remains disabled. Folia is not supported.
 
 ## Quick start
 
