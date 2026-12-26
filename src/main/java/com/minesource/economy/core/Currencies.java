@@ -224,7 +224,9 @@ public final class Currencies {
     }
 
     /** History tables keep their rows untouched (they describe what really happened). */
-    private static final java.util.Set<String> HISTORY = java.util.Set.of("transactions", "analytics", "trade_log", "balances", "audit");
+    private static final java.util.Set<String> HISTORY = java.util.Set.of(
+            "transactions", "analytics", "trade_log", "balances", "audit",
+            "auctions", "bank_interest_runs", "escrow_audit_findings");
 
     /** Every currency reference in Source-Economy's own schema, discovered from metadata. */
     private static List<String[]> currencyColumns(Tx tx) throws java.sql.SQLException {
