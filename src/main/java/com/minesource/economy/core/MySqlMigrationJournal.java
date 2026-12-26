@@ -419,9 +419,7 @@ final class MySqlMigrationJournal {
                     long length = rs.getLong(3);
                     if (!rs.wasNull()) type += ":" + length;
                     String columnName = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
-                    boolean nullableAllowed = "meta".equalsIgnoreCase(table) && "value".equals(columnName)
-                            || TABLE.equalsIgnoreCase(table) && java.util.Set.of(
-                                    "completed_at", "last_error_code", "last_error_message").contains(columnName);
+                    boolean nullableAllowed = "meta".equalsIgnoreCase(table) && "value".equals(columnName);
                     if (!"NO".equalsIgnoreCase(rs.getString(4)) && !nullableAllowed) {
                         throw new SQLException("MySQL/MariaDB " + table + "." + rs.getString(1)
                                 + " must be NOT NULL for durable migration metadata.");
