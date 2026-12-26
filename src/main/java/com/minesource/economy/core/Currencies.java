@@ -271,7 +271,7 @@ public final class Currencies {
                 if (table == null || !table.matches("[A-Za-z0-9_]+")) continue;
                 String tableKey = table.toLowerCase(java.util.Locale.ROOT);
                 if (!managedTables.contains(tableKey) || HISTORY.contains(tableKey) || "currencies".equals(tableKey)
-                        || tableSchema != null && (tableSchema.equalsIgnoreCase("information_schema")
+                        || "balance_locks".equals(tableKey) || tableSchema != null && (tableSchema.equalsIgnoreCase("information_schema")
                         || tableSchema.equalsIgnoreCase("pg_catalog")
                         || tableSchema.equalsIgnoreCase("mysql")
                         || tableSchema.equalsIgnoreCase("performance_schema")
