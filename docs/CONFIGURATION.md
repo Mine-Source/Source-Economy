@@ -44,7 +44,7 @@ Backups are also created at startup and before migrations/restores. Local file b
 
 | Key | Default | Meaning |
 |---|---:|---|
-| database.provider | sqlite | `sqlite`, `mysql` or `mariadb`. SQLite is the default; remote providers are opt-in and await real-server certification. PostgreSQL remains disabled. Configure `database.remote.*` before first startup. |
+| database.provider | sqlite | `sqlite`, `mysql` or `mariadb`. SQLite is the default; remote providers are opt-in and await real-server certification. PostgreSQL remains disabled. Configure `database.remote.*` before first startup. Changing providers does not copy existing SQLite data; migrate it separately. |
 | database.remote.host | 127.0.0.1 | MySQL/MariaDB hostname or IP; use a hostname matching the TLS certificate when TLS is enabled. |
 | database.remote.port | 3306 | MySQL/MariaDB TCP port. |
 | database.remote.database | source_economy | Dedicated database/schema for Source Economy. |
