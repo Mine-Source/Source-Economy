@@ -45,6 +45,12 @@ Backups are also created at startup and before migrations/restores. Local file b
 | Key | Default | Meaning |
 |---|---:|---|
 | database.provider | sqlite | `sqlite`, `mysql` or `mariadb`. SQLite is the default; remote providers are opt-in and await real-server certification. PostgreSQL remains disabled. Configure `database.remote.*` before first startup. |
+| database.remote.host | 127.0.0.1 | MySQL/MariaDB hostname or IP; use a hostname matching the TLS certificate when TLS is enabled. |
+| database.remote.port | 3306 | MySQL/MariaDB TCP port. |
+| database.remote.database | source_economy | Dedicated database/schema for Source Economy. |
+| database.remote.username | source_economy | SQL account with schema migration and runtime privileges. |
+| database.remote.password | empty | Password for the remote SQL account. |
+| database.remote.tls | true | Require certificate and hostname verification. Disable only on trusted private networks. |
 | database.cluster.enabled | false | Must remain false with SQLite; cluster mode requires a shared transactional SQL backend. |
 | database.cluster.server-id | empty | Unique, stable ID per Minecraft server; claimed at startup and duplicate active IDs cause the conflicting process to disable itself. |
 | database.cluster.heartbeat-seconds | 15 | Node heartbeat interval, clamped to 5–30 seconds. |
@@ -56,7 +62,7 @@ Backups are also created at startup and before migrations/restores. Local file b
 | database.redis.tls | false | Enables TLS with certificate and hostname verification. |
 | database.redis.channel | sourceeconomy:cluster | Pub/Sub channel. |
 
-Do not enable database.cluster with SQLite or point multiple Minecraft servers at the same SQLite file. Redis alone does not make the economy multi-server; remote SQL providers remain unavailable until the full dialect, migration recovery, and runtime compatibility work is complete.
+Do not enable database.cluster with SQLite or point multiple Minecraft servers at the same SQLite file. Redis alone does not make the economy multi-server. MySQL/MariaDB providers are implemented as opt-in but are not production-certified until the real-server checklist is complete; PostgreSQL remains disabled.
 
 ## Economy and currencies
 
