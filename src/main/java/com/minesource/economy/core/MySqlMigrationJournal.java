@@ -248,6 +248,45 @@ final class MySqlMigrationJournal {
         }
     }
 
+    static void validateAppliedObjects(Connection connection, int schemaVersion,
+                                       List<List<PlannedStatement>> plans, Inspector inspector)
+            throws SQLException {
+        if (schemaVersion < 0 || schemaVersion > plans.size() || inspector == null) {
+            throw new SQLException("Invalid applied-object validation request.");
+        }
+        java.util.Map<String, PlannedStatement> latestTriggerActions = new java.util.HashMap<>();
+        for (int version = 1; version <= schemaVersion; version++) {
+            for (PlannedStatement statement : plans.get(version - 1)) {
+                String trigger = triggerName(statement.sql());
+                if (trigger != null) latestTriggerActions.put(trigger, statement);
+            }
+        }
+        for (int version = 1; version <= schemaVersion; version++) {
+            List<PlannedStatement> plan = plans.get(version - 1);
+            for (PlannedStatement statement : plan) {
+                if (statement.recoveryPolicy() != RecoveryPolicy.INSPECT_OBJECT) continue;
+                String trigger = triggerName(statement.sql());
+                if (trigger != null && latestTriggerActions.get(trigger) != statement) continue;
+                ObjectState state = inspector.inspect(connection, statement);
+                if (state != ObjectState.PRESENT) {
+                    throw new SQLException("Previously applied MySQL/MariaDB migration object is missing or differs "
+                            + "from the catalog at version " + version + ", statement " + statement.key() + ".");
+                }
+            }
+        }
+    }
+
+    private static String triggerName(String sql) {
+        java.util.regex.Matcher create = java.util.regex.Pattern.compile(
+                "(?is)^\\s*CREATE\\s+TRIGGER\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\b")
+                .matcher(sql);
+        if (create.find()) return create.group(1).toLowerCase(java.util.Locale.ROOT);
+        java.util.regex.Matcher drop = java.util.regex.Pattern.compile(
+                "(?is)^\\s*DROP\\s+TRIGGER\\s+(?:IF\\s+EXISTS\\s+)?([A-Za-z_][A-Za-z0-9_]*)\\b")
+                .matcher(sql);
+        return drop.find() ? drop.group(1).toLowerCase(java.util.Locale.ROOT) : null;
+    }
+
     /**
      * Executes one migration version in order. The caller must already hold
      * MySqlMigrationLock on this exact physical connection.
