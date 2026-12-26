@@ -226,19 +226,25 @@ public final class Currencies {
     /** History tables keep their rows untouched (they describe what really happened). */
     private static final java.util.Set<String> HISTORY = java.util.Set.of("transactions", "analytics", "trade_log", "balances", "audit");
 
-    /** Every (table, column) that stores a currency id, discovered from the real schema so new tables are covered automatically. */
+    /** Every currency reference in Source-Economy's own schema, discovered from metadata. */
     private static List<String[]> currencyColumns(Tx tx) throws java.sql.SQLException {
         List<String[]> out = new ArrayList<>();
+        Set<String> managedTables = Migrations.expectedTableNames().stream()
+                .map(name -> name.toLowerCase(java.util.Locale.ROOT))
+                .collect(java.util.stream.Collectors.toSet());
         java.sql.DatabaseMetaData metadata = tx.c().getMetaData();
         if (tx.dialect() == SqlDialect.SQLITE) {
             List<String> tables = Sql.list(tx,
                     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
                     rs -> rs.getString(1));
             for (String table : tables) {
-                if (HISTORY.contains(table) || table.equals("currencies") || !table.matches("[A-Za-z0-9_]+")) continue;
+                String tableKey = table.toLowerCase(java.util.Locale.ROOT);
+                if (!managedTables.contains(tableKey) || HISTORY.contains(tableKey)
+                        || "currencies".equals(tableKey) || !table.matches("[A-Za-z0-9_]+")) continue;
                 List<String> columns = Sql.list(tx, "SELECT name FROM pragma_table_info('" + table + "')", rs -> rs.getString(1));
                 for (String column : columns) {
-                    if (column.equals("currency") || column.equals("cost_currency") || column.equals("res_currency")) {
+                    if ("currency".equalsIgnoreCase(column) || "cost_currency".equalsIgnoreCase(column)
+                            || "res_currency".equalsIgnoreCase(column)) {
                         out.add(new String[]{table, column});
                     }
                 }
@@ -259,13 +265,14 @@ public final class Currencies {
             while (tables.next()) {
                 String table = tables.getString("TABLE_NAME");
                 String tableSchema = tables.getString("TABLE_SCHEM");
-                if (table == null || HISTORY.contains(table) || table.equalsIgnoreCase("currencies")
+                if (table == null || !table.matches("[A-Za-z0-9_]+")) continue;
+                String tableKey = table.toLowerCase(java.util.Locale.ROOT);
+                if (!managedTables.contains(tableKey) || HISTORY.contains(tableKey) || "currencies".equals(tableKey)
                         || tableSchema != null && (tableSchema.equalsIgnoreCase("information_schema")
                         || tableSchema.equalsIgnoreCase("pg_catalog")
                         || tableSchema.equalsIgnoreCase("mysql")
                         || tableSchema.equalsIgnoreCase("performance_schema")
-                        || tableSchema.equalsIgnoreCase("sys"))
-                        || !table.matches("[A-Za-z0-9_]+")) continue;
+                        || tableSchema.equalsIgnoreCase("sys"))) continue;
                 try (ResultSet columns = metadata.getColumns(catalog, tableSchema == null ? schema : tableSchema, table, null)) {
                     while (columns.next()) {
                         String column = columns.getString("COLUMN_NAME");
