@@ -38,13 +38,13 @@ All 16 modules default to enabled:
 | database.backup.keep | 20 | Retained backup count |
 | database.backup.on-shutdown | true | Backup during normal shutdown |
 
-Backups are also created at startup and before migrations/restores. With the currently supported SQLite provider, the database file belongs to one server process and must never be shared between servers.
+Backups are also created at startup and before migrations/restores. Local file backups apply only to SQLite; MySQL/MariaDB require native database backups. Never share a SQLite database file between servers.
 
 ### Provider, cluster, and Redis
 
 | Key | Default | Meaning |
 |---|---:|---|
-| database.provider | sqlite | Only supported provider today. Remote MySQL/MariaDB/PostgreSQL providers are intentionally disabled until their migrations and runtime SQL are complete. |
+| database.provider | sqlite | `sqlite`, `mysql` or `mariadb`. SQLite is the default; remote providers are opt-in and await real-server certification. PostgreSQL remains disabled. Configure `database.remote.*` before first startup. |
 | database.cluster.enabled | false | Must remain false with SQLite; cluster mode requires a shared transactional SQL backend. |
 | database.cluster.server-id | empty | Unique, stable ID per Minecraft server; claimed at startup and duplicate active IDs cause the conflicting process to disable itself. |
 | database.cluster.heartbeat-seconds | 15 | Node heartbeat interval, clamped to 5–30 seconds. |
