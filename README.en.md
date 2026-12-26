@@ -87,7 +87,7 @@ All 16 modules can be enabled or disabled through the modules section of config.
 | /vault [player] | Personal vault |
 | /showcase | Physical showcases |
 
-Restore is available as /eco restore <backup-file.db> from the console only and requires no players to be online.
+SQLite restore is available as /eco restore <backup-file.db> from the console only and requires no players to be online. MySQL/MariaDB use native database backup and restore procedures.
 
 ## Vault, PlaceholderAPI, and LuckPerms
 
