@@ -525,3 +525,7 @@ El camino de arranque ya está conectado: `Db.open` acepta `sqlite`, `mysql` y `
 #### Paridad de conflictos en escrituras runtime
 
 Se endurecieron los helpers MySQL/MariaDB de `SqlDialect`: `INSERT IGNORE` no se usa porque puede degradar/truncar datos en ciertos modos; `ON DUPLICATE KEY UPDATE` ahora incorpora una guarda explícita sobre todas las columnas del conflict target. Si el duplicado procede de otra clave única, la guarda intenta violar la nulabilidad de la primera columna de la clave primaria declarada y la transacción falla en vez de modificar/ignorar una fila ajena. Los callsites actuales usan claves primarias no nulas. Los upserts rechazan además que una columna del conflict target aparezca entre las columnas actualizadas/incrementadas.
+
+#### Equivalencia de triggers `UPDATE OF`
+
+MySQL/MariaDB no exponen la lista de columnas del `SET` dentro de un trigger. Para no permitir que una asignación del mismo valor evada una regla, las reglas SQLite `UPDATE OF` se instalan como triggers `BEFORE UPDATE` que evalúan el predicado de integridad en cada actualización. Antes de crear cada trigger, el runner consulta las filas existentes con el predicado traducido y aborta si encuentra alguna que ya lo viole. Los predicados que dependen de `OLD` describen transiciones (por ejemplo, inmutabilidad) y se mantienen como tales; no se evalúan como invariantes estáticas. Esta adaptación es deliberadamente fail-closed y debe cubrirse en la validación final de ambos motores.
