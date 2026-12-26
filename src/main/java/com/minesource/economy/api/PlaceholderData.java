@@ -88,7 +88,8 @@ public final class PlaceholderData {
             }
             stocks.keySet().retainAll(fresh.keySet());
             stocks.putAll(fresh);
-            String idx = Sql.one(tx, "SELECT value FROM meta WHERE key='stock_index_last'", rs -> rs.getString(1));
+            String idx = Sql.one(tx, "SELECT value FROM meta WHERE " + tx.dialect().quoteIdentifier("key")
+                    + "='stock_index_last'", rs -> rs.getString(1));
             index = Money.dec(idx, BigDecimal.valueOf(1000));
             return null;
         });
