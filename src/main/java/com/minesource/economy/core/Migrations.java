@@ -1139,6 +1139,60 @@ final class Migrations {
         return List.copyOf(plan);
     }
 
+    static String previousMySqlTriggerDefinition(int version, int ordinal, String triggerName)
+            throws SQLException {
+        if (version < 1 || version > STEPS.length || ordinal < 0 || ordinal >= STEPS[version - 1].length
+                || triggerName == null || !triggerName.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            throw new SQLException("Invalid migration position for trigger recovery.");
+        }
+        java.util.regex.Pattern create = java.util.regex.Pattern.compile(
+                "(?is)^\\s*CREATE\\s+TRIGGER(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+"
+                        + "([A-Za-z_][A-Za-z0-9_]*)\\b[\\s\\S]*$");
+        java.util.regex.Pattern drop = java.util.regex.Pattern.compile(
+                "(?is)^\\s*DROP\\s+TRIGGER(?:\\s+IF\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*;?\\s*$");
+        String previous = null;
+        for (int v = 1; v <= version; v++) {
+            String[] statements = STEPS[v - 1];
+            int limit = v == version ? ordinal : statements.length;
+            for (int i = 0; i < limit; i++) {
+                String sql = statements[i];
+                java.util.regex.Matcher removed = drop.matcher(sql);
+                if (removed.matches() && triggerName.equalsIgnoreCase(removed.group(1))) {
+                    previous = null;
+                    continue;
+                }
+                java.util.regex.Matcher created = create.matcher(sql);
+                if (created.matches() && triggerName.equalsIgnoreCase(created.group(1))) previous = sql;
+            }
+        }
+        return previous;
+    }
+
+    static String nextMySqlTriggerDefinition(int version, int ordinal, String triggerName)
+            throws SQLException {
+        if (version < 1 || version > STEPS.length || ordinal < 0 || ordinal >= STEPS[version - 1].length
+                || triggerName == null || !triggerName.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            throw new SQLException("Invalid migration position for trigger recovery.");
+        }
+        java.util.regex.Pattern create = java.util.regex.Pattern.compile(
+                "(?is)^\\s*CREATE\\s+TRIGGER(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+"
+                        + "([A-Za-z_][A-Za-z0-9_]*)\\b[\\s\\S]*$");
+        java.util.regex.Pattern drop = java.util.regex.Pattern.compile(
+                "(?is)^\\s*DROP\\s+TRIGGER(?:\\s+IF\\s+EXISTS)?\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*;?\\s*$");
+        for (int v = version; v <= STEPS.length; v++) {
+            String[] statements = STEPS[v - 1];
+            int start = v == version ? ordinal + 1 : 0;
+            for (int i = start; i < statements.length; i++) {
+                String sql = statements[i];
+                java.util.regex.Matcher removed = drop.matcher(sql);
+                if (removed.matches() && triggerName.equalsIgnoreCase(removed.group(1))) return null;
+                java.util.regex.Matcher created = create.matcher(sql);
+                if (created.matches() && triggerName.equalsIgnoreCase(created.group(1))) return sql;
+            }
+        }
+        return null;
+    }
+
     static int currentVersion() { return STEPS.length; }
 
     /** Legacy SQLite entry point retained for existing migration callers. */
