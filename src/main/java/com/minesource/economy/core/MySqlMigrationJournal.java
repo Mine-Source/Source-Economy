@@ -261,6 +261,30 @@ final class MySqlMigrationJournal {
                 if (trigger != null) latestTriggerActions.put(trigger, statement);
             }
         }
+        java.util.Set<String> expectedActiveTriggers = new java.util.HashSet<>();
+        for (java.util.Map.Entry<String, PlannedStatement> entry : latestTriggerActions.entrySet()) {
+            if (entry.getValue().sql().stripLeading().regionMatches(true, 0, "CREATE TRIGGER", 0,
+                    "CREATE TRIGGER".length())) {
+                expectedActiveTriggers.add(entry.getKey());
+            }
+        }
+        java.util.Set<String> actualTriggers = new java.util.HashSet<>();
+        try (Statement query = connection.createStatement();
+             ResultSet rs = query.executeQuery(
+                     "SELECT trigger_name FROM information_schema.triggers WHERE trigger_schema=DATABASE()")) {
+            while (rs.next()) {
+                String name = rs.getString(1);
+                if (name != null) actualTriggers.add(name.toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+        if (!actualTriggers.equals(expectedActiveTriggers)) {
+            java.util.Set<String> unexpected = new java.util.HashSet<>(actualTriggers);
+            unexpected.removeAll(expectedActiveTriggers);
+            java.util.Set<String> missing = new java.util.HashSet<>(expectedActiveTriggers);
+            missing.removeAll(actualTriggers);
+            throw new SQLException("MySQL/MariaDB trigger catalog differs from the applied migration history; "
+                    + "unexpected=" + unexpected + ", missing=" + missing + ".");
+        }
         for (int version = 1; version <= schemaVersion; version++) {
             List<PlannedStatement> plan = plans.get(version - 1);
             for (PlannedStatement statement : plan) {
