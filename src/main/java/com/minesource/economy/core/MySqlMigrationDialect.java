@@ -264,20 +264,19 @@ final class MySqlMigrationDialect {
                 ? null : translateCondition(condition, name);
         if (sourceEvent.startsWith("UPDATE OF ")) {
             String columns = sourceEvent.substring("UPDATE OF ".length());
-            List<String> changedColumns = new java.util.ArrayList<>();
             for (String column : columns.split(",")) {
-                String normalizedColumn = column.trim();
-                if (!normalizedColumn.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+                if (!column.trim().matches("[A-Za-z_][A-Za-z0-9_]*")) {
                     throw new SQLException("Invalid UPDATE OF column in trigger " + name);
                 }
-                changedColumns.add("NOT (NEW.`" + normalizedColumn + "` <=> OLD.`" + normalizedColumn + "`)");
             }
-            if (changedColumns.isEmpty()) {
-                throw new SQLException("UPDATE OF trigger has no columns: " + name);
+            if (translatedCondition == null) {
+                throw new SQLException("UPDATE OF trigger has no invariant predicate for safe MySQL/MariaDB mapping: "
+                        + name);
             }
-            String changedPredicate = "(" + String.join(" OR ", changedColumns) + ")";
-            translatedCondition = translatedCondition == null ? changedPredicate
-                    : changedPredicate + " AND (" + translatedCondition + ")";
+            // MySQL-family engines cannot observe the original SET column list.
+            // Enforce the row invariant on every UPDATE instead of comparing
+            // OLD/NEW values: same-value assignments must not bypass it.
+            // Existing rows are checked before this trigger is installed.
         }
         if (message.length() > 128) {
             throw new SQLException("MySQL/MariaDB SIGNAL message exceeds the 128-character limit: " + name);
