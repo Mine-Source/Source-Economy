@@ -229,7 +229,7 @@ public final class Currencies {
     /** Every currency reference in Source-Economy's own schema, discovered from metadata. */
     private static List<String[]> currencyColumns(Tx tx) throws java.sql.SQLException {
         List<String[]> out = new ArrayList<>();
-        Set<String> managedTables = Migrations.expectedTableNames().stream()
+        java.util.Set<String> managedTables = Migrations.expectedTableNames().stream()
                 .map(name -> name.toLowerCase(java.util.Locale.ROOT))
                 .collect(java.util.stream.Collectors.toSet());
         java.sql.DatabaseMetaData metadata = tx.c().getMetaData();
