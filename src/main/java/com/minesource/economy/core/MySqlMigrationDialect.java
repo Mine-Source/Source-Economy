@@ -1044,7 +1044,9 @@ final class MySqlMigrationDialect {
                     ? "VARCHAR(191)" : isIndexedTextColumn(table, column) ? "VARCHAR(254)" : "LONGTEXT";
             default -> throw new SQLException("Unsupported SQLite column type " + sourceType + " on " + table + "." + column);
         }
-        String result = column + " " + type + " " + options.trim();
+        String sqlColumn = "meta".equalsIgnoreCase(table) && "key".equalsIgnoreCase(column)
+                ? "`key`" : column;
+        String result = sqlColumn + " " + type + " " + options.trim();
         if (result.matches("(?is).*\\bAUTOINCREMENT\\b.*")) {
             if (!"INTEGER".equalsIgnoreCase(sourceType)
                     || !result.matches("(?is).*\\bPRIMARY\\s+KEY\\b.*")) {
