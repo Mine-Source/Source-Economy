@@ -761,12 +761,11 @@ final class MySqlMigrationDialect {
     }
 
     /**
-     * SQLite UPDATE OF triggers run only when one of their listed columns is
-     * assigned. MySQL-family triggers can only be declared for UPDATE as a
-     * whole, so the translated trigger checks whether a listed value changed.
-     * Before installing that stricter event, reject any pre-existing row that
-     * would make an unrelated UPDATE fail the original invariant predicate.
-     * Transition predicates that reference OLD are intentionally excluded.
+     * MySQL-family triggers cannot observe SQLite's UPDATE OF column list.
+     * The translated trigger therefore evaluates its invariant on every UPDATE.
+     * Before installation, reject existing rows that would make an unrelated
+     * UPDATE fail that invariant. Predicates involving OLD describe transitions
+     * rather than static row validity and are intentionally excluded.
      */
     private static void verifyUpdateTriggerPreconditions(Connection connection, Matcher trigger)
             throws SQLException {
