@@ -242,7 +242,8 @@ public final class Currencies {
             for (String table : tables) {
                 String tableKey = table.toLowerCase(java.util.Locale.ROOT);
                 if (!managedTables.contains(tableKey) || HISTORY.contains(tableKey)
-                        || "currencies".equals(tableKey) || !table.matches("[A-Za-z0-9_]+")) continue;
+                        || "currencies".equals(tableKey) || "balance_locks".equals(tableKey)
+                        || !table.matches("[A-Za-z0-9_]+")) continue;
                 List<String> columns = Sql.list(tx, "SELECT name FROM pragma_table_info('" + table + "')", rs -> rs.getString(1));
                 for (String column : columns) {
                     if ("currency".equalsIgnoreCase(column) || "cost_currency".equalsIgnoreCase(column)
@@ -356,6 +357,9 @@ public final class Currencies {
                 for (String a : Sql.list(tx, "SELECT amount FROM balances WHERE currency=?", rs -> rs.getString(1))) total = total.add(Money.dec(a, BigDecimal.ZERO));
             }
             Sql.exec(tx, "DELETE FROM balances WHERE currency=?", from);
+            // Lock rows are coordination state, not currency configuration. Re-keying
+            // them can collide with target-currency locks already created by Ledger.add.
+            Sql.exec(tx, "DELETE FROM balance_locks WHERE currency=?", from);
             long config = 0;
             for (String[] tc : currencyColumns(tx)) config += Sql.exec(tx, "UPDATE " + tc[0] + " SET " + tc[1] + "=? WHERE " + tc[1] + "=?", to, from);
             Sql.exec(tx, "DELETE FROM currencies WHERE id=?", from);
