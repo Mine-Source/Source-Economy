@@ -443,3 +443,5 @@ Correcciones adicionales aplicadas:
 - Se confirmó que las expresiones de concatenación y orden decimal de AuctionService y EconomyService tienen ramas específicas para MySQL/MariaDB; las consultas adicionales de API, GUI, sinks y vigilancia usan SQL portable o helpers del dialecto.
 
 El barrido sigue siendo estático: no sustituye una compilación, pruebas automatizadas ni las pruebas de integración en servidores reales. No se ejecutó ninguna de ellas; quedan reservadas para el cierre de la fase.
+
+- El descubrimiento de referencias de moneda ahora se limita a las tablas del catálogo de Source-Economy; no inspecciona ni modifica tablas ajenas que compartan el mismo schema SQL.
