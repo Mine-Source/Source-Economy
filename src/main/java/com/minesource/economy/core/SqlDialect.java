@@ -216,12 +216,11 @@ public enum SqlDialect {
             throw new IllegalArgumentException("A valid conflict target is required");
         }
         if (this == MYSQL || this == MARIADB) {
-            // INSERT IGNORE can coerce invalid values. A guarded duplicate-key
-            // no-op preserves the requested conflict target: a duplicate on a
-            // different unique index attempts to NULL the NOT NULL key column
-            // and fails instead of being silently swallowed.
-            String[] targetColumns = conflictTarget.split("\\s*,\\s*");
-            return insertSql + " ON DUPLICATE KEY UPDATE " + mysqlConflictTargetGuard(targetColumns);
+            // A duplicate-key UPDATE fires BEFORE/AFTER UPDATE triggers, unlike
+            // SQLite/PostgreSQL DO NOTHING. Sql.execIgnore implements exact
+            // target checking by catching only error 1062 after a plain INSERT.
+            throw new UnsupportedOperationException(
+                    "Use Sql.execIgnore for targeted MySQL/MariaDB duplicate handling.");
         }
         return insertSql + " ON CONFLICT (" + conflictTarget + ") DO NOTHING";
     }
