@@ -501,8 +501,9 @@ final class MySqlMigrationJournal {
     private static void insertPending(Connection connection, int version, int ordinal,
                                       String key, String hash) throws SQLException {
         try (PreparedStatement insert = connection.prepareStatement(
-                "INSERT INTO " + TABLE + "(migration_id,statement_no,statement_key,statement_hash,state) "
-                        + "VALUES(?,?,?,?, 'PENDING')")) {
+                "INSERT INTO " + TABLE + "(migration_id,statement_no,statement_key,statement_hash,state,"
+                        + "started_at,completed_at,attempts,last_error_code,last_error_message) "
+                        + "VALUES(?,?,?,?, 'PENDING',0,0,0,'','')")) {
             insert.setInt(1, version);
             insert.setInt(2, ordinal);
             insert.setString(3, key);
