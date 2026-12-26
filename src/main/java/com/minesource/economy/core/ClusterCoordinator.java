@@ -12,7 +12,7 @@ import org.bukkit.scheduler.BukkitTask;
 
 /**
  * Optional SQL-backed node heartbeat and per-node outbox dispatcher.
- * It is intentionally unavailable until a shared transactional backend exists.
+ * Enabled only with a shared transactional SQL provider (MySQL/MariaDB).
  */
 final class ClusterCoordinator {
     private final SourceEconomyPlugin plugin;
