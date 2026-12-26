@@ -191,15 +191,22 @@ public enum SqlDialect {
                 throw new IllegalArgumentException("Invalid or repeated increment column");
             }
             if (updates.length() > 0) updates.append(',');
-            updates.append(column).append('=').append(column).append("+1");
+            if (this == MYSQL || this == MARIADB) {
+                updates.append((char) 96).append(column).append((char) 96).append('=')
+                        .append((char) 96).append(column).append((char) 96).append("+1");
+            } else {
+                updates.append(column).append('=').append(column).append("+1");
+            }
         }
         for (String column : updateColumns) {
-            if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*") || !columns.add(column)) {
+            if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*")
+                    || !columns.add(column.toLowerCase(java.util.Locale.ROOT))) {
                 throw new IllegalArgumentException("Invalid or repeated update column");
             }
             if (updates.length() > 0) updates.append(',');
             if (this == MYSQL || this == MARIADB) {
-                updates.append(column).append("=VALUES(").append(column).append(')');
+                updates.append((char) 96).append(column).append((char) 96)
+                        .append("=VALUES(").append((char) 96).append(column).append((char) 96).append(')');
             } else {
                 updates.append(column).append("=excluded.").append(column);
             }
