@@ -858,15 +858,28 @@ final class MySqlMigrationDialect {
         }
         Matcher drop = DROP_TRIGGER.matcher(sql);
         if (drop.matches()) {
-            try (PreparedStatement query = connection.prepareStatement(
-                    "SELECT 1 FROM information_schema.triggers "
-                            + "WHERE trigger_schema=DATABASE() AND trigger_name=?")) {
-                query.setString(1, drop.group(1));
-                try (ResultSet rs = query.executeQuery()) {
-                    return rs.next() ? MySqlMigrationJournal.ObjectState.ABSENT
-                            : MySqlMigrationJournal.ObjectState.PRESENT;
-                }
+            Matcher key = Pattern.compile("^v([0-9]+):s([0-9]+)$").matcher(planned.key());
+            if (!key.matches()) throw new SQLException("Invalid journal key for trigger-drop recovery.");
+            int version;
+            int ordinal;
+            try {
+                version = Integer.parseInt(key.group(1));
+                ordinal = Integer.parseInt(key.group(2));
+            } catch (NumberFormatException invalid) {
+                throw new SQLException("Invalid journal key for trigger-drop recovery.", invalid);
             }
+            String triggerName = drop.group(1);
+            if (!triggerExists(connection, triggerName)) return MySqlMigrationJournal.ObjectState.PRESENT;
+            String previous = Migrations.previousMySqlTriggerDefinition(version, ordinal, triggerName);
+            if (previous != null && triggerMatches(connection, previous, false)) {
+                return MySqlMigrationJournal.ObjectState.ABSENT;
+            }
+            String next = Migrations.nextMySqlTriggerDefinition(version, ordinal, triggerName);
+            if (next != null && triggerMatches(connection, next, false)) {
+                return MySqlMigrationJournal.ObjectState.PRESENT;
+            }
+            throw new SQLException("Refusing to drop trigger '" + triggerName
+                    + "' because its definition is neither the expected prior nor replacement version.");
         }
         Matcher index = INDEX.matcher(sql);
         if (index.matches()) {
