@@ -1040,7 +1040,8 @@ final class MySqlMigrationDialect {
         switch (sourceType.toUpperCase(java.util.Locale.ROOT)) {
             case "INTEGER" -> type = "BIGINT";
             case "REAL" -> type = "DOUBLE";
-            case "TEXT" -> type = isIndexedTextColumn(table, column) ? "VARCHAR(254)" : "LONGTEXT";
+            case "TEXT" -> type = "meta".equalsIgnoreCase(table) && "key".equalsIgnoreCase(column)
+                    ? "VARCHAR(191)" : isIndexedTextColumn(table, column) ? "VARCHAR(254)" : "LONGTEXT";
             default -> throw new SQLException("Unsupported SQLite column type " + sourceType + " on " + table + "." + column);
         }
         String result = column + " " + type + " " + options.trim();
