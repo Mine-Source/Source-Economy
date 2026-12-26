@@ -504,11 +504,22 @@ final class MySqlMigrationDialect {
             throw new SQLException("Invalid MySQL/MariaDB CHECK catalog identifier.");
         }
         String expected = normalizeCheckClause(translateCheckExpression(sqliteExpression));
-        String query = "SELECT tc.table_name,cc.check_clause FROM information_schema.table_constraints tc "
-                + "JOIN information_schema.check_constraints cc "
-                + "ON cc.constraint_schema=tc.constraint_schema AND cc.constraint_name=tc.constraint_name "
-                + "WHERE tc.constraint_schema=DATABASE() AND tc.constraint_type='CHECK' "
-                + "AND tc.table_name=? AND tc.constraint_name=?";
+        String product = connection.getMetaData().getDatabaseProductName();
+        boolean mysql = product != null && product.toLowerCase(java.util.Locale.ROOT).contains("mysql")
+                && !product.toLowerCase(java.util.Locale.ROOT).contains("mariadb");
+        boolean mariadb = product != null && product.toLowerCase(java.util.Locale.ROOT).contains("mariadb");
+        if (!mysql && !mariadb) throw new SQLException("Unknown SQL product while inspecting CHECK enforcement.");
+        String query = mysql
+                ? "SELECT tc.table_name,cc.check_clause,tc.enforced FROM information_schema.table_constraints tc "
+                        + "JOIN information_schema.check_constraints cc "
+                        + "ON cc.constraint_schema=tc.constraint_schema AND cc.constraint_name=tc.constraint_name "
+                        + "WHERE tc.constraint_schema=DATABASE() AND tc.constraint_type='CHECK' "
+                        + "AND tc.table_name=? AND tc.constraint_name=?"
+                : "SELECT tc.table_name,cc.check_clause FROM information_schema.table_constraints tc "
+                        + "JOIN information_schema.check_constraints cc "
+                        + "ON cc.constraint_schema=tc.constraint_schema AND cc.constraint_name=tc.constraint_name "
+                        + "WHERE tc.constraint_schema=DATABASE() AND tc.constraint_type='CHECK' "
+                        + "AND tc.table_name=? AND tc.constraint_name=?";
         try (PreparedStatement statement = connection.prepareStatement(query)) {
             statement.setString(1, table);
             statement.setString(2, name);
@@ -519,6 +530,9 @@ final class MySqlMigrationDialect {
                 if (!table.equalsIgnoreCase(actualTable) || !expected.equals(actual)) {
                     throw new SQLException("MySQL/MariaDB CHECK constraint '" + name
                             + "' differs from the translated migration expression.");
+                }
+                if (mysql && !"YES".equalsIgnoreCase(rs.getString(3))) {
+                    throw new SQLException("MySQL CHECK constraint '" + name + "' exists but is NOT ENFORCED.");
                 }
                 if (rs.next()) throw new SQLException("Duplicate CHECK catalog rows for " + name + ".");
                 return true;
