@@ -66,7 +66,7 @@ public final class Sql {
             "(?is)^\\s*INSERT\\s+INTO\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^()]*)\\)\\s*"
                     + "VALUES\\s*\\(([\\s\\S]*)\\)\\s*;?\\s*$");
 
-    private record ConflictLookup(String table, List<String> columns, int[] parameterIndexes, List<String> uniqueIndexNames) {}
+    private record ConflictLookup(String table, List<String> columns, int[] parameterIndexes) {}
 
     /**
      * Executes an idempotent insert with an explicit unique-key conflict target.
@@ -78,13 +78,20 @@ public final class Sql {
         if (tx.dialect() != SqlDialect.MYSQL && tx.dialect() != SqlDialect.MARIADB) {
             return exec(tx, tx.dialect().insertIgnore(insertSql, conflictTarget), p);
         }
-        ConflictLookup lookup = parseConflictLookup(tx, insertSql, conflictTarget, p.length);
+        ConflictLookup lookup = parseConflictLookup(insertSql, conflictTarget, p.length);
         try {
             return exec(tx, insertSql, p);
         } catch (SQLException failure) {
             String violatedIndex = duplicateKeyName(failure);
-            if (violatedIndex == null || lookup.uniqueIndexNames().stream()
-                    .noneMatch(name -> name.equalsIgnoreCase(violatedIndex))) {
+            if (violatedIndex == null) throw failure;
+            List<String> targetIndexes;
+            try {
+                targetIndexes = matchingUniqueIndexes(tx, lookup.table(), lookup.columns());
+            } catch (SQLException inspectionFailure) {
+                failure.addSuppressed(inspectionFailure);
+                throw failure;
+            }
+            if (targetIndexes.stream().noneMatch(name -> name.equalsIgnoreCase(violatedIndex))) {
                 throw failure;
             }
             try {
@@ -96,7 +103,7 @@ public final class Sql {
         }
     }
 
-    private static ConflictLookup parseConflictLookup(Tx tx, String insertSql, String conflictTarget,
+    private static ConflictLookup parseConflictLookup(String insertSql, String conflictTarget,
                                                         int parameterCount) throws SQLException {
         Matcher insert = SIMPLE_INSERT_VALUES.matcher(insertSql);
         if (!insert.matches()) {
@@ -146,19 +153,14 @@ public final class Sql {
             }
             indexes[i] = index;
         }
-        List<String> uniqueIndexes = matchingUniqueIndexes(tx, table, targetColumns);
-        if (uniqueIndexes.isEmpty()) {
-            throw new SQLException("MySQL/MariaDB conflict target does not match a declared unique key on "
-                    + table + ": " + targetColumns + ".");
-        }
-        return new ConflictLookup(table, targetColumns, indexes, uniqueIndexes);
+        return new ConflictLookup(table, targetColumns, indexes);
     }
 
     private static List<String> matchingUniqueIndexes(Tx tx, String table, List<String> targetColumns)
             throws SQLException {
         java.util.Map<String, List<String>> indexes = new java.util.LinkedHashMap<>();
         try (PreparedStatement query = tx.c().prepareStatement(
-                "SELECT index_name,column_name FROM information_schema.statistics "
+                "SELECT index_name,column_name,sub_part FROM information_schema.statistics "
                         + "WHERE table_schema=DATABASE() AND table_name=? AND non_unique=0 "
                         + "ORDER BY index_name,seq_in_index")) {
             query.setString(1, table);
@@ -168,6 +170,10 @@ public final class Sql {
                     String column = rs.getString(2);
                     if (name == null || column == null) {
                         throw new SQLException("MySQL/MariaDB returned incomplete unique-index metadata for " + table + ".");
+                    }
+                    if (rs.getObject(3) != null) {
+                        indexes.remove(name);
+                        continue;
                     }
                     indexes.computeIfAbsent(name, ignored -> new ArrayList<>())
                             .add(column.toLowerCase(java.util.Locale.ROOT));
