@@ -126,7 +126,9 @@ final class MySqlMigrationJournal {
         }
         try {
             int version = Integer.parseInt(value);
-            if (version < 0) throw new NumberFormatException("negative version");
+            if (version < 0 || !Integer.toString(version).equals(value)) {
+                throw new NumberFormatException("non-canonical or negative version");
+            }
             return version;
         } catch (NumberFormatException invalid) {
             throw new SQLException("Invalid MySQL/MariaDB schema_version; refusing to modify the database.", invalid);
