@@ -756,13 +756,13 @@ final class MySqlMigrationDialect {
             throws SQLException {
         String condition = trigger.group(5);
         if (condition == null || condition.isBlank()
-                || condition.matches("(?is).*\bOLD\s*\.[A-Za-z_][A-Za-z0-9_]*.*")) {
+                || condition.matches("(?is).*\\bOLD\\s*\\.[A-Za-z_][A-Za-z0-9_]*.*")) {
             return;
         }
         String translated = translateCondition(condition, trigger.group(1));
-        translated = translated.replaceAll("(?i)\bNEW\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)",
+        translated = translated.replaceAll("(?i)\\bNEW\\s*\\.\\s*([A-Za-z_][A-Za-z0-9_]*)",
                 "source_row.$1");
-        if (translated.matches("(?is).*\b(?:NEW|OLD)\s*\..*")) {
+        if (translated.matches("(?is).*\\b(?:NEW|OLD)\\s*\\..*")) {
             throw new SQLException("Cannot safely validate existing rows before installing UPDATE OF trigger "
                     + trigger.group(1) + ".");
         }
