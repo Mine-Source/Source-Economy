@@ -120,7 +120,8 @@ public enum SqlDialect {
             throw new IllegalArgumentException("An explicit conflict target and update columns are required");
         }
         String[] targetColumns = conflictTarget.split("\\s*,\\s*");
-        java.util.Set<String> targetSet = new java.util.HashSet<>(java.util.Arrays.asList(targetColumns));
+        java.util.Set<String> targetSet = new java.util.HashSet<>();
+        for (String column : targetColumns) targetSet.add(column.toLowerCase(java.util.Locale.ROOT));
         if (targetSet.size() != targetColumns.length) {
             throw new IllegalArgumentException("Duplicate upsert conflict-target column");
         }
@@ -134,7 +135,8 @@ public enum SqlDialect {
         }
         for (String column : updateColumns) {
             if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*")
-                    || targetSet.contains(column) || !updateSet.add(column)) {
+                    || targetSet.contains(column.toLowerCase(java.util.Locale.ROOT))
+                    || !updateSet.add(column.toLowerCase(java.util.Locale.ROOT))) {
                 throw new IllegalArgumentException("Invalid, repeated or conflicting upsert update column");
             }
             if (updates.length() > 0) updates.append(',');
@@ -164,7 +166,8 @@ public enum SqlDialect {
             throw new IllegalArgumentException("A conflict target and at least one update column are required");
         }
         String[] targetColumns = conflictTarget.split("\\s*,\\s*");
-        java.util.Set<String> columns = new java.util.HashSet<>(java.util.Arrays.asList(targetColumns));
+        java.util.Set<String> columns = new java.util.HashSet<>();
+        for (String column : targetColumns) columns.add(column.toLowerCase(java.util.Locale.ROOT));
         if (columns.size() != targetColumns.length) {
             throw new IllegalArgumentException("Duplicate upsert conflict-target column");
         }
@@ -173,7 +176,8 @@ public enum SqlDialect {
             updates.append(mysqlConflictTargetGuard(targetColumns));
         }
         for (String column : incrementColumns) {
-            if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*") || !columns.add(column)) {
+            if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*")
+                    || !columns.add(column.toLowerCase(java.util.Locale.ROOT))) {
                 throw new IllegalArgumentException("Invalid or repeated increment column");
             }
             if (updates.length() > 0) updates.append(',');
