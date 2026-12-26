@@ -108,6 +108,11 @@ public final class Sql {
         int parameterIndex = 0;
         for (int i = 0; i < columns.size(); i++) {
             String column = columns.get(i).trim();
+            if (column.length() >= 2
+                    && (column.charAt(0) == 96 && column.charAt(column.length() - 1) == 96
+                        || column.charAt(0) == 34 && column.charAt(column.length() - 1) == 34)) {
+                column = column.substring(1, column.length() - 1);
+            }
             if (!column.matches("[A-Za-z_][A-Za-z0-9_]*")) {
                 throw new SQLException("Unsafe insert column in MySQL/MariaDB execIgnore: " + column);
             }
