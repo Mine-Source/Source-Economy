@@ -72,7 +72,7 @@ SQLite `UPDATE OF column_list` cannot be represented exactly because MySQL/Maria
 
 ## Runtime SQL safeguards
 
-The runtime audit covers the SQL dialect helpers and the service callsites reviewed for conflict operations, case folding, casts, concatenation, row locks, generated keys and SQLite-only syntax. MySQL/MariaDB do not use `INSERT IGNORE`. Their `ON DUPLICATE KEY UPDATE` helpers include a conflict-target guard: if a duplicate originates from a different unique key, the operation fails rather than silently updating/ignoring a different row. All current callsites target declared non-null primary keys; tables with additional unique keys (such as `bank_interest_runs.operation_id`) rely on that guard.
+The runtime audit covers the SQL dialect helpers and the service callsites reviewed for conflict operations, case folding, casts, concatenation, row locks, generated keys and SQLite-only syntax. MySQL/MariaDB do not use `INSERT IGNORE`. `execIgnore` performs a plain INSERT, catches only duplicate-key error 1062, and verifies that the declared conflict-target row exists; this avoids firing UPDATE triggers for DO NOTHING semantics. Upserts that must update use a guarded `ON DUPLICATE KEY UPDATE`, so a collision on a different unique key fails rather than updating a different row. All current callsites target declared non-null primary keys; tables with additional unique keys (such as `bank_interest_runs.operation_id`) rely on that guard.
 
 Local file backups and restore commands are available only for SQLite. Remote SQL deployments must use native MySQL/MariaDB backup and restore procedures.
 
