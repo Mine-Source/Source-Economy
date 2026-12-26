@@ -119,10 +119,19 @@ public enum SqlDialect {
                 || updateColumns == null || updateColumns.length == 0) {
             throw new IllegalArgumentException("An explicit conflict target and update columns are required");
         }
+        String[] targetColumns = conflictTarget.split("\\s*,\\s*");
+        java.util.Set<String> targetSet = new java.util.HashSet<>(java.util.Arrays.asList(targetColumns));
         StringBuilder updates = new StringBuilder();
+        if (this == MYSQL || this == MARIADB) {
+            // MySQL-family engines cannot name a conflict target. Guard the
+            // duplicate-key branch so a collision on a DIFFERENT unique index
+            // fails with a NOT NULL violation instead of updating the wrong row.
+            updates.append(mysqlConflictTargetGuard(targetColumns));
+        }
         for (String column : updateColumns) {
-            if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*")) {
-                throw new IllegalArgumentException("Invalid upsert update column");
+            if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*")
+                    || targetSet.contains(column)) {
+                throw new IllegalArgumentException("Invalid or conflicting upsert update column");
             }
             if (updates.length() > 0) updates.append(',');
             if (this == MYSQL || this == MARIADB) {
@@ -150,8 +159,13 @@ public enum SqlDialect {
                 || incrementColumns.length + updateColumns.length == 0) {
             throw new IllegalArgumentException("A conflict target and at least one update column are required");
         }
-        java.util.Set<String> columns = new java.util.HashSet<>();
+        String[] targetColumns = conflictTarget.split("\\s*,\\s*");
+        java.util.Set<String> targetSet = new java.util.HashSet<>(java.util.Arrays.asList(targetColumns));
+        java.util.Set<String> columns = new java.util.HashSet<>(targetSet);
         StringBuilder updates = new StringBuilder();
+        if (this == MYSQL || this == MARIADB) {
+            updates.append(mysqlConflictTargetGuard(targetColumns));
+        }
         for (String column : incrementColumns) {
             if (column == null || !column.matches("[A-Za-z_][A-Za-z0-9_]*") || !columns.add(column)) {
                 throw new IllegalArgumentException("Invalid or repeated increment column");
@@ -176,6 +190,19 @@ public enum SqlDialect {
         return insertSql + " ON CONFLICT (" + conflictTarget + ") DO UPDATE SET " + updates;
     }
 
+    private static String mysqlConflictTargetGuard(String[] targetColumns) {
+        StringBuilder predicate = new StringBuilder();
+        for (String column : targetColumns) {
+            if (predicate.length() > 0) predicate.append(" AND ");
+            predicate.append(column).append(" <=> VALUES(").append(column).append(')');
+        }
+        String first = targetColumns[0];
+        // The first conflict column must be NOT NULL (all current call sites
+        // target declared primary keys). NULL therefore aborts an unrelated
+        // unique-key collision without silently accepting it.
+        return first + "=IF((" + predicate + ")," + first + ",NULL)";
+    }
+
     /**
      * Explicit conflict-target variant for portable inserts. PostgreSQL and SQLite
      * require the target to be named; MySQL-family engines use their unique indexes.
@@ -190,14 +217,13 @@ public enum SqlDialect {
             throw new IllegalArgumentException("A valid conflict target is required");
         }
         if (this == MYSQL || this == MARIADB) {
-            // MySQL's INSERT IGNORE suppresses more than duplicate-key errors: depending
-            // on sql_mode it can also coerce invalid values and truncate data. Use a
-            // duplicate-key no-op instead so validation/data errors still abort the
-            // transaction. Call sites are restricted to tables whose application-level
-            // unique key is the declared conflict target.
-            String firstConflictColumn = conflictTarget.split(",")[0].trim();
-            return insertSql + " ON DUPLICATE KEY UPDATE "
-                    + firstConflictColumn + "=" + firstConflictColumn;
+            // INSERT IGNORE can coerce invalid values. A guarded duplicate-key
+            // no-op preserves the requested conflict target: a duplicate on a
+            // different unique index attempts to NULL the NOT NULL key column
+            // and fails instead of being silently swallowed.
+            String[] targetColumns = conflictTarget.split("\\s*,\\s*");
+            String first = targetColumns[0];
+            return insertSql + " ON DUPLICATE KEY UPDATE " + mysqlConflictTargetGuard(targetColumns);
         }
         return insertSql + " ON CONFLICT (" + conflictTarget + ") DO NOTHING";
     }
