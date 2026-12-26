@@ -1343,9 +1343,9 @@ final class Migrations {
     }
 
     /**
-     * Executes only a dialect with an explicit migration path. PostgreSQL receives
-     * translated, fail-closed DDL; MySQL/MariaDB remain rejected until their
-     * non-transactional migration journal and complete schema port are implemented.
+     * Executes the transactional migration path for SQLite and PostgreSQL.
+     * MySQL/MariaDB are dispatched to runMySqlMigrations(), which uses the
+     * durable per-statement journal because their DDL implicitly commits.
      */
     private static void runMigrations(Db db, Connection c, SqlDialect dialect) throws SQLException {
         if (dialect != SqlDialect.SQLITE && dialect != SqlDialect.POSTGRESQL) {
