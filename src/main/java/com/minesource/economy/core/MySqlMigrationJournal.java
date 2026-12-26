@@ -431,8 +431,14 @@ final class MySqlMigrationJournal {
             try (ResultSet rs = query.executeQuery()) {
                 while (rs.next()) {
                     String type = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
-                    long length = rs.getLong(3);
-                    if (!rs.wasNull()) type += ":" + length;
+                    if ("varchar".equals(type) || "char".equals(type)) {
+                        long length = rs.getLong(3);
+                        if (rs.wasNull()) {
+                            throw new SQLException("MySQL/MariaDB metadata column " + table + "."
+                                    + rs.getString(1) + " has no declared character length.");
+                        }
+                        type += ":" + length;
+                    }
                     String columnName = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
                     boolean nullableAllowed = "meta".equalsIgnoreCase(table) && "value".equals(columnName);
                     if (!"NO".equalsIgnoreCase(rs.getString(4)) && !nullableAllowed) {
