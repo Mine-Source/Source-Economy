@@ -1350,15 +1350,11 @@ final class Migrations {
                     throw new SQLException("MySQL/MariaDB target schema is not an empty or recoverable bootstrap; "
                             + "unexpected object '" + name + "'.");
                 }
-                boolean firstVersionHasDml = java.util.Arrays.stream(STEPS[0])
-                        .anyMatch(sql -> sql.matches("(?is)^\\s*(?:INSERT|UPDATE|DELETE)\\b[\\s\\S]*$"));
-                if (!firstVersionHasDml) {
-                    try (Statement count = connection.createStatement();
-                         ResultSet rows = count.executeQuery("SELECT COUNT(*) FROM `" + name + "`")) {
-                        if (rows.next() && rows.getLong(1) != 0) {
-                            throw new SQLException("MySQL/MariaDB bootstrap table '" + name
-                                    + "' contains data without an applied schema version.");
-                        }
+                try (Statement count = connection.createStatement();
+                     ResultSet rows = count.executeQuery("SELECT COUNT(*) FROM `" + name + "`")) {
+                    if (!rows.next() || rows.getLong(1) != 0) {
+                        throw new SQLException("MySQL/MariaDB bootstrap table '" + name
+                                + "' contains data without an applied schema version.");
                     }
                 }
             }
