@@ -445,6 +445,6 @@ Correcciones adicionales aplicadas:
 
 El barrido sigue siendo estático: no sustituye una compilación, pruebas automatizadas ni las pruebas de integración en servidores reales. No se ejecutó ninguna de ellas; quedan reservadas para el cierre de la fase.
 
-- El descubrimiento de referencias de moneda ahora se limita a las tablas del catálogo de Source-Economy; no inspecciona ni modifica tablas ajenas que compartan el mismo schema SQL.
+- El descubrimiento de referencias de moneda ahora se limita a las tablas del catálogo de Source-Economy; no inspecciona ni modifica tablas ajenas que compartan el mismo schema SQL. `balance_locks` queda fuera del re-key de configuración: al borrar una moneda se eliminan sus locks obsoletos, evitando colisiones con locks de la moneda destino que `Ledger.add` pudo crear durante la conversión.
 
 - La eliminación de monedas ahora excluye también las tablas históricas de subastas, ejecuciones de intereses bancarios y hallazgos de auditoría de escrow; no reescribe la moneda con la que ocurrieron hechos pasados.
