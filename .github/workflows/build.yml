@@ -252,20 +252,16 @@ jobs:
           set -euo pipefail
           VERSION="$(grep -o '<revision>[^<]*</revision>' pom.xml | head -n 1 | sed 's/<[^>]*>//g')"
           test -n "$VERSION"
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            TAG="$GITHUB_REF_NAME"
-            TARGET_ARGS=(--verify-tag)
-          else
-            TAG="v$VERSION"
-            TARGET_ARGS=(--target "$GITHUB_SHA")
-          fi
+          test "$GITHUB_REF_TYPE" = "tag"
+          TAG="$GITHUB_REF_NAME"
+          test "$TAG" = "v$VERSION"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists; leaving the published release unchanged."
             exit 0
           fi
 
-          gh release create "$TAG" "${TARGET_ARGS[@]}" \
+          gh release create "$TAG" --verify-tag \
             --title "Source Economy v$VERSION" \
             --generate-notes \
             dist/SourceEconomy-*.jar \
