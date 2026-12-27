@@ -6,9 +6,9 @@ This table records combinations exercised by automated CI. It is limited to vers
 
 | Server | Minecraft | Java | Architecture tested | Result |
 |---|---:|---:|---|---|
-| Paper | 1.21.11 | 21 | x86_64 | Pass: startup, modules, integration probe, backup/restore |
-| Purpur | 1.21.11 | 21 | x86_64 | Pass: startup, modules, backup/restore |
-| Spigot | 1.21.11 | 21 | x86_64 | Pass: runtime startup and backup/restore |
+| Paper | 1.21.11 | 21 | x86_64 | Pending final Phase 7 validation |
+| Purpur | 1.21.11 | 21 | x86_64 | Pending final Phase 7 validation |
+| Spigot | 1.21.11 | 21 | x86_64 | Pending final Phase 7 validation |
 | Paper / Purpur / Spigot | 1.21.11 | 21 | ARM64 | Pending Phase 7 six-way CI matrix |
 | Folia | — | — | — | Not supported |
 
@@ -40,8 +40,8 @@ LuckPerms is an optional soft dependency. Permissions use Bukkit's permission sy
 - SQL cluster coordination is implemented but remains disabled until the multi-node validation gate passes. Redis is an optional wake-up signal only; SQL remains authoritative.
 - PostgreSQL remains disabled. Do not share one live SQLite database between multiple Minecraft servers.
 
-## CI coverage
+## Configured CI coverage (execution pending)
 
 The build workflow compiles against Paper and Spigot APIs, then starts Paper, Purpur, and Spigot 1.21.11. Paper staging also loads Vault, PlaceholderAPI, and LuckPerms and probes the Bukkit API, Vault transactions, PlaceholderAPI expansion, and recovery after plugin restore.
 
-The staging suite performs 1,000 concurrent ledger transfers and forces process termination before and after a durable item-operation commit to verify the documented refund/recovery behavior. This generic CI path exercises SQLite, not MySQL/MariaDB. The six-way server/architecture matrix (Paper, Purpur and Spigot on x86_64 and ARM64) must be green for a release; ARM64 remains pending until evidence from every matrix job is recorded.
+The staging suite performs 1,000 concurrent ledger transfers and forces process termination before and after a durable item-operation commit to verify the documented refund/recovery behavior. This generic CI path exercises SQLite, not MySQL/MariaDB. The six-way server/architecture matrix (Paper, Purpur and Spigot on x86_64 and ARM64) must be green for a release. All six combinations remain pending until evidence from every matrix job is recorded.
