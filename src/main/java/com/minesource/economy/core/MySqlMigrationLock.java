@@ -13,8 +13,8 @@ import java.sql.SQLException;
  * Closing this object releases the lock, while losing the JDBC session releases
  * it server-side.</p>
  *
- * <p>This primitive is not wired into startup until the engine-specific DDL
- * catalog and crash-recovery journal are complete.</p>
+ * <p>The startup migration runner acquires this lock before inspecting or
+ * modifying the shared schema and retains it through journal updates.</p>
  */
 final class MySqlMigrationLock implements AutoCloseable {
     private static final String LOCK_NAME = "source_economy:schema_migration";
