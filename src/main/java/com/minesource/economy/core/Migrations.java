@@ -1206,6 +1206,7 @@ final class Migrations {
         }
         try (MySqlMigrationLock ignored = MySqlMigrationLock.acquire(connection, 30)) {
             verifyMySqlOnlyPluginTables(connection);
+            verifyMySqlTriggerInventory(connection);
             List<List<MySqlMigrationJournal.PlannedStatement>> plans =
                     new java.util.ArrayList<>(STEPS.length);
             for (int version = 1; version <= STEPS.length; version++) {
@@ -1351,6 +1352,24 @@ final class Migrations {
                         || !"BASE TABLE".equalsIgnoreCase(type)) {
                     throw new SQLException("MySQL/MariaDB database must be dedicated to Source Economy; "
                             + "unexpected schema object '" + name + "' (" + type + ").");
+                }
+            }
+        }
+    }
+
+    private static void verifyMySqlTriggerInventory(Connection connection) throws SQLException {
+        Map<String, String> expected = expectedTriggerTables();
+        String query = "SELECT trigger_name,event_object_table FROM information_schema.triggers "
+                + "WHERE trigger_schema=DATABASE()";
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(query)) {
+            while (rs.next()) {
+                String name = rs.getString(1);
+                String table = rs.getString(2);
+                String expectedTable = expected.get(name);
+                if (expectedTable == null || table == null || !expectedTable.equalsIgnoreCase(table)) {
+                    throw new SQLException("MySQL/MariaDB target schema contains an unexpected trigger '"
+                            + name + "' on table '" + table + "'; refusing migration.");
                 }
             }
         }
