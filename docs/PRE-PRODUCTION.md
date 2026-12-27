@@ -15,7 +15,7 @@ Esta guía documenta las validaciones automatizadas configuradas que deben estar
 
 1. Compilación y pruebas Maven contra Paper API.
 2. Compilación y pruebas Maven contra Spigot API.
-3. Validación del contenido del JAR y SQLite JDBC sombreado.
+3. Validación del contenido del JAR, clases core de SQLite JDBC, bibliotecas nativas empaquetadas y registro JDBC.
 4. Comparación byte a byte de dos builds para verificar reproducibilidad.
 5. Arranque real de Paper, Purpur y Spigot 1.21.11 con los módulos configurados.
 6. Prueba Paper con Vault, PlaceholderAPI y LuckPerms: servicio Bukkit SourceEconomyAPI, depósitos/retiros Vault, expansión PlaceholderAPI y recuperación tras restaurar/re-habilitar Source Economy.
