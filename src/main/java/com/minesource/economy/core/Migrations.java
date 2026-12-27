@@ -1360,8 +1360,8 @@ final class Migrations {
 
     private static void verifyMySqlTriggerInventory(Connection connection) throws SQLException {
         Map<String, String> expected = new java.util.HashMap<>();
-        for (Map.Entry<String, String> entry : expectedTriggerTables().entrySet()) {
-            expected.put(entry.getKey().toLowerCase(java.util.Locale.ROOT), entry.getValue());
+        for (Map.Entry<String, String> entry : MySqlMigrationDialect.collectHistoricalTriggerTables(STEPS).entrySet()) {
+            expected.put(entry.getKey(), entry.getValue());
         }
         String query = "SELECT trigger_name,event_object_table FROM information_schema.triggers "
                 + "WHERE trigger_schema=DATABASE()";
