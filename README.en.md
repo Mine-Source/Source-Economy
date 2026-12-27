@@ -30,7 +30,7 @@ See [Installation](docs/INSTALLATION.md) and [Upgrading](docs/UPGRADING.md).
 - SQLite WAL with FULL synchronous durability by default.
 - Durable mailbox delivery journals, operation tokens, and idempotent receipts.
 - On restart, uncommitted item reservations are refunded once; committed operations are not refunded again.
-- Automated CI performs 1,000 concurrent ledger transfers and forced process termination before and after an item-operation commit.
+- The configured CI workflow is designed to perform 1,000 concurrent ledger transfers and forced process termination before and after an item-operation commit; final execution and certification are pending.
 
 The inventory and database are not one physical transaction. Durable journals and receipts provide the recovery protocol across that boundary.
 
@@ -136,6 +136,6 @@ Spigot API compatibility build:
 
     mvn -B -Pspigot-api clean verify
 
-The GitHub Actions workflow tests both API profiles, compares two builds byte-for-byte, starts Paper/Purpur/Spigot 1.21.11, probes Vault/PlaceholderAPI/LuckPerms, runs 1,000 concurrent transfers, and verifies mailbox crash recovery before and after commit.
+The GitHub Actions workflow is configured to test both API profiles, compare two builds byte-for-byte, start Paper/Purpur/Spigot 1.21.11, probe Vault/PlaceholderAPI/LuckPerms, run 1,000 concurrent transfers, and verify mailbox crash recovery before and after commit. These checks remain pending final execution.
 
 Official releases are published only from a Git tag matching the Maven revision, for example revision 1.0.0 and tag v1.0.0. See [Release procedure](RELEASE.md) and [Changelog](CHANGELOG.md).
