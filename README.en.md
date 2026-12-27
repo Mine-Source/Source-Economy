@@ -119,12 +119,12 @@ See [API documentation](docs/API.md).
 
 | Platform | Version | Java | x86_64 CI |
 |---|---:|---:|---|
-| Paper | 1.21.11 | 21 | Pass |
-| Purpur | 1.21.11 | 21 | Pass |
-| Spigot | 1.21.11 | 21 | Pass |
+| Paper | 1.21.11 | 21 | Pending final validation |
+| Purpur | 1.21.11 | 21 | Pending final validation |
+| Spigot | 1.21.11 | 21 | Pending final validation |
 | Folia | — | — | Not supported |
 
-ARM64 runtime validation is part of the final six-way CI matrix and is not claimed until those jobs pass.
+All six server/architecture combinations (Paper, Purpur and Spigot on x86_64 and ARM64) remain pending until the final CI matrix passes.
 
 ## Build and release
 
