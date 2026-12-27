@@ -1381,7 +1381,7 @@ final class Migrations {
      * transaction lifecycle. The remote schema is dedicated to Source Economy, so
      * fail closed if any such object is present rather than allowing hidden writers.
      */
-    private static void verifyMySqlAuxiliaryObjectInventory(Connection connection) throws SQLException {
+    static void verifyMySqlAuxiliaryObjectInventory(Connection connection) throws SQLException {
         String routines = "SELECT routine_name,routine_type FROM information_schema.routines "
                 + "WHERE routine_schema=DATABASE()";
         try (Statement statement = connection.createStatement();
