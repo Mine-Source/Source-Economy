@@ -849,19 +849,46 @@ final class MySqlMigrationDialect {
             translateAlterAddColumn(sql, alter);
             return MySqlMigrationJournal.RecoveryPolicy.INSPECT_OBJECT;
         }
-        if (sql.matches("(?is)^\\s*(?:INSERT|UPDATE|DELETE)\\b[\\s\\S]*$")) {
+        if (sql.matches("(?is)^\\s*INSERT\\b[\\s\\S]*$")) {
             translateDmlStatement(sql);
             // An INSERT ... SELECT can have committed before the connection is
             // lost but before its journal row reaches APPLIED. Replaying it may
             // duplicate rows or hit a unique constraint. Keep first execution
             // automatic, but require operator reconciliation after an ambiguous
             // outcome unless the migration has an exact object-level inspector.
-            if (sql.matches("(?is)^\\s*INSERT\\b[\\s\\S]*$")) {
-                return MySqlMigrationJournal.RecoveryPolicy.MANUAL_ONLY;
+            return MySqlMigrationJournal.RecoveryPolicy.MANUAL_ONLY;
+        }
+        if (sql.matches("(?is)^\\s*UPDATE\\b[\\s\\S]*$")) {
+            translateDmlStatement(sql);
+            if (!isKnownIdempotentUpdate(sql)) {
+                throw new SQLException("MySQL/MariaDB migration UPDATE has no explicit idempotency proof: " + sql);
             }
             return MySqlMigrationJournal.RecoveryPolicy.RETRY_IDEMPOTENT;
         }
+        if (sql.matches("(?is)^\\s*DELETE\\b[\\s\\S]*$")) {
+            throw new SQLException("MySQL/MariaDB migration DELETE requires an explicit recovery inspector: " + sql);
+        }
         throw new SQLException("No recovery policy exists for MySQL/MariaDB migration statement: " + sql);
+    }
+
+    /**
+     * Explicit allowlist of historical UPDATEs whose assignments and predicates
+     * make replay safe after an ambiguous connection loss. New migration DML must
+     * earn its recovery policy instead of inheriting one from its SQL verb.
+     */
+    private static boolean isKnownIdempotentUpdate(String sql) {
+        String normalized = sql.replaceAll("\\s+", " ").trim();
+        return normalized.equals("UPDATE bank_accounts SET interest_enabled=0")
+                || normalized.equals("UPDATE company_ledger SET kind='LEGACY_SALE' WHERE kind='SALE'")
+                || normalized.equals("UPDATE company_ledger SET kind='LEGACY_FEE' WHERE kind='TAX'")
+                || normalized.equals("UPDATE companies SET legacy_distributable_profit=distributable_profit,"
+                        + "distributable_profit='0' WHERE CAST(distributable_profit AS NUMERIC)>0")
+                || normalized.equals("UPDATE economic_operations SET state='COMMITTED',"
+                        + "result=(SELECT r.amount FROM bank_interest_runs r WHERE economic_operations.operation_id="
+                        + "'legacy-bank-interest:' || r.account || ':' || r.period_key),"
+                        + "completed_at=MAX(created,1) WHERE kind='LEGACY_BANK_INTEREST' AND state='PENDING'")
+                || normalized.equals("UPDATE bank_interest_runs SET operation_id='legacy-bank-interest:' || account "
+                        + "|| ':' || period_key WHERE operation_id IS NULL");
     }
 
     /**
