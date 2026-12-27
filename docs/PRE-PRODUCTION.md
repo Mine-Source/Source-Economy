@@ -1,6 +1,6 @@
 # Source Economy — validación de preproducción
 
-Esta guía documenta las validaciones automatizadas que deben estar verdes antes de etiquetar un release. No depende de que el operador tenga un servidor Minecraft propio para ejecutar las pruebas de CI: el workflow crea servidores temporales y clientes simulados.
+Esta guía documenta las validaciones automatizadas configuradas que deben estar verdes antes de etiquetar un release. Su presencia en el workflow no significa que ya se hayan ejecutado ni aprobado. No depende de que el operador tenga un servidor Minecraft propio para ejecutar las pruebas de CI: el workflow crea servidores temporales y clientes simulados.
 
 ## Plataforma y alcance
 
@@ -9,9 +9,9 @@ Esta guía documenta las validaciones automatizadas que deben estar verdes antes
 - SQLite es el proveedor predeterminado para una sola instancia. MySQL/MariaDB son proveedores remotos opt-in; la coordinación multi-nodo SQL está implementada, pero permanece deshabilitada/no certificada hasta completar la validación real.
 - Vault, PlaceholderAPI y LuckPerms son integraciones opcionales.
 - Folia no está soportado.
-- La matriz ARM64 de seis combinaciones (tres servidores × dos arquitecturas) forma parte de la validación final de Phase 7; no se debe anunciar como aprobada antes de que todos los jobs estén verdes.
+- La matriz de seis combinaciones (tres servidores × dos arquitecturas) forma parte de la validación final de Phase 7; ninguna combinación debe anunciarse como aprobada antes de que todos los jobs estén verdes.
 
-## Validaciones ejecutadas en CI
+## Validaciones automatizadas configuradas (pendientes de ejecución final)
 
 1. Compilación y pruebas Maven contra Paper API.
 2. Compilación y pruebas Maven contra Spigot API.
@@ -39,7 +39,7 @@ Esta guía documenta las validaciones automatizadas que deben estar verdes antes
 
 ## Validación obligatoria fuera del CI genérico
 
-El workflow genérico de Paper/Spigot/Purpur valida SQLite y el artefacto; **no certifica MySQL ni MariaDB**. Antes de habilitar un despliegue remoto, ejecutar y conservar evidencia independiente para ambos motores:
+Cuando se ejecute correctamente, el workflow genérico de Paper/Spigot/Purpur validará SQLite y el artefacto; **no certifica MySQL ni MariaDB**. Antes de habilitar un despliegue remoto, ejecutar y conservar evidencia independiente para ambos motores:
 
 - Instalación limpia y upgrades desde cada versión de esquema soportada.
 - Interrupciones controladas en transiciones DDL/DML del journal y recuperación sin duplicar ni perder operaciones.
