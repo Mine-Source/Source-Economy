@@ -7,6 +7,9 @@ Fuente de esquema: `src/main/java/com/minesource/economy/core/Migrations.java`
 Versión observada: `Migrations.currentVersion() = STEPS.length`  
 Inventario del catálogo: 34 bloques versionados.
 
+
+> **Nota de vigencia (2026-12-27):** este archivo conserva snapshots históricos de auditorías anteriores. Las secciones antiguas que describen MySQL/MariaDB como no implementados, bloqueados a SQLite o con traducciones pendientes son contexto histórico y quedan supersedidas por el estado actual de la subfase 6.4 descrito arriba y en `docs/STORAGE.md` / `docs/MYSQL_MARIADB_MIGRATION_RECOVERY.md`. El código actual integra los proveedores MySQL/MariaDB opt-in, el traductor y el journal; no está certificado hasta ejecutar la matriz de validación real en ambos motores. Las limitaciones de visibilidad de metadatos de `information_schema` están documentadas al final de este informe.
+
 ## Seguimiento de la subfase 6.4 — MySQL y MariaDB
 
 Estado: **código integrado; pendiente certificación real de ambos motores**.
