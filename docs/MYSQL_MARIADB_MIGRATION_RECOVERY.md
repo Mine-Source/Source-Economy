@@ -94,3 +94,9 @@ No builds, tests, simulations or server connections were run during this code-on
 ### Runtime SQL compatibility hardening
 
 The runtime audit now quotes the reserved meta key identifier through the active dialect in cluster, stock, sink, and placeholder paths. MySQL-family upsert assignments quote identifiers as well. MySQL/MariaDB GLOB translations and integrity-audit character/decimal checks use case-sensitive REGEXP_LIKE(..., 'c') rather than regex operations on binary strings. The 142-file scan was static only; real MySQL and MariaDB server validation remains the final certification step.
+
+## Privilegios y visibilidad de metadatos
+
+El usuario JDBC debe operar sobre un schema dedicado a Source Economy y disponer de los permisos de creación/alteración de tablas, índices, claves, constraints y triggers que requieren las migraciones, además de los permisos DML normales del plugin. También debe poder enumerar todas las rutinas almacenadas y eventos del schema mediante `information_schema.routines` y `information_schema.events`.
+
+La visibilidad de esas vistas depende de los privilegios efectivos de MySQL/MariaDB. Una consulta sin filas no prueba la inexistencia de objetos que la cuenta no puede ver. Antes de producción, el DBA debe verificar los grants efectivos y confirmar que la cuenta puede inspeccionar todos los objetos del schema dedicado. No concedas privilegios globales amplios solo para satisfacer este requisito: limita el acceso al schema de Source Economy y valida las diferencias de privilegios en la versión del motor desplegada.
