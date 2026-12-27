@@ -103,7 +103,7 @@ See [Ecosystem compatibility](docs/ECOSYSTEM-COMPATIBILITY.md).
 
 ## Data, backups, and upgrades
 
-Data is stored under plugins/SourceEconomy/. Automatic backups run on startup, periodically, on normal shutdown, and before migrations. Use /eco backup to create one manually. Do not edit SQLite or recovery journal files while the server is running.
+Data is stored under plugins/SourceEconomy/. SQLite supports automatic local file snapshots on startup, periodically, on normal shutdown, and before migrations; use /eco backup to create one manually. The backup/restore commands are unavailable with remote MySQL/MariaDB: use the database server's native backup and restore procedures and include the complete schema plus migration journal. Do not edit SQLite or recovery journal files while the server is running.
 
 Do not use /reload or PlugMan. Stop the server before replacing the JAR. Migrations are forward-oriented; restore the complete pre-upgrade data directory and matching old JAR to roll back.
 
