@@ -1207,6 +1207,7 @@ final class Migrations {
         try (MySqlMigrationLock ignored = MySqlMigrationLock.acquire(connection, 30)) {
             verifyMySqlOnlyPluginTables(connection);
             verifyMySqlTriggerInventory(connection);
+            verifyMySqlAuxiliaryObjectInventory(connection);
             List<List<MySqlMigrationJournal.PlannedStatement>> plans =
                     new java.util.ArrayList<>(STEPS.length);
             for (int version = 1; version <= STEPS.length; version++) {
@@ -1371,6 +1372,32 @@ final class Migrations {
                     throw new SQLException("MySQL/MariaDB target schema contains an unexpected trigger '"
                             + name + "' on table '" + table + "'; refusing migration.");
                 }
+            }
+        }
+    }
+
+    /**
+     * MySQL routines and scheduled events execute outside the plugin's migration and
+     * transaction lifecycle. The remote schema is dedicated to Source Economy, so
+     * fail closed if any such object is present rather than allowing hidden writers.
+     */
+    private static void verifyMySqlAuxiliaryObjectInventory(Connection connection) throws SQLException {
+        String routines = "SELECT routine_name,routine_type FROM information_schema.routines "
+                + "WHERE routine_schema=DATABASE()";
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(routines)) {
+            if (rs.next()) {
+                throw new SQLException("MySQL/MariaDB schema contains an unexpected stored "
+                        + rs.getString(2) + " '" + rs.getString(1)
+                        + "'; Source Economy requires a dedicated schema without stored routines.");
+            }
+        }
+        String events = "SELECT event_name FROM information_schema.events WHERE event_schema=DATABASE()";
+        try (Statement statement = connection.createStatement();
+             ResultSet rs = statement.executeQuery(events)) {
+            if (rs.next()) {
+                throw new SQLException("MySQL/MariaDB schema contains an unexpected scheduled event '"
+                        + rs.getString(1) + "'; Source Economy requires a dedicated schema without scheduled events.");
             }
         }
     }
