@@ -20,6 +20,8 @@ The Maven revision in pom.xml is the source of truth. The Git tag must match exa
 
 ## Publish
 
+Only tag a reviewed commit that is already reachable from `main`. The release workflow independently enforces that ancestry check, verifies the exact `v<revision>` tag, waits for the complete build/platform matrix, and publishes only from the validated tag commit.
+
 Push an annotated tag matching the Maven revision:
 
     git tag -a v1.0.0 -m "Source Economy v1.0.0"
