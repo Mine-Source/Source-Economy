@@ -33,7 +33,7 @@ Incluye: economía multimoneda, tienda, mercados personalizados, casa de subasta
 
 Al actualizar el JAR, **tus datos y tu configuración se conservan**: las claves nuevas se añaden solas a `config.yml` y `messages.yml` sin pisar tus valores, y la base de datos se migra con backup previo.
 
-Requisitos probados: Paper, Spigot o Purpur 1.21.11 y Java 21. Folia no está soportado. El controlador SQLite JDBC se incluye dentro del JAR. Vault, PlaceholderAPI y LuckPerms son integraciones opcionales. SQLite usa WAL y `synchronous: FULL` por defecto. Consulta la [matriz de compatibilidad](docs/ECOSYSTEM-COMPATIBILITY.md).
+Plataformas objetivo (validación final pendiente): Paper, Spigot o Purpur 1.21.11 y Java 21. Folia no está soportado. El controlador SQLite JDBC se incluye dentro del JAR. Vault, PlaceholderAPI y LuckPerms son integraciones opcionales. SQLite usa WAL y `synchronous: FULL` por defecto. Consulta la [matriz de compatibilidad](docs/ECOSYSTEM-COMPATIBILITY.md).
 
 ---
 
