@@ -218,7 +218,8 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: github.event_name != 'pull_request'
+    # Publishing is tag-only. Branch pushes and manual runs validate but never publish.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [build, platform-matrix]
     runs-on: ubuntu-latest
     permissions:
