@@ -53,3 +53,7 @@ Hasta completar las pruebas reales de MySQL y MariaDB, SQLite es el único prove
 #### Conflictos de claves en MySQL/MariaDB
 
 Los helpers de upsert usan una guarda de clave: MySQL/MariaDB no permiten indicar el conflict target como SQLite/PostgreSQL, así que una colisión en una clave única distinta de la declarada debe fallar, no actualizar otra fila ni descartarse silenciosamente. Los callsites deben declarar claves primarias no nulas y no repetir sus columnas en la lista de actualización.
+
+### Privilegios SQL para MySQL/MariaDB
+
+El schema remoto debe ser dedicado a Source Economy. La cuenta JDBC necesita permisos DDL/DML para las operaciones del plugin y visibilidad suficiente para enumerar todas las rutinas almacenadas y eventos del schema. La comprobación usa `information_schema.routines` y `information_schema.events`; las vistas pueden ocultar objetos según los privilegios, por lo que un resultado vacío no certifica ausencia global. El DBA debe verificar los grants efectivos en el motor concreto y evitar privilegios globales innecesarios.
