@@ -4,7 +4,7 @@
 
 - Java 21.
 - Paper, Spigot, or Purpur **1.21.11**.
-- One Minecraft server process with a local SQLite database.
+- SQLite is the default for one Minecraft server process. MySQL 8.0.17+ and MariaDB 10.8+ are opt-in remote providers; their real-server certification is still pending.
 - Folia is not supported.
 
 Vault, PlaceholderAPI, and LuckPerms are optional integrations.
@@ -15,11 +15,21 @@ Vault, PlaceholderAPI, and LuckPerms are optional integrations.
 2. Download the official Source-Economy JAR from the GitHub Release.
 3. Place exactly one Source-Economy JAR in the plugins folder.
 4. Start the server and wait for all configured modules to enable.
-5. Check the console for SQLite, migration, module, and command-collision errors.
+5. Check the console for storage-provider, migration, module, and command-collision errors.
 6. Open **/eco** as an administrator and review modules, currencies, fees, taxes, and sinks.
 7. Assign only the permissions needed by each staff role.
 
-The plugin creates config.yml, messages.yml, data/economy.db, data/backups/, and data/mailbox-recovery/ under plugins/Source-Economy/.
+The plugin creates config.yml, messages.yml, and data/mailbox-recovery/ under plugins/Source-Economy/. With SQLite it also creates data/economy.db and data/backups/. Remote MySQL/MariaDB deployments keep economy data in the configured SQL schema; local file snapshots are not available for remote providers.
+
+## Remote SQL installation (opt-in)
+
+1. Provision a dedicated MySQL 8.0.17+ or MariaDB 10.8+ schema and a dedicated account. Grant only the schema-scoped DDL/DML privileges required by the migration and runtime, plus sufficient metadata visibility to inspect every routine and scheduled event in that schema.
+2. Configure `database.provider` as `mysql` or `mariadb`, set `database.remote.host`, `port`, `database`, `username`, `password`, and keep TLS verification enabled with a valid certificate matching the hostname.
+3. Do not assume this copies an existing SQLite economy. Provider selection bootstraps the target schema; moving live balances, history, mailbox items, auctions, and module data requires a separately planned and verified export/import.
+4. Start one server only for the initial schema migration. Review the migration journal and startup logs before allowing players in.
+5. Do not enable `database.cluster.enabled` until the multi-node certification gate has passed. Each node must have a unique stable `database.cluster.server-id`; never share a SQLite file.
+
+MySQL/MariaDB are implemented opt-in providers, not yet production-certified. Follow [Storage](STORAGE.md) and the [migration recovery runbook](MYSQL_MARIADB_MIGRATION_RECOVERY.md) and complete their real-server checklist before production use.
 
 ## Legacy Source Economy data
 
