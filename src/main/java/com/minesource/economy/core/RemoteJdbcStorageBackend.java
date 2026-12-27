@@ -243,6 +243,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             verifyMigrationCapabilities(connection);
             verifySelectedCatalog(connection, "SELECT DATABASE()");
             Migrations.verifyMySqlOnlyPluginTables(connection);
+            Migrations.verifyMySqlAuxiliaryObjectInventory(connection);
             verifyRequiredTables(connection, "SELECT table_name FROM information_schema.tables "
                     + "WHERE table_schema=DATABASE() AND table_type='BASE TABLE'");
             verifyRequiredColumns(connection, "SELECT table_name,column_name FROM information_schema.columns "
