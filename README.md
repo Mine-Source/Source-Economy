@@ -47,7 +47,7 @@ Plataformas objetivo (validación final pendiente): Paper, Spigot o Purpur 1.21.
 
 **Comisiones e impuestos.** Muchas operaciones (ventas, subastas, bazaar, bolsa, tiendas de jugadores, transferencias) cobran una comisión y/o un impuesto progresivo. Todo lo cobrado va a la **tesorería**.
 
-**Buzón (`/mailbox`).** Las entregas pendientes se registran en SQLite junto con la operación económica. Las retiradas de objetos usan diarios durables, tokens de operación y recibos idempotentes. Tras un cierre abrupto, al volver a entrar el jugador el sistema reconcilia las operaciones no confirmadas y confirmadas: reembolsa una retirada no comprometida una sola vez y no duplica una retirada ya comprometida. Esta ruta se valida en CI mediante terminación forzada del proceso y reinicio real del servidor.
+**Buzón (`/mailbox`).** Las entregas pendientes se registran en SQLite junto con la operación económica. Las retiradas de objetos usan diarios durables, tokens de operación y recibos idempotentes. Tras un cierre abrupto, al volver a entrar el jugador el sistema reconcilia las operaciones no confirmadas y confirmadas: reembolsa una retirada no comprometida una sola vez y no duplica una retirada ya comprometida. El workflow de CI está configurado para validar esta ruta mediante terminación forzada del proceso y reinicio real del servidor; la ejecución final sigue pendiente.
 
 **Menús.** Todos los menús tienen paginación, búsqueda (cuando aplica), botón de volver y cerrar, y confirmación en acciones destructivas. Los valores se editan escribiendo en el chat (se puede cancelar).
 
@@ -290,7 +290,7 @@ Source Economy no crea NPCs. Se enlaza con los de otros plugins de dos formas:
 - **Base de datos:** SQLite en `plugins/SourceEconomy/data/economy.db`, con WAL, índices y migraciones versionadas. MySQL/MariaDB usan InnoDB, collation binaria NO PAD y journal de recuperación; los providers remotos aún esperan la validación final en servidores reales.
 - **Backups SQLite:** se hacen automáticamente al arrancar, cada `interval-hours`, al apagar limpiamente y antes de migraciones/restauraciones. Se guardan en `data/backups` y se rotan según `keep`. También con `/eco backup`; `/eco restore <archivo>` se ejecuta desde consola y requiere que no haya jugadores conectados. Para MySQL/MariaDB usa backups nativos del servidor; los snapshots locales no aplican.
 - **Asíncrono:** todas las operaciones de base de datos corren fuera del hilo principal, con un único escritor que serializa las transacciones; el servidor no se bloquea.
-- **Concurrencia y consistencia:** transacciones SQLite serializadas, reservas de dinero en escrow, reverificación de ofertas, diarios de operaciones de inventario y recibos idempotentes. CI ejecuta 1.000 transferencias concurrentes y termina el proceso de forma forzada antes y después del commit para comprobar que no haya pérdida ni duplicación de objetos.
+- **Concurrencia y consistencia:** transacciones SQLite serializadas, reservas de dinero en escrow, reverificación de ofertas, diarios de operaciones de inventario y recibos idempotentes. El workflow está configurado para ejecutar 1.000 transferencias concurrentes y terminar el proceso de forma forzada antes y después del commit para comprobar que no haya pérdida ni duplicación de objetos.
 - **Sin NMS:** API pública Bukkit/Spigot; las funciones Adventure exclusivas de Paper se aíslan detrás de detección de capacidades y reflexión.
 
 ---
@@ -328,7 +328,7 @@ El nombre técnico, el paquete Java, la API pública, los permisos y los placeho
 
 ## Preproducción
 
-La CI incluye compilación contra Paper y Spigot, arranque real en Paper/Purpur/Spigot 1.21.11, integración con Vault/PlaceholderAPI/LuckPerms, 1.000 transferencias concurrentes y pruebas de crash/restart de operaciones de inventario. Consulta la [Guía de preproducción](docs/PRE-PRODUCTION.md) y la [matriz de compatibilidad](docs/ECOSYSTEM-COMPATIBILITY.md). La CI no simula cada interacción de cada menú ni certifica plugins externos distintos de los indicados.
+El workflow de CI está configurado para compilar contra Paper y Spigot, arrancar Paper/Purpur/Spigot 1.21.11, probar integración con Vault/PlaceholderAPI/LuckPerms, ejecutar 1.000 transferencias concurrentes y probar crash/restart de operaciones de inventario; todo sigue pendiente de ejecución final. Consulta la [Guía de preproducción](docs/PRE-PRODUCTION.md) y la [matriz de compatibilidad](docs/ECOSYSTEM-COMPATIBILITY.md). La CI no simula cada interacción de cada menú ni certifica plugins externos distintos de los indicados.
 
 ## Compilar y publicar
 
@@ -338,7 +338,7 @@ mvn -B clean verify
 
 El JAR queda en `target/SourceEconomy-<versión>.jar`.
 
-El workflow de GitHub Actions ejecuta pruebas unitarias con perfiles Paper y Spigot, compara dos builds byte a byte para verificar reproducibilidad, arranca Paper/Purpur/Spigot 1.21.11, prueba Vault/PlaceholderAPI/LuckPerms y ejecuta staging de concurrencia y crash recovery. En pull requests sube el JAR validado como artefacto. La publicación oficial ocurre únicamente con una etiqueta que coincida con la revisión Maven (por ejemplo, revisión 1.0.0 y tag v1.0.0).
+El workflow de GitHub Actions está configurado para ejecutar pruebas unitarias con perfiles Paper y Spigot, comparar dos builds byte a byte para verificar reproducibilidad, arrancar Paper/Purpur/Spigot 1.21.11, probar Vault/PlaceholderAPI/LuckPerms y ejecutar staging de concurrencia y crash recovery; estos resultados aún no están certificados. En pull requests sube el JAR validado como artefacto. La publicación oficial ocurre únicamente con una etiqueta que coincida con la revisión Maven (por ejemplo, revisión 1.0.0 y tag v1.0.0).
 
 ## Documentación completa
 
