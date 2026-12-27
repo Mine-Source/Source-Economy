@@ -851,6 +851,14 @@ final class MySqlMigrationDialect {
         }
         if (sql.matches("(?is)^\\s*(?:INSERT|UPDATE|DELETE)\\b[\\s\\S]*$")) {
             translateDmlStatement(sql);
+            // An INSERT ... SELECT can have committed before the connection is
+            // lost but before its journal row reaches APPLIED. Replaying it may
+            // duplicate rows or hit a unique constraint. Keep first execution
+            // automatic, but require operator reconciliation after an ambiguous
+            // outcome unless the migration has an exact object-level inspector.
+            if (sql.matches("(?is)^\\s*INSERT\\b[\\s\\S]*$")) {
+                return MySqlMigrationJournal.RecoveryPolicy.MANUAL_ONLY;
+            }
             return MySqlMigrationJournal.RecoveryPolicy.RETRY_IDEMPOTENT;
         }
         throw new SQLException("No recovery policy exists for MySQL/MariaDB migration statement: " + sql);
