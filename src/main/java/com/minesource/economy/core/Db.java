@@ -583,12 +583,12 @@ public final class Db {
         if (label == null || !label.matches("[a-zA-Z0-9_-]{1,40}")) {
             throw new SQLException("Etiqueta de copia previa a migración inválida");
         }
+        if (backend == null || !backend.supportsFileBackup()) {
+            throw new SQLException("The selected storage backend does not support local file snapshots.");
+        }
         File out = null;
         try {
             out = newBackupFile(label);
-            if (backend == null || !backend.supportsFileBackup()) {
-                throw new SQLException("The selected storage backend does not support local file snapshots.");
-            }
             backend.backup(conn, out);
             if (!out.isFile() || out.length() == 0) throw new SQLException("La copia previa a migración está vacía");
             backend.verifyFileBackup(out, Migrations.currentVersion());
