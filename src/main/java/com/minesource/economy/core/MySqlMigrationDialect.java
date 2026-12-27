@@ -59,6 +59,29 @@ final class MySqlMigrationDialect {
     }
 
 
+    /**
+     * Returns every trigger name/table pair ever introduced by the migration
+     * catalog, including triggers later removed by a DROP TRIGGER migration.
+     * This is the allowlist for inspecting an older schema before it is upgraded.
+     */
+    static Map<String, String> collectHistoricalTriggerTables(String[][] steps) throws SQLException {
+        Map<String, String> tables = new HashMap<>();
+        for (String[] step : steps) {
+            for (String sql : step) {
+                Matcher trigger = TRIGGER.matcher(sql);
+                if (!trigger.matches()) continue;
+                String name = trigger.group(1).toLowerCase(java.util.Locale.ROOT);
+                String table = trigger.group(4).toLowerCase(java.util.Locale.ROOT);
+                String previous = tables.putIfAbsent(name, table);
+                if (previous != null && !previous.equals(table)) {
+                    throw new SQLException("MySQL/MariaDB historical trigger name is reused on different tables: "
+                            + name);
+                }
+            }
+        }
+        return Map.copyOf(tables);
+    }
+
     static Map<String, String> collectTriggerStatements(String[][] steps) throws SQLException {
         Map<String, String> statements = new java.util.LinkedHashMap<>();
         for (String[] step : steps) {
