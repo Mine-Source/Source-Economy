@@ -6,7 +6,7 @@ Esta guía documenta las validaciones automatizadas que deben estar verdes antes
 
 - Java 21.
 - Paper, Spigot y Purpur 1.21.11.
-- SQLite local en una sola instancia; no hay backend multi-servidor.
+- SQLite es el proveedor predeterminado para una sola instancia. MySQL/MariaDB son proveedores remotos opt-in; la coordinación multi-nodo SQL está implementada, pero permanece deshabilitada/no certificada hasta completar la validación real.
 - Vault, PlaceholderAPI y LuckPerms son integraciones opcionales.
 - Folia no está soportado.
 - La matriz ARM64 de seis combinaciones (tres servidores × dos arquitecturas) forma parte de la validación final de Phase 7; no se debe anunciar como aprobada antes de que todos los jobs estén verdes.
@@ -37,11 +37,26 @@ Esta guía documenta las validaciones automatizadas que deben estar verdes antes
 - [ ] Backup y restore completan correctamente.
 - [ ] La matriz ARM64 de Phase 7 está verde antes del release final.
 
+## Validación obligatoria fuera del CI genérico
+
+El workflow genérico de Paper/Spigot/Purpur valida SQLite y el artefacto; **no certifica MySQL ni MariaDB**. Antes de habilitar un despliegue remoto, ejecutar y conservar evidencia independiente para ambos motores:
+
+- Instalación limpia y upgrades desde cada versión de esquema soportada.
+- Interrupciones controladas en transiciones DDL/DML del journal y recuperación sin duplicar ni perder operaciones.
+- Verificación de tablas, columnas, índices, claves, CHECK, FK, triggers, collation y claves generadas.
+- Operaciones económicas concurrentes, conflictos de unicidad y aislamiento entre nodos.
+- TLS con verificación de certificado/hostname y usuario SQL con privilegios mínimos y visibilidad completa de metadatos del schema dedicado.
+- Backup y restauración mediante herramientas nativas del motor, con comprobación de integridad posterior.
+
+Si se pretende habilitar el modo cluster, añadir una matriz de al menos dos nodos que cubra identidad duplicada, heartbeats perdidos, expiración/renovación de leases, fencing, outbox atrasado, recuperación de nodo y desconexión temporal del SQL/Redis. Redis no sustituye SQL como fuente de verdad.
+
+No marcar estas casillas como aprobadas por inferencia ni por una compilación correcta. Registrar motor/versión, configuración TLS (sin secretos), commit exacto, procedimiento, resultado y logs relevantes. El runbook detallado está en [MYSQL_MARIADB_MIGRATION_RECOVERY.md](MYSQL_MARIADB_MIGRATION_RECOVERY.md).
+
 ## Límites conocidos
 
 El staging automatizado cubre el arranque, API económica, integraciones, ledger concurrente, backups y recuperación de diarios de inventario. No pretende hacer clic en cada botón de cada menú de todos los módulos ni probar todos los plugins de terceros. No se deben inferir compatibilidades no indicadas en la [matriz](ECOSYSTEM-COMPATIBILITY.md).
 
-No se anuncia soporte para Folia, varias instancias compartiendo un SQLite, ni versiones de Minecraft distintas de las que aparecen como verificadas.
+No se anuncia soporte para Folia, varias instancias compartiendo un archivo SQLite, ni versiones de Minecraft distintas de las que aparecen como verificadas. La presencia de código MySQL/MariaDB o de coordinación SQL no equivale a certificación ni habilita automáticamente un clúster.
 
 ## Evidencia de release
 
