@@ -1359,7 +1359,10 @@ final class Migrations {
     }
 
     private static void verifyMySqlTriggerInventory(Connection connection) throws SQLException {
-        Map<String, String> expected = expectedTriggerTables();
+        Map<String, String> expected = new java.util.HashMap<>();
+        for (Map.Entry<String, String> entry : expectedTriggerTables().entrySet()) {
+            expected.put(entry.getKey().toLowerCase(java.util.Locale.ROOT), entry.getValue());
+        }
         String query = "SELECT trigger_name,event_object_table FROM information_schema.triggers "
                 + "WHERE trigger_schema=DATABASE()";
         try (Statement statement = connection.createStatement();
@@ -1367,7 +1370,8 @@ final class Migrations {
             while (rs.next()) {
                 String name = rs.getString(1);
                 String table = rs.getString(2);
-                String expectedTable = expected.get(name);
+                String expectedTable = name == null ? null
+                        : expected.get(name.toLowerCase(java.util.Locale.ROOT));
                 if (expectedTable == null || table == null || !expectedTable.equalsIgnoreCase(table)) {
                     throw new SQLException("MySQL/MariaDB target schema contains an unexpected trigger '"
                             + name + "' on table '" + table + "'; refusing migration.");
