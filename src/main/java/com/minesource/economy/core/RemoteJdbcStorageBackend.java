@@ -101,17 +101,6 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         }
     }
 
-    private void verifyCheckConstraintEnforcement(Connection connection) throws SQLException {
-        try (Statement statement = connection.createStatement();
-             java.sql.ResultSet rs = statement.executeQuery("SELECT @@SESSION.check_constraint_checks")) {
-            if (!rs.next() || rs.getInt(1) != 1) {
-                throw new SQLException(id() + " has CHECK constraint enforcement disabled for this session.");
-            }
-        } catch (SQLException failure) {
-            throw new SQLException(id() + " cannot confirm CHECK constraint enforcement; refusing startup.", failure);
-        }
-    }
-
     private void verifyStrictSqlMode(Connection connection) throws SQLException {
         try (Statement statement = connection.createStatement();
              java.sql.ResultSet rs = statement.executeQuery("SELECT @@SESSION.sql_mode")) {
