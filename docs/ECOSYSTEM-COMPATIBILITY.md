@@ -35,12 +35,13 @@ LuckPerms is an optional soft dependency. Permissions use Bukkit's permission sy
 
 ## Storage and topology
 
-- SQLite is the default and currently certified storage backend.
-- MySQL/MariaDB are opt-in remote providers implemented in code (MySQL 8.0.17+, MariaDB 10.8+); installation, upgrade, recovery and multi-node certification against real servers remain pending.
+- SQLite is the default storage backend for a single server; its current certification scope is limited to the documented CI/staging evidence.
+- MySQL/MariaDB are opt-in remote providers implemented in code (MySQL 8.0.17+, MariaDB 10.8+). Real-server installation, upgrade, recovery, TLS, concurrency and multi-node certification remain pending; do not advertise them as production-certified.
+- SQL cluster coordination is implemented but remains disabled until the multi-node validation gate passes. Redis is an optional wake-up signal only; SQL remains authoritative.
 - PostgreSQL remains disabled. Do not share one live SQLite database between multiple Minecraft servers.
 
 ## CI coverage
 
 The build workflow compiles against Paper and Spigot APIs, then starts Paper, Purpur, and Spigot 1.21.11. Paper staging also loads Vault, PlaceholderAPI, and LuckPerms and probes the Bukkit API, Vault transactions, PlaceholderAPI expansion, and recovery after plugin restore.
 
-The staging suite performs 1,000 concurrent ledger transfers and forces process termination before and after a durable item-operation commit to verify exactly-once refund/recovery behavior.
+The staging suite performs 1,000 concurrent ledger transfers and forces process termination before and after a durable item-operation commit to verify the documented refund/recovery behavior. This generic CI path exercises SQLite, not MySQL/MariaDB. The six-way server/architecture matrix (Paper, Purpur and Spigot on x86_64 and ARM64) must be green for a release; ARM64 remains pending until evidence from every matrix job is recorded.
