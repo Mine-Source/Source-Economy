@@ -452,3 +452,14 @@ El barrido sigue siendo estático: no sustituye una compilación, pruebas automa
 - El descubrimiento de referencias de moneda ahora se limita a las tablas del catálogo de Source-Economy; no inspecciona ni modifica tablas ajenas que compartan el mismo schema SQL. `balance_locks` queda fuera del re-key de configuración: al borrar una moneda se eliminan sus locks obsoletos, evitando colisiones con locks de la moneda destino que `Ledger.add` pudo crear durante la conversión.
 
 - La eliminación de monedas ahora excluye también las tablas históricas de subastas, ejecuciones de intereses bancarios y hallazgos de auditoría de escrow; no reescribe la moneda con la que ocurrieron hechos pasados.
+
+### Visibilidad de metadatos y privilegios del usuario SQL
+
+La comprobación de rutinas y eventos consulta `information_schema.routines` y `information_schema.events`. Esas vistas están sujetas a las reglas de visibilidad del motor y de la cuenta conectada: una consulta vacía no demuestra por sí sola que no existan objetos que la cuenta no puede ver. Por tanto:
+
+- El schema debe ser dedicado exclusivamente a Source Economy y no debe contener rutinas ni eventos creados por otros componentes.
+- La cuenta JDBC debe tener visibilidad de metadatos suficiente para enumerar todas las rutinas y eventos del schema, además de los privilegios DDL/DML necesarios para ejecutar las migraciones y operar el plugin.
+- No se debe interpretar un resultado vacío de esas vistas como prueba de ausencia global si el DBA ha restringido la visibilidad de metadatos.
+- La cuenta no debe compartir credenciales con aplicaciones que creen objetos SQL ajenos ni concederse privilegios globales innecesarios. El DBA debe validar los grants efectivos para la versión concreta de MySQL/MariaDB.
+
+El plugin falla si encuentra objetos visibles no admitidos, pero no puede demostrar la ausencia de objetos ocultos por permisos. Esta limitación se debe incluir en cualquier checklist de despliegue y revisión de seguridad.
