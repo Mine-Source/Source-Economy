@@ -1329,11 +1329,16 @@ final class MySqlMigrationDialect {
                     boolean notNull = "NO".equalsIgnoreCase(rs.getString(3));
                     boolean identity = rs.getString(5) != null
                             && rs.getString(5).toLowerCase(java.util.Locale.ROOT).contains("auto_increment");
+                    String expectedDefault = normalizeMySqlDefault(expected.defaultExpression(), expectedType);
+                    String actualDefault = normalizeMySqlDefault(rs.getString(4), expectedType);
                     if (!typeMatches || notNull != expected.notNull() || identity != expected.identity()
-                            || !normalizeMySqlDefault(expected.defaultExpression(), expectedType)
-                                    .equals(normalizeMySqlDefault(rs.getString(4), expectedType))) {
+                            || !expectedDefault.equals(actualDefault)) {
                         throw new SQLException("MySQL/MariaDB column definition mismatch for "
-                                + table + "." + name + ".");
+                                + table + "." + name + ": expected type=" + expectedType
+                                + ", notNull=" + expected.notNull() + ", identity=" + expected.identity()
+                                + ", default=" + expectedDefault + "; found dataType=" + actualType
+                                + ", columnType=" + actualColumnType + ", notNull=" + notNull
+                                + ", identity=" + identity + ", default=" + actualDefault + ".");
                     }
                     boolean textual = expectedType.startsWith("varchar(") || expectedType.endsWith("text");
                     if (textual && !collation.equalsIgnoreCase(rs.getString(6))) {
