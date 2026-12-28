@@ -86,6 +86,22 @@ public final class Charge {
                     pl.getLogger().severe("Charge commit crossed its boundary but did not settle in time. "
                             + "The action is allowed to prevent a later debit after a denied action; the reservation remains until SQLite resolves.");
                     return true;
+                } catch (InterruptedException unresolvedInterrupt) {
+                    releaseImmediately = false;
+                    operation.future().whenComplete((result, error) -> {
+                        releasePending(pendingKey, a);
+                        if (error != null) {
+                            pl.getLogger().log(java.util.logging.Level.SEVERE,
+                                    "Anvil fee commit failed after interruption; the action was already allowed.",
+                                    Db.unwrap(error));
+                            Tasks.sync(() -> {
+                                if (p.isOnline()) Msg.send(p, "sink-charge-unconfirmed");
+                            });
+                        }
+                    });
+                    pl.getLogger().severe("Anvil fee commit remained unresolved after interruption; action allowed and reservation retained.");
+                    Thread.currentThread().interrupt();
+                    return true;
                 }
             } catch (InterruptedException interrupted) {
                 if (operation.cancelBeforeCommit()) {
