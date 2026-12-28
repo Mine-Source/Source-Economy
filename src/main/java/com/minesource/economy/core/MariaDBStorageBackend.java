@@ -26,8 +26,8 @@ final class MariaDBStorageBackend extends RemoteJdbcStorageBackend {
             throw new IllegalArgumentException("Invalid MariaDB database name");
     }
 
-    @Override String id() { return "mariadb"; }
-    @Override SqlDialect dialect() { return SqlDialect.MARIADB; }
+    @Override public String id() { return "mariadb"; }
+    @Override public SqlDialect dialect() { return SqlDialect.MARIADB; }
     @Override void configureTls(Properties properties, boolean tls) {
         properties.setProperty("sslMode", tls ? "verify-full" : "disable");
         properties.setProperty("connectTimeout", "5000");
