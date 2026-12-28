@@ -2,6 +2,11 @@
 
 All notable Source Economy changes are recorded here.
 
+## [Unreleased]
+
+### Fixed
+- Reject MySQL 8.0.16 and older; the remote provider now consistently enforces the documented MySQL 8.0.17 minimum required by the migration dialect.
+
 ## [1.0.0] — 2026-12-15
 
 Production release baseline prepared for the v1.0.0 tag.
