@@ -156,13 +156,13 @@ jobs:
       mariadb:
         image: mariadb:10.8
         env:
-          MARIADB_ROOT_PASSWORD: source-economy-ci
-          MARIADB_ROOT_HOST: '%'
-          MARIADB_DATABASE: source_economy
+          MYSQL_ROOT_PASSWORD: source-economy-ci
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: source_economy
         ports:
           - 3307:3306
         options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -psource-economy-ci --silent"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=18
