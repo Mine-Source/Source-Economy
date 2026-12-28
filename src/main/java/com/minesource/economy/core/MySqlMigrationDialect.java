@@ -371,8 +371,10 @@ final class MySqlMigrationDialect {
             if (regex.length() > 512 || regex.indexOf('\\') >= 0) {
                 throw new SQLException("Unsupported SQLite GLOB regular expression in " + context);
             }
-            String replacement = "REGEXP_LIKE(" + expression + ", '"
-                    + regex.replace("'", "''") + "', 'c')";
+            // REGEXP_LIKE is unavailable on supported MariaDB 10.x releases.
+            // BINARY operands make REGEXP case-sensitive on both MySQL and MariaDB.
+            String replacement = "(BINARY (" + expression + ") REGEXP BINARY '"
+                    + regex.replace("'", "''") + "')";
             glob.appendReplacement(globbed, Matcher.quoteReplacement(replacement));
         }
         glob.appendTail(globbed);
