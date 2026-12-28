@@ -36,7 +36,7 @@ public final class TreasuryModule extends Module implements Listener {
 
     @Override
     public java.util.concurrent.CompletableFuture<Void> onClusterEvent(
-            com.minesource.economy.core.ClusterOutboxEvent event) {
+            com.minesource.economy.core.OutboxStore.Event event) {
         return svc != null && "TREASURY_REWARDS_RELOAD".equals(event.eventType())
                 ? svc.reloadRewards() : java.util.concurrent.CompletableFuture.completedFuture(null);
     }
