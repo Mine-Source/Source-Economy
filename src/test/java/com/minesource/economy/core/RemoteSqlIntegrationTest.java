@@ -64,6 +64,16 @@ final class RemoteSqlIntegrationTest {
                 assertEquals(1, valid.executeUpdate());
             }
 
+            try (PreparedStatement receipt = connection.prepareStatement(
+                    "INSERT INTO mailbox_receipts(operation_id,owner,payload_hash,amount,source,created) VALUES(?,?,?,?,?,?)")) {
+                receipt.setString(1, deliveryKey);
+                receipt.setString(2, owner.toString());
+                receipt.setString(3, "2".repeat(64));
+                receipt.setInt(4, 2);
+                receipt.setString(5, "ci-remote-sql");
+                receipt.setLong(6, System.currentTimeMillis());
+                assertEquals(1, receipt.executeUpdate());
+            }
             try (PreparedStatement pending = connection.prepareStatement(
                     "INSERT INTO pending_items(owner,item_data,amount,source,ts,delivery_key) VALUES(?,?,?,?,?,?)")) {
                 pending.setString(1, owner.toString());
@@ -88,7 +98,7 @@ final class RemoteSqlIntegrationTest {
 
     private static int schemaVersion(Connection connection) throws SQLException {
         try (PreparedStatement query = connection.prepareStatement(
-                "SELECT value FROM meta WHERE key='schema_version'");
+                "SELECT value FROM meta WHERE `key`='schema_version'");
              ResultSet result = query.executeQuery()) {
             assertTrue(result.next());
             return Integer.parseInt(result.getString(1));
