@@ -581,7 +581,7 @@ final class MySqlMigrationDialect {
         if (expression == null || expression.isBlank()) {
             throw new SQLException("MySQL/MariaDB returned an empty CHECK expression.");
         }
-        String value = expression.trim();
+        String value = expression.trim().replaceAll("(?i)_utf8mb4(?=')", "");
         while (hasSingleOuterParentheses(value)) value = value.substring(1, value.length() - 1).trim();
         StringBuilder normalized = new StringBuilder(value.length());
         boolean singleQuoted = false;
@@ -764,6 +764,7 @@ final class MySqlMigrationDialect {
                     + "(?:\\s+ON\\s+UPDATE\\s+(NO\\s+ACTION|RESTRICT|CASCADE|SET\\s+NULL|SET\\s+DEFAULT))?\\s*$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern CHECK_CLAUSE = Pattern.compile("(?is)\\bCHECK\\s*\\(");
+    private record ColumnCheckTranslation(String definition, String tableConstraint) {}
     private static final Pattern NAMED_CHECK = Pattern.compile(
             "(?is)\\bCONSTRAINT\\s+([A-Za-z_][A-Za-z0-9_]*)\\s+CHECK\\s*\\(");
 
@@ -1054,6 +1055,7 @@ final class MySqlMigrationDialect {
         List<String> definitions = splitDefinitions(match.group(3));
         List<String> translated = new java.util.ArrayList<>();
         List<String> foreignKeys = new java.util.ArrayList<>();
+        List<String> checks = new java.util.ArrayList<>();
         Map<String, Integer> generatedChecks = new java.util.HashMap<>();
         for (String raw : definitions) {
             String definition = raw.trim();
@@ -1092,13 +1094,15 @@ final class MySqlMigrationDialect {
                 options = reference.replaceFirst("").trim();
             }
             String translatedColumn = translateColumnType(table, columnName, type, options);
-            translatedColumn = translateColumnCheck(table, columnName, translatedColumn, generatedChecks);
-            translated.add(translatedColumn);
+            ColumnCheckTranslation columnCheck = translateColumnCheck(table, columnName, translatedColumn, generatedChecks);
+            translated.add(columnCheck.definition());
+            if (columnCheck.tableConstraint() != null) checks.add(columnCheck.tableConstraint());
             if (targetTable != null) {
                 foreignKeys.add(foreignKeyClause(table, null, columnName, targetTable, targetColumn, delete, update));
             }
         }
         translated.addAll(foreignKeys);
+        translated.addAll(checks);
         return "CREATE TABLE" + (match.group(1) == null ? "" : " IF NOT EXISTS") + " " + table
                 + " (" + String.join(", ", translated) + ") ENGINE=InnoDB ROW_FORMAT=DYNAMIC DEFAULT CHARSET=utf8mb4 COLLATE=" + collation;
     }
@@ -1118,9 +1122,13 @@ final class MySqlMigrationDialect {
             options = reference.replaceFirst("").trim();
         }
         String translatedColumn = translateColumnType(table, column, type, options);
-        translatedColumn = translateColumnCheck(table, column, translatedColumn, new java.util.HashMap<>());
+        ColumnCheckTranslation columnCheck = translateColumnCheck(
+                table, column, translatedColumn, new java.util.HashMap<>());
         StringBuilder ddl = new StringBuilder("ALTER TABLE ").append(table)
-                .append(" ADD COLUMN ").append(translatedColumn);
+                .append(" ADD COLUMN ").append(columnCheck.definition());
+        if (columnCheck.tableConstraint() != null) {
+            ddl.append(", ADD ").append(columnCheck.tableConstraint());
+        }
         if (targetTable != null) {
             ddl.append(", ADD ").append(foreignKeyClause(table, null, column, targetTable,
                     targetColumn, delete, update));
@@ -1156,10 +1164,10 @@ final class MySqlMigrationDialect {
         return result.trim();
     }
 
-    private static String translateColumnCheck(String table, String column, String definition,
-                                               Map<String, Integer> generatedChecks) throws SQLException {
+    private static ColumnCheckTranslation translateColumnCheck(String table, String column, String definition,
+                                                                 Map<String, Integer> generatedChecks) throws SQLException {
         Matcher check = CHECK_CLAUSE.matcher(definition);
-        if (!check.find()) return definition;
+        if (!check.find()) return new ColumnCheckTranslation(definition, null);
         int open = definition.indexOf('(', check.start());
         int close = matchingParen(definition, open);
         if (close < 0) throw new SQLException("Unbalanced CHECK expression on " + table + "." + column);
@@ -1179,7 +1187,8 @@ final class MySqlMigrationDialect {
         }
         requireIdentifierLength(name, "CHECK constraint");
         String clause = "CONSTRAINT " + name + " CHECK (" + translated + ")";
-        return (prefix.isEmpty() ? "" : prefix + " ") + clause + (suffix.isEmpty() ? "" : " " + suffix);
+        String columnDefinition = prefix + (suffix.isEmpty() ? "" : " " + suffix);
+        return new ColumnCheckTranslation(columnDefinition, clause);
     }
 
     private static String foreignKeyClause(String table, String requestedName, String column,
