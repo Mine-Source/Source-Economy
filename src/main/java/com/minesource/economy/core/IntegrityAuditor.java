@@ -57,7 +57,7 @@ public final class IntegrityAuditor {
 
     /** Validates positive canonical decimal text without lossy REAL conversion. */
     private static String invalidPositiveDecimal(Tx tx, String expression) {
-        String dotCount = "LENGTH(" + expression + ")-LENGTH(REPLACE(" + expression + ",' .',''))>1";
+        String dotCount = "LENGTH(" + expression + ")-LENGTH(REPLACE(" + expression + ",'.',''))>1";
         String postgresText = "(" + expression + " COLLATE \"C\")";
         return switch (tx.dialect()) {
             case SQLITE -> "(" + expression + " NOT GLOB '[0-9]*' OR "
