@@ -1138,8 +1138,7 @@ final class MySqlMigrationDialect {
                     ? "VARCHAR(191)" : isIndexedTextColumn(table, column) ? "VARCHAR(254)" : "LONGTEXT";
             default -> throw new SQLException("Unsupported SQLite column type " + sourceType + " on " + table + "." + column);
         }
-        String sqlColumn = "meta".equalsIgnoreCase(table) && "key".equalsIgnoreCase(column)
-                ? "`key`" : column;
+        String sqlColumn = "key".equalsIgnoreCase(column) ? "`key`" : column;
         String result = sqlColumn + " " + type + " " + options.trim();
         if (result.matches("(?is).*\\bAUTOINCREMENT\\b.*")) {
             if (!"INTEGER".equalsIgnoreCase(sourceType)
@@ -1353,6 +1352,11 @@ final class MySqlMigrationDialect {
                             && rs.getString(5).toLowerCase(java.util.Locale.ROOT).contains("auto_increment");
                     String expectedDefault = normalizeMySqlDefault(expected.defaultExpression(), expectedType);
                     String actualDefault = normalizeMySqlDefault(rs.getString(4), expectedType);
+                    String extra = rs.getString(5);
+                    if (actualDefault.isEmpty() && !expectedDefault.isEmpty()
+                            && extra != null && extra.toUpperCase(java.util.Locale.ROOT).contains("DEFAULT_GENERATED")) {
+                        actualDefault = showCreateDefault(connection, table, name, expectedType);
+                    }
                     if (!typeMatches || notNull != expected.notNull() || identity != expected.identity()
                             || !expectedDefault.equals(actualDefault)) {
                         throw new SQLException("MySQL/MariaDB column definition mismatch for "
@@ -1743,10 +1747,30 @@ final class MySqlMigrationDialect {
         return value;
     }
 
+    private static String showCreateDefault(Connection connection, String table, String column, String type)
+            throws SQLException {
+        String tableName = table;
+        if (!tableName.matches("[A-Za-z_][A-Za-z0-9_]*")
+                || !column.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+            throw new SQLException("Invalid identifier while inspecting MySQL/MariaDB expression default.");
+        }
+        try (Statement statement = connection.createStatement();
+             ResultSet result = statement.executeQuery("SHOW CREATE TABLE " + tableName)) {
+            if (!result.next()) return "";
+            String ddl = result.getString(2);
+            Pattern definition = Pattern.compile("(?is)(?:`" + Pattern.quote(column) + "`|\\b"
+                    + Pattern.quote(column) + "\\b)\\s+" + Pattern.quote(type)
+                    + "\\b[^,]*?\\bDEFAULT\\s+(\\([^)]*\\)|'(?:''|[^'])*'|[A-Za-z0-9_]+)");
+            Matcher match = definition.matcher(ddl);
+            return match.find() ? normalizeMySqlDefault(match.group(1), type) : "";
+        }
+    }
+
     private static String normalizeMySqlDefault(String expression, String type) {
         if (expression == null || "NULL".equalsIgnoreCase(expression.trim())) return "";
         String value = expression.trim();
         if (type.startsWith("varchar(") || type.endsWith("text")) {
+            value = value.replaceFirst("(?i)^_utf8mb4", "");
             while (value.length() > 1 && value.startsWith("(") && value.endsWith(")")) {
                 value = value.substring(1, value.length() - 1).trim();
             }
