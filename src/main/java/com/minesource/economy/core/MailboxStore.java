@@ -11,7 +11,11 @@ import java.util.UUID;
 final class MailboxStore {
     private MailboxStore() {}
 
-    record Claim(long id, String token, int claimAmount, int baseline, int amount, String source) {}
+    record Claim(long id, String token, int claimAmount, int baseline, int amount, String source) {
+        Claim(long id, String token, int claimAmount, int baseline, int amount) {
+            this(id, token, claimAmount, baseline, amount, "");
+        }
+    }
     private record Receipt(String owner, String payloadHash, int amount, String source) {}
     record ItemState(String owner, String payloadHash, int amount, int baseline, String source, String state) {}
     record QuarantineRecord(long id, long pendingItemId, String owner, int amount, String source,
