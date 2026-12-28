@@ -262,10 +262,10 @@ final class MySqlMigrationDialect {
             char ch = value.charAt(i);
             if (quoted) {
                 normalized.append(ch);
-                if (ch == '\\'' && i + 1 < value.length() && value.charAt(i + 1) == '\\'') {
+                if (ch == '\'' && i + 1 < value.length() && value.charAt(i + 1) == '\'') {
                     normalized.append(value.charAt(++i));
-                } else if (ch == '\\'') quoted = false;
-            } else if (ch == '\\'') {
+                } else if (ch == '\'') quoted = false;
+            } else if (ch == '\'') {
                 if (pendingSpace && normalized.length() > 0) normalized.append(' ');
                 pendingSpace = false;
                 quoted = true;
@@ -354,7 +354,7 @@ final class MySqlMigrationDialect {
         while (glob.find()) {
             String expression = glob.group(1).trim();
             String regex = glob.group(2).replace("''", "'");
-            if (regex.length() > 512 || regex.indexOf('\\') >= 0) {
+            if (regex.length() > 512 || regex.indexOf('\') >= 0) {
                 throw new SQLException("Unsupported SQLite GLOB regular expression in " + context);
             }
             String replacement = "REGEXP_LIKE(" + expression + ", '"
@@ -614,8 +614,8 @@ final class MySqlMigrationDialect {
         for (int i = 0; i < expression.length(); i++) {
             char ch = expression.charAt(i);
             if (single) {
-                if (ch == '\\'' && i + 1 < expression.length() && expression.charAt(i + 1) == '\\'') i++;
-                else if (ch == '\\'') single = false;
+                if (ch == '\'' && i + 1 < expression.length() && expression.charAt(i + 1) == '\'') i++;
+                else if (ch == '\'') single = false;
                 continue;
             }
             if (quoted) {
@@ -623,7 +623,7 @@ final class MySqlMigrationDialect {
                 else if (ch == '"') quoted = false;
                 continue;
             }
-            if (ch == '\\'') single = true;
+            if (ch == '\'') single = true;
             else if (ch == '"') quoted = true;
             else if (ch == '(') depth++;
             else if (ch == ')' && --depth == 0 && i != expression.length() - 1) return false;
