@@ -566,7 +566,8 @@ final class MySqlMigrationDialect {
                 String actual = normalizeCheckClause(rs.getString(2));
                 if (!table.equalsIgnoreCase(actualTable) || !expected.equals(actual)) {
                     throw new SQLException("MySQL/MariaDB CHECK constraint '" + name
-                            + "' differs from the translated migration expression.");
+                            + "' differs from the translated migration expression: expected=" + expected
+                            + ", actual=" + actual + ".");
                 }
                 if (mysql && !"YES".equalsIgnoreCase(rs.getString(3))) {
                     throw new SQLException("MySQL CHECK constraint '" + name + "' exists but is NOT ENFORCED.");
@@ -1600,17 +1601,16 @@ final class MySqlMigrationDialect {
             Matcher column = COLUMN_PREFIX.matcher(definition.trim());
             if (!column.matches()) continue;
             String name = column.group(1);
-            String translated = translateColumnCheck(table, name, definition.trim(), generatedNames);
-            Matcher named = NAMED_CHECK.matcher(translated);
-            if (!named.find()) continue;
-            Matcher sourceCheck = CHECK_CLAUSE.matcher(definition);
-            if (!sourceCheck.find()) continue;
-            int sourceOpen = definition.indexOf('(', sourceCheck.start());
-            int sourceClose = matchingParen(definition, sourceOpen);
-            if (sourceClose < 0) throw new SQLException("Unbalanced source CHECK on " + table + "." + name);
+            ColumnCheckTranslation translated = translateColumnCheck(table, name, definition.trim(), generatedNames);
+            if (translated.tableConstraint() == null) continue;
+            Matcher named = NAMED_CHECK.matcher(translated.tableConstraint());
+            if (!named.find()) throw new SQLException("Translated CHECK constraint has no stable name on " + table + "." + name);
+            int open = translated.tableConstraint().indexOf('(', named.start());
+            int close = matchingParen(translated.tableConstraint(), open);
+            if (close < 0) throw new SQLException("Unbalanced translated CHECK on " + table + "." + name);
             required.put(named.group(1).toLowerCase(java.util.Locale.ROOT),
                     new CheckContract(named.group(1).toLowerCase(java.util.Locale.ROOT),
-                            definition.substring(sourceOpen + 1, sourceClose)));
+                            translated.tableConstraint().substring(open + 1, close)));
         }
         java.util.Set<String> actualNames = new java.util.HashSet<>();
         try (PreparedStatement query = connection.prepareStatement(
@@ -1622,9 +1622,9 @@ final class MySqlMigrationDialect {
             }
         }
         for (String actualName : actualNames) {
-            Migrations.CheckConstraint expected = allowed.get(actualName);
-            if (expected == null || !checkConstraintExistsAndMatches(connection, table, actualName,
-                    expected.expression())) {
+            CheckContract expected = required.get(actualName);
+            if (!allowed.containsKey(actualName) || expected == null
+                    || !checkConstraintExistsAndMatches(connection, table, actualName, expected.expression())) {
                 throw new SQLException("MySQL/MariaDB contains an unexpected or divergent CHECK constraint "
                         + table + "." + actualName + ".");
             }
@@ -1667,8 +1667,9 @@ final class MySqlMigrationDialect {
             options = reference.replaceFirst("").trim();
         }
         String translated = translateColumnType(table, column, alter.group(3), options);
-        translated = translateColumnCheck(table, column, translated, new java.util.HashMap<>());
-        if (!columnDefinitionMatches(connection, table, column, translated, java.util.Set.of())) {
+        ColumnCheckTranslation columnCheck = translateColumnCheck(
+                table, column, translated, new java.util.HashMap<>());
+        if (!columnDefinitionMatches(connection, table, column, columnCheck.definition(), java.util.Set.of())) {
             throw new SQLException("MySQL/MariaDB ALTER column definition differs for " + table + "." + column + ".");
         }
         if (targetTable != null) {
@@ -1678,13 +1679,13 @@ final class MySqlMigrationDialect {
                 throw new SQLException("MySQL/MariaDB ALTER foreign key is missing for " + table + "." + column + ".");
             }
         }
-        Matcher check = NAMED_CHECK.matcher(translated);
-        if (check.find()) {
-            int open = translated.indexOf('(', check.start());
-            int close = matchingParen(translated, open);
+        if (columnCheck.tableConstraint() != null) {
+            Matcher check = NAMED_CHECK.matcher(columnCheck.tableConstraint());
+            if (!check.find()) throw new SQLException("MySQL/MariaDB ALTER CHECK constraint has no stable name.");
+            int open = columnCheck.tableConstraint().indexOf('(', check.start());
+            int close = matchingParen(columnCheck.tableConstraint(), open);
             if (close < 0 || !checkConstraintExistsAndMatches(connection, table, check.group(1),
-                    options.substring(options.toLowerCase(java.util.Locale.ROOT).indexOf("check") + 6,
-                            options.lastIndexOf(')')))) {
+                    columnCheck.tableConstraint().substring(open + 1, close))) {
                 throw new SQLException("MySQL/MariaDB ALTER CHECK constraint is missing or differs for "
                         + table + "." + column + ".");
             }
