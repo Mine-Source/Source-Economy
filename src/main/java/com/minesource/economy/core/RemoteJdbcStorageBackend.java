@@ -80,7 +80,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
         if (dialect() == SqlDialect.MYSQL || dialect() == SqlDialect.MARIADB) {
             int patch = firstPatchVersion(version, major, minor);
             boolean checkEnforcementVersion = dialect() == SqlDialect.MYSQL
-                    && major == 8 && minor == 0 && patch >= 0 && patch < 16;
+                    && major == 8 && minor == 0 && patch >= 0 && patch < 17;
             boolean ambiguousPatch = dialect() == SqlDialect.MYSQL
                     && patch < 0 && major == 8 && minor == 0;
             if (checkEnforcementVersion || ambiguousPatch) {
