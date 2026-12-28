@@ -25,8 +25,8 @@ final class PostgreSQLStorageBackend extends RemoteJdbcStorageBackend {
             throw new IllegalArgumentException("Invalid PostgreSQL database name");
     }
 
-    @Override String id() { return "postgresql"; }
-    @Override SqlDialect dialect() { return SqlDialect.POSTGRESQL; }
+    @Override public String id() { return "postgresql"; }
+    @Override public SqlDialect dialect() { return SqlDialect.POSTGRESQL; }
     @Override void configureTls(Properties properties, boolean tls) {
         properties.setProperty("sslmode", tls ? "verify-full" : "disable");
         properties.setProperty("connectTimeout", "5");
