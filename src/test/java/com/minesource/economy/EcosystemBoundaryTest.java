@@ -1,6 +1,10 @@
 package com.minesource.economy;
 
 import com.minesource.economy.api.SourceEconomyAPI;
+import com.minesource.economy.api.AccountRef;
+import com.minesource.economy.api.CurrencyInfo;
+import com.minesource.economy.api.TransactionRecord;
+import com.minesource.economy.api.OperationReceipt;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
