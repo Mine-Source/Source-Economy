@@ -702,16 +702,38 @@ final class MySqlMigrationDialect {
 
 
     private static String requiredBinaryNoPadCollation(Connection connection) throws SQLException {
+        String product = connection.getMetaData().getDatabaseProductName();
+        if (product != null && product.toLowerCase(java.util.Locale.ROOT).contains("mariadb")) {
+            String collation = null;
+            try (PreparedStatement query = connection.prepareStatement(
+                    "SELECT collation_name FROM information_schema.collations "
+                            + "WHERE character_set_name='utf8mb4' AND LOWER(collation_name)='utf8mb4_nopad_bin'");
+                 ResultSet rs = query.executeQuery()) {
+                if (rs.next()) collation = rs.getString(1);
+            }
+            if (collation == null || !collation.matches("[A-Za-z0-9_]{1,64}")) {
+                throw new SQLException("MariaDB requires utf8mb4_nopad_bin for DDL; no compatible NO PAD collation exists.");
+            }
+            try (Statement statement = connection.createStatement();
+                 ResultSet rs = statement.executeQuery("SELECT "
+                         + "(_utf8mb4'a ' COLLATE " + collation + ") = "
+                         + "(_utf8mb4'a' COLLATE " + collation + ")")) {
+                if (!rs.next() || rs.getInt(1) != 0) {
+                    throw new SQLException("MariaDB collation " + collation + " does not preserve trailing spaces.");
+                }
+            }
+            return collation;
+        }
         String query = "SELECT collation_name FROM information_schema.collations "
                 + "WHERE character_set_name='utf8mb4' AND RIGHT(LOWER(collation_name),4)='_bin' "
                 + "AND UPPER(pad_attribute)='NO PAD' "
                 + "ORDER BY CASE WHEN collation_name='utf8mb4_0900_bin' THEN 0 "
                 + "WHEN collation_name='utf8mb4_nopad_bin' THEN 1 ELSE 2 END LIMIT 1";
         try (Statement statement = connection.createStatement(); ResultSet rs = statement.executeQuery(query)) {
-            if (!rs.next()) throw new SQLException("No utf8mb4 binary NO PAD collation is available for MySQL/MariaDB DDL.");
+            if (!rs.next()) throw new SQLException("No utf8mb4 binary NO PAD collation is available for MySQL DDL.");
             String collation = rs.getString(1);
             if (collation == null || !collation.matches("[A-Za-z0-9_]{1,64}") || rs.next()) {
-                throw new SQLException("MySQL/MariaDB returned an invalid or ambiguous binary NO PAD collation.");
+                throw new SQLException("MySQL returned an invalid or ambiguous binary NO PAD collation.");
             }
             return collation;
         }
@@ -1338,7 +1360,8 @@ final class MySqlMigrationDialect {
                                 + ", notNull=" + expected.notNull() + ", identity=" + expected.identity()
                                 + ", default=" + expectedDefault + "; found dataType=" + actualType
                                 + ", columnType=" + actualColumnType + ", notNull=" + notNull
-                                + ", identity=" + identity + ", default=" + actualDefault + ".");
+                                + ", identity=" + identity + ", extra=" + rs.getString(5)
+                                + ", default=" + actualDefault + ".");
                     }
                     boolean textual = expectedType.startsWith("varchar(") || expectedType.endsWith("text");
                     if (textual && !collation.equalsIgnoreCase(rs.getString(6))) {
