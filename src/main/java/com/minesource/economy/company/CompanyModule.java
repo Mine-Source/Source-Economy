@@ -44,7 +44,7 @@ public final class CompanyModule extends Module {
 
     @Override
     public java.util.concurrent.CompletableFuture<Void> onClusterEvent(
-            com.minesource.economy.core.ClusterOutboxEvent event) {
+            com.minesource.economy.core.OutboxStore.Event event) {
         return svc != null && "COMPANY_CACHE_RELOAD".equals(event.eventType())
                 ? svc.reloadCurrencyCache() : java.util.concurrent.CompletableFuture.completedFuture(null);
     }
