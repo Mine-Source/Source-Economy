@@ -27,8 +27,8 @@ final class MySQLStorageBackend extends RemoteJdbcStorageBackend {
             throw new IllegalArgumentException("Invalid MySQL database name");
     }
 
-    @Override String id() { return "mysql"; }
-    @Override SqlDialect dialect() { return SqlDialect.MYSQL; }
+    @Override public String id() { return "mysql"; }
+    @Override public SqlDialect dialect() { return SqlDialect.MYSQL; }
     @Override void configureTls(Properties properties, boolean tls) {
         properties.setProperty("sslMode", tls ? "VERIFY_IDENTITY" : "DISABLED");
         properties.setProperty("connectTimeout", "5000");
