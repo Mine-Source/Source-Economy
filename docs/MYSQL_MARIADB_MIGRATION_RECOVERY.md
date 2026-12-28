@@ -4,7 +4,7 @@ Status: **implemented in the opt-in providers; real-server certification is pend
 
 ## Startup safety
 
-MySQL/MariaDB use the dedicated `runMySqlMigrations` path; they never enter the SQLite or PostgreSQL migration runner. Before application DDL, the backend validates server product/version, selected database, InnoDB requirements, page size, row format, strict mode, and FK/CHECK enforcement. MySQL 8.0.17+ and MariaDB 10.8+ are required. MySQL 8.0.17 is necessary because the translated CHECK expressions use explicit `CAST(... AS DOUBLE)`, which MySQL added in 8.0.17.
+MySQL/MariaDB use the dedicated `runMySqlMigrations` path; they never enter the SQLite or PostgreSQL migration runner. Before application DDL, the backend validates server product/version, selected database, InnoDB requirements, page size, row format, strict mode, and FK/CHECK enforcement. MySQL 8.0.17+ and MariaDB 10.8+ are required. The startup capability gate rejects MySQL 8.0.16 and earlier, including versions whose JDBC metadata cannot confirm the patch release. MySQL 8.0.17 is necessary because the translated CHECK expressions use explicit `CAST(... AS DOUBLE)`, which MySQL added in 8.0.17.
 
 Changing `database.provider` does not copy or migrate existing SQLite records. The remote bootstrap creates the remote schema only; perform a separately planned and verified data export/import before switching a live economy.
 
