@@ -109,7 +109,7 @@ public enum SqlDialect {
         }
     }
 
-    String selectForUpdate(String selectSql) {
+    public String selectForUpdate(String selectSql) {
         if (selectSql == null || !selectSql.stripLeading().regionMatches(true, 0, "SELECT", 0, 6)) {
             throw new IllegalArgumentException("A SELECT statement is required");
         }
