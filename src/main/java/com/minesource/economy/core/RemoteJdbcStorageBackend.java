@@ -912,7 +912,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
 
     private static boolean mysqlVarcharLengthEquals(String columnType, int expected) {
         java.util.regex.Matcher length = java.util.regex.Pattern.compile("(?i)^varchar\\((\\d+)\\)").matcher(columnType);
-        return length.find() && Integer.parseInt(length.group(1)) >= minimum;
+        return length.find() && Integer.parseInt(length.group(1)) >= expected;
     }
 
     private static boolean mysqlTypeMatches(String expected, String actual) {
@@ -960,7 +960,7 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
             }
         }
         java.util.Map<String, String> expectedIndexTables = Migrations.expectedIndexTables();
-        java.util.Set<Migrations.KeyConstraint> expectedKeys = Migrations.expectedKeyConstraints();
+        java.util.List<Migrations.KeyConstraint> expectedKeys = Migrations.expectedKeyConstraints();
         java.util.Set<String> acceptedKeySignatures = new java.util.HashSet<>();
         for (Migrations.KeyConstraint key : expectedKeys) {
             acceptedKeySignatures.add(key.kind() + "|" + key.table() + "|" + String.join(",", key.columns()));
