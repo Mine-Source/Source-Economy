@@ -1705,28 +1705,24 @@ final class MySqlMigrationDialect {
                 String actualType = rs.getString(1).toLowerCase(java.util.Locale.ROOT);
                 String actualColumnType = rs.getString(2).toLowerCase(java.util.Locale.ROOT);
                 boolean actualNotNull = "NO".equalsIgnoreCase(rs.getString(3));
-                boolean actualIdentity = rs.getString(5) != null
-                        && rs.getString(5).toLowerCase(java.util.Locale.ROOT).contains("auto_increment");
+                String extra = rs.getString(5);
+                boolean actualIdentity = extra != null
+                        && extra.toLowerCase(java.util.Locale.ROOT).contains("auto_increment");
                 boolean typeMatches = expectedType.startsWith("varchar(")
                         ? "varchar".equals(actualType) && expectedType.equals(actualColumnType)
                         : expectedType.equals(actualType);
+                String expectedDefaultValue = normalizeMySqlDefault(expectedDefault, expectedType);
+                String actualDefaultValue = normalizeMySqlDefault(rs.getString(4), expectedType);
+                if (actualDefaultValue.isEmpty() && !expectedDefaultValue.isEmpty()
+                        && extra != null && extra.toUpperCase(java.util.Locale.ROOT).contains("DEFAULT_GENERATED")) {
+                    actualDefaultValue = showCreateDefault(connection, table, column, expectedType);
+                }
                 if (!typeMatches || expectedNotNull != actualNotNull || expectedIdentity != actualIdentity
-                        || !normalizeMySqlDefault(expectedDefault, expectedType)
-                                .equals(normalizeMySqlDefault(rs.getString(4), expectedType))) {
+                        || !expectedDefaultValue.equals(actualDefaultValue)) {
                     return false;
                 }
                 boolean textual = expectedType.startsWith("varchar(") || expectedType.endsWith("text");
-                if (textual) {
-                    String collation = rs.getString(6);
-                    try (PreparedStatement collationQuery = connection.prepareStatement(
-                            "SELECT pad_attribute FROM information_schema.collations WHERE collation_name=?")) {
-                        collationQuery.setString(1, collation);
-                        try (ResultSet collationRs = collationQuery.executeQuery()) {
-                            if (!collationRs.next() || !"NO PAD".equalsIgnoreCase(collationRs.getString(1))
-                                    || !collation.toLowerCase(java.util.Locale.ROOT).endsWith("_bin")) return false;
-                        }
-                    }
-                }
+                if (textual && !isBinaryNoPadCollation(connection, rs.getString(6))) return false;
                 return true;
             }
         }
@@ -1745,6 +1741,28 @@ final class MySqlMigrationDialect {
         String value = matcher.group(1);
         if (matcher.find()) throw new SQLException("Multiple defaults in migration column: " + options);
         return value;
+    }
+
+    private static boolean isBinaryNoPadCollation(Connection connection, String collation) throws SQLException {
+        if (collation == null || !collation.matches("[A-Za-z0-9_]{1,64}")
+                || !collation.toLowerCase(java.util.Locale.ROOT).endsWith("_bin")) return false;
+        String product = connection.getMetaData().getDatabaseProductName();
+        if (product != null && product.toLowerCase(java.util.Locale.ROOT).contains("mariadb")) {
+            if (!"utf8mb4_nopad_bin".equalsIgnoreCase(collation)) return false;
+            try (Statement statement = connection.createStatement();
+                 ResultSet rs = statement.executeQuery("SELECT "
+                         + "(_utf8mb4'a ' COLLATE " + collation + ") = "
+                         + "(_utf8mb4'a' COLLATE " + collation + ")")) {
+                return rs.next() && rs.getInt(1) == 0;
+            }
+        }
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT pad_attribute FROM information_schema.collations WHERE collation_name=?")) {
+            query.setString(1, collation);
+            try (ResultSet rs = query.executeQuery()) {
+                return rs.next() && "NO PAD".equalsIgnoreCase(rs.getString(1));
+            }
+        }
     }
 
     private static String showCreateDefault(Connection connection, String table, String column, String type)
@@ -1770,10 +1788,10 @@ final class MySqlMigrationDialect {
         if (expression == null || "NULL".equalsIgnoreCase(expression.trim())) return "";
         String value = expression.trim();
         if (type.startsWith("varchar(") || type.endsWith("text")) {
-            value = value.replaceFirst("(?i)^_utf8mb4", "");
             while (value.length() > 1 && value.startsWith("(") && value.endsWith(")")) {
                 value = value.substring(1, value.length() - 1).trim();
             }
+            value = value.replaceFirst("(?i)^_utf8mb4", "");
             if (value.length() >= 2 && value.charAt(0) == '\'' && value.charAt(value.length() - 1) == '\'') {
                 value = value.substring(1, value.length() - 1).replace("''", "'");
             }
