@@ -18,6 +18,13 @@ Required tag: `v<revision>`
 - The JAR boundary script requires plugin resources, SQLite JDBC core classes, bundled native libraries and its JDBC service registration; it rejects shaded Bukkit/server APIs, optional integration APIs, test classes and staging classes.
 - The platform matrix covers Paper, Purpur and Spigot 1.21.11 on x86_64 and ARM64. Its jobs remain a release blocker until every combination reports success.
 
+## Static review corrections in this continuation
+
+- Tightened the MySQL version gate to reject 8.0.16; both startup capability checks now enforce the documented 8.0.17 minimum.
+- Removed the unused PostgreSQL JDBC driver from the distributable dependency set while PostgreSQL remains disabled.
+- Strengthened the distributable JAR guard to require SQLite core classes and native libraries.
+- Corrected compatibility and README wording so configured CI checks are not presented as already executed or certified.
+
 ## Documentation aligned
 
 - `docs/PRE-PRODUCTION.md` distinguishes the generic SQLite CI path from mandatory real-server MySQL/MariaDB certification.
