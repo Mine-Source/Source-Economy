@@ -123,7 +123,11 @@ fi
 run_bot crash 5
 wait_for_join
 printf 'op StageBotA\ngive StageBotA minecraft:diamond 5\n' >&3
-wait "$BOT_PID"
+if ! wait "$BOT_PID"; then
+  echo "Staging bot failed; server log follows."
+  cat server.log
+  exit 1
+fi
 BOT_PID=""
 set +e
 wait "$SERVER_PID"
@@ -139,7 +143,11 @@ fi
 
 start_server
 run_bot recover-uncommitted 5
-wait "$BOT_PID"
+if ! wait "$BOT_PID"; then
+  echo "Staging bot failed; server log follows."
+  cat server.log
+  exit 1
+fi
 BOT_PID=""
 
 JOIN_COUNT_BEFORE="$(grep -c 'StageBotA joined the game' server.log || true)"
@@ -161,7 +169,11 @@ if [[ "$JOIN_COUNT_NOW" -le "$JOIN_COUNT_BEFORE" ]]; then
   exit 1
 fi
 printf 'give StageBotA minecraft:diamond 5\n' >&3
-wait "$BOT_PID"
+if ! wait "$BOT_PID"; then
+  echo "Staging bot failed; server log follows."
+  cat server.log
+  exit 1
+fi
 BOT_PID=""
 set +e
 wait "$SERVER_PID"
@@ -177,7 +189,11 @@ fi
 
 start_server
 run_bot recover-committed 8
-wait "$BOT_PID"
+if ! wait "$BOT_PID"; then
+  echo "Staging bot failed; server log follows."
+  cat server.log
+  exit 1
+fi
 BOT_PID=""
 
 printf 'stop\n' >&3
