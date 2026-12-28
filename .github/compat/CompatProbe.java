@@ -1,4 +1,4 @@
-package com.economycore.compat;
+package com.minesource.economy.compat;
 
 import com.minesource.economy.api.SourceEconomyAPI;
 import java.util.UUID;
@@ -18,7 +18,7 @@ public final class CompatProbe extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(new Listener() {
             @EventHandler
             public void onPluginEnable(PluginEnableEvent event) {
-                if ("Source-Economy".equals(event.getPlugin().getName())) {
+                if ("SourceEconomy".equals(event.getPlugin().getName())) {
                     Bukkit.getScheduler().runTaskLater(CompatProbe.this, () -> verify("after-restore"), 2L);
                 }
             }
@@ -34,7 +34,7 @@ public final class CompatProbe extends JavaPlugin {
             }
 
             Economy vault = Bukkit.getServicesManager().load(Economy.class);
-            if (vault == null || !"Source-Economy".equals(vault.getName())) {
+            if (vault == null || !"Source Economy".equals(vault.getName())) {
                 throw new IllegalStateException("Vault did not select the Source-Economy provider");
             }
 
