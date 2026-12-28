@@ -41,7 +41,7 @@ public final class StockModule extends Module {
 
     @Override
     public java.util.concurrent.CompletableFuture<Void> onClusterEvent(
-            com.minesource.economy.core.ClusterOutboxEvent event) {
+            com.minesource.economy.core.OutboxStore.Event event) {
         if (pl.module("company") instanceof CompanyModule) {
             return java.util.concurrent.CompletableFuture.completedFuture(null);
         }
