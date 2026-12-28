@@ -582,8 +582,7 @@ final class MySqlMigrationDialect {
         if (expression == null || expression.isBlank()) {
             throw new SQLException("MySQL/MariaDB returned an empty CHECK expression.");
         }
-        String value = expression.trim()
-                .replaceAll("(?i)_utf8mb4\\\\(?=')", "")
+        String value = expression.trim().replace("\\'", "'")
                 .replaceAll("(?i)_utf8mb4(?=')", "");
         while (hasSingleOuterParentheses(value)) value = value.substring(1, value.length() - 1).trim();
         StringBuilder normalized = new StringBuilder(value.length());
