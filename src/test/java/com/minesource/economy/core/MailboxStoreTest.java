@@ -18,6 +18,12 @@ final class MailboxStoreTest {
             statement.execute("CREATE UNIQUE INDEX idx_pending_claim_token ON pending_items(claim_token) WHERE claim_token IS NOT NULL");
             statement.execute("CREATE TABLE mailbox_receipts(operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, amount INTEGER NOT NULL, source TEXT NOT NULL, created INTEGER NOT NULL)");
             statement.execute("CREATE TABLE item_operations(operation_id TEXT PRIMARY KEY, owner TEXT NOT NULL, payload_hash TEXT NOT NULL, amount INTEGER NOT NULL, baseline INTEGER NOT NULL, source TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL)");
+            statement.execute("CREATE TRIGGER trg_item_operations_valid_insert BEFORE INSERT ON item_operations "
+                    + "WHEN NEW.amount<=0 OR NEW.baseline<NEW.amount OR NEW.state NOT IN ('COMMITTED','REFUNDED') "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_item_operation'); END");
+            statement.execute("CREATE TRIGGER trg_item_operations_valid_update BEFORE UPDATE OF amount,baseline,state ON item_operations "
+                    + "WHEN NEW.amount<=0 OR NEW.baseline<NEW.amount OR NEW.state NOT IN ('COMMITTED','REFUNDED') "
+                    + "BEGIN SELECT RAISE(ABORT,'invalid_item_operation'); END");
         }
         return connection;
     }
