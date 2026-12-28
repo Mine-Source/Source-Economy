@@ -93,9 +93,11 @@ final class MailboxStore {
 
         add(tx, owner, itemData, amount, source, operationId);
         if (prior == null) {
+            // A terminal refund receipt still carries a valid non-zero baseline.
+            // The database invariant requires baseline >= amount for every durable item operation.
             Sql.exec(tx, "INSERT INTO item_operations(operation_id,owner,payload_hash,amount,baseline,source,state,created) "
-                            + "VALUES(?,?,?,?,0,?,'REFUNDED',?)",
-                    operationId, owner, hash, amount, source, Sql.now(tx));
+                            + "VALUES(?,?,?,?,?,?,'REFUNDED',?)",
+                    operationId, owner, hash, amount, amount, source, Sql.now(tx));
         } else {
             Sql.exec(tx, "UPDATE item_operations SET amount=?,payload_hash=?,state='REFUNDED' WHERE operation_id=?",
                     amount, hash, operationId);
