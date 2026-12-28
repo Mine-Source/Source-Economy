@@ -134,9 +134,62 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  remote-sql:
+    name: MySQL 8.0.17 and MariaDB 10.8 integration
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.0.17
+        env:
+          MYSQL_ROOT_PASSWORD: source-economy-ci
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: source_economy
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -psource-economy-ci --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=18
+      mariadb:
+        image: mariadb:10.8
+        env:
+          MARIADB_ROOT_PASSWORD: source-economy-ci
+          MARIADB_ROOT_HOST: '%'
+          MARIADB_DATABASE: source_economy
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Run real MySQL and MariaDB migration tests
+        env:
+          MYSQL_JDBC_URL: jdbc:mysql://127.0.0.1:3306/source_economy?sslMode=DISABLED&allowPublicKeyRetrieval=true
+          MYSQL_USER: root
+          MYSQL_PASSWORD: source-economy-ci
+          MARIADB_JDBC_URL: jdbc:mariadb://127.0.0.1:3307/source_economy?sslMode=disable
+          MARIADB_USER: root
+          MARIADB_PASSWORD: source-economy-ci
+        run: mvn -B -ntp -Dtest=RemoteSqlIntegrationTest test
+
   platform-matrix:
     name: ${{ matrix.server }} on ${{ matrix.runner }}
-    needs: build
+    needs: [build, remote-sql]
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -220,7 +273,7 @@ jobs:
     name: Publish GitHub Release
     # Publishing is tag-only. Branch pushes and manual runs validate but never publish.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, platform-matrix]
+    needs: [build, remote-sql, platform-matrix]
     runs-on: ubuntu-latest
     permissions:
       contents: write
