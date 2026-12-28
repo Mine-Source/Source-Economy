@@ -102,6 +102,8 @@ public final class Charge {
                     pl.getLogger().severe("Anvil fee commit remained unresolved after interruption; action allowed and reservation retained.");
                     Thread.currentThread().interrupt();
                     return true;
+                } catch (java.util.concurrent.ExecutionException failed) {
+                    return false;
                 }
             } catch (InterruptedException interrupted) {
                 if (operation.cancelBeforeCommit()) {
