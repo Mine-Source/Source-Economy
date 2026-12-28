@@ -12,6 +12,7 @@ import com.minesource.economy.core.Notify;
 import com.minesource.economy.core.Sql;
 import com.minesource.economy.core.ClusterJobGuard;
 import com.minesource.economy.core.Tasks;
+import com.minesource.economy.core.Tx;
 import com.minesource.economy.company.CompanyService;
 import com.minesource.economy.gui.Btn;
 import com.minesource.economy.gui.ButtonMenu;
