@@ -354,7 +354,7 @@ final class MySqlMigrationDialect {
         while (glob.find()) {
             String expression = glob.group(1).trim();
             String regex = glob.group(2).replace("''", "'");
-            if (regex.length() > 512 || regex.indexOf('\') >= 0) {
+            if (regex.length() > 512 || regex.indexOf('\\') >= 0) {
                 throw new SQLException("Unsupported SQLite GLOB regular expression in " + context);
             }
             String replacement = "REGEXP_LIKE(" + expression + ", '"
