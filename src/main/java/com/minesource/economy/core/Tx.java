@@ -15,6 +15,8 @@ public final class Tx {
     private final Map<String, BigDecimal> cache = new HashMap<>();
     private final List<Runnable> after = new ArrayList<>();
 
+    Tx(Connection c) { this(c, SqlDialect.SQLITE); }
+
     Tx(Connection c, SqlDialect dialect) {
         this.c = java.util.Objects.requireNonNull(c, "connection");
         this.dialect = java.util.Objects.requireNonNull(dialect, "dialect");
