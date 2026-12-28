@@ -62,6 +62,33 @@ final class MySqlMigrationJournal {
     private MySqlMigrationJournal() {}
 
     private static String requiredBinaryNoPadCollation(Connection connection) throws SQLException {
+        String product = connection.getMetaData().getDatabaseProductName();
+        if (product != null && product.toLowerCase(java.util.Locale.ROOT).contains("mariadb")) {
+            // MariaDB 10.x exposes NO PAD collations by name; PAD_ATTRIBUTE was only
+            // added to INFORMATION_SCHEMA.COLLATIONS in MariaDB 12.1.
+            String collation = null;
+            try (PreparedStatement query = connection.prepareStatement(
+                    "SELECT collation_name FROM information_schema.collations "
+                            + "WHERE character_set_name='utf8mb4' AND LOWER(collation_name)='utf8mb4_nopad_bin'");
+                 ResultSet rs = query.executeQuery()) {
+                if (rs.next()) collation = rs.getString(1);
+            }
+            if (collation == null || !collation.matches("[A-Za-z0-9_]{1,64}")) {
+                throw new SQLException("MariaDB requires utf8mb4_nopad_bin for migration metadata; "
+                        + "refusing to create journal tables.");
+            }
+            try (Statement statement = connection.createStatement();
+                 ResultSet rs = statement.executeQuery("SELECT "
+                         + "(_utf8mb4'a ' COLLATE " + collation + ") = "
+                         + "(_utf8mb4'a' COLLATE " + collation + ")")) {
+                if (!rs.next() || rs.getInt(1) != 0) {
+                    throw new SQLException("MariaDB collation " + collation
+                            + " does not preserve trailing spaces as NO PAD.");
+                }
+            }
+            return collation;
+        }
+
         String query = "SELECT collation_name FROM information_schema.collations "
                 + "WHERE character_set_name='utf8mb4' AND RIGHT(LOWER(collation_name),4)='_bin' "
                 + "AND UPPER(pad_attribute)='NO PAD' "
@@ -69,7 +96,7 @@ final class MySqlMigrationJournal {
                 + "WHEN collation_name='utf8mb4_nopad_bin' THEN 1 ELSE 2 END LIMIT 1";
         try (Statement statement = connection.createStatement(); ResultSet rs = statement.executeQuery(query)) {
             if (!rs.next()) {
-                throw new SQLException("MySQL/MariaDB requires an available utf8mb4 binary NO PAD collation "
+                throw new SQLException("MySQL requires an available utf8mb4 binary NO PAD collation "
                         + "for migration metadata; refusing to create journal tables.");
             }
             String collation = rs.getString(1);
