@@ -348,7 +348,21 @@ final class MySqlMigrationDialect {
             throw new SQLException("SQLite NOCASE expression needs an explicit byte-equivalent "
                     + "MySQL/MariaDB mapping: " + context);
         }
-        String translated = PostgreSqlMigrationDialect.translateCheckExpression(source);
+        // SQLite uses IS/IS NOT for null-safe row-value comparison. MySQL-family
+        // engines express the same semantics with the null-safe <=> operator.
+        Matcher rowComparison = Pattern.compile(
+                "(?i)\\b(OLD|NEW)\\.([A-Za-z_][A-Za-z0-9_]*)\\s+IS\\s+(NOT\\s+)?(OLD|NEW)\\.([A-Za-z_][A-Za-z0-9_]*)")
+                .matcher(source);
+        StringBuffer normalized = new StringBuffer();
+        while (rowComparison.find()) {
+            String equality = rowComparison.group(1) + "." + rowComparison.group(2)
+                    + " <=> " + rowComparison.group(4) + "." + rowComparison.group(5);
+            String replacement = rowComparison.group(3) == null
+                    ? "(" + equality + ")" : "NOT (" + equality + ")";
+            rowComparison.appendReplacement(normalized, Matcher.quoteReplacement(replacement));
+        }
+        rowComparison.appendTail(normalized);
+        String translated = PostgreSqlMigrationDialect.translateCheckExpression(normalized.toString());
         Matcher glob = POSTGRES_GLOB_PREDICATE.matcher(translated);
         StringBuffer globbed = new StringBuffer();
         while (glob.find()) {
