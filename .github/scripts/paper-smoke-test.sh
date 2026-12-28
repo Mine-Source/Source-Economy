@@ -100,18 +100,18 @@ timeout --signal=TERM --kill-after=15s 270s java -Xms512M -Xmx1G -jar "$SERVER_J
 SERVER_PID=$!
 
 for _ in $(seq 1 120); do
-  if grep -q "Source-Economy enabled" server.log 2>/dev/null; then
+  if grep -q "Source Economy enabled" server.log 2>/dev/null; then
     if grep -E "SEVERE.*Module .* failed to start|SEVERE.*No se pudo abrir la base de datos" server.log; then
       echo "Source-Economy logged a startup failure."
       cat server.log
       exit 1
     fi
-    if ! grep -q "Source-Economy enabled (16 modules, MC 1.21.11)" server.log; then
+    if ! grep -q "Source Economy enabled (16 modules, MC 1.21.11)" server.log; then
       echo "Source-Economy did not enable all 16 default modules on $SERVER_TYPE 1.21.11."
       cat server.log
       exit 1
     fi
-    grep -E "SQLite JDBC|Source-Economy enabled" server.log
+    grep -E "SQLite JDBC|Source Economy enabled" server.log
     echo "Source-Economy successfully enabled all 16 modules on $SERVER_TYPE 1.21.11."
 
     if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
@@ -148,7 +148,7 @@ for _ in $(seq 1 120); do
 
     printf 'eco restore %s\n' "$BACKUP" >&3
     for _ in $(seq 1 120); do
-      ENABLED_COUNT="$(grep -c 'Source-Economy enabled (16 modules, MC 1.21.11)' server.log || true)"
+      ENABLED_COUNT="$(grep -c 'Source Economy enabled (16 modules, MC 1.21.11)' server.log || true)"
       if [[ "$ENABLED_COUNT" -ge 2 ]] && grep -q 'Base de datos restaurada correctamente' server.log; then
         break
       fi
@@ -159,7 +159,7 @@ for _ in $(seq 1 120); do
       fi
       sleep 1
     done
-    ENABLED_COUNT="$(grep -c 'Source-Economy enabled (16 modules, MC 1.21.11)' server.log || true)"
+    ENABLED_COUNT="$(grep -c 'Source Economy enabled (16 modules, MC 1.21.11)' server.log || true)"
     if [[ "$ENABLED_COUNT" -lt 2 ]] || ! grep -q 'Base de datos restaurada correctamente' server.log; then
       echo "Database restore did not complete and re-enable all modules."
       cat server.log
