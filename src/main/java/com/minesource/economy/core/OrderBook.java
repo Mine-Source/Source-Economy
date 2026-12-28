@@ -196,6 +196,10 @@ public final class OrderBook {
      * with the same fixed currency scale, so comparing integer-part length, integer digits, then fraction
      * digits is exact even beyond IEEE-754 precision.
      */
+    static String exactPriceOrder(String column, boolean ascending) {
+        return exactPriceOrder(SqlDialect.SQLITE, column, ascending);
+    }
+
     static String exactPriceOrder(SqlDialect dialect, String column, boolean ascending) {
         if (column == null || !column.matches("[a-zA-Z_][a-zA-Z0-9_]*")) {
             throw new IllegalArgumentException("Unsafe price column");
