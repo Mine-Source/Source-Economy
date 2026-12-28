@@ -111,6 +111,11 @@ public final class Mailbox implements Listener {
         add(tx, owner, Inv.encode(tmpl), amount, source);
     }
 
+    /** Stores an item template with a stable operation receipt for retry-safe delivery. */
+    public static void add(Tx tx, UUID owner, ItemStack tmpl, int amount, String source, String operationId) throws SQLException {
+        add(tx, owner, Inv.encode(tmpl), amount, source, operationId);
+    }
+
     /**
      * Persists the refund in a sidecar journal before attempting SQLite. There is deliberately no
      * direct-inventory fallback: an in-memory fallback can be duplicated or lost across a crash.
