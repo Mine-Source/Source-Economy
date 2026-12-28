@@ -79,6 +79,10 @@ bot.on("end", () => {
 });
 
 bot.on("error", error => {
+  if (finished && (mode === "crash" || mode === "commit") && commandSent) {
+    // ECONNRESET is the expected client-side symptom when the test deliberately halts the server.
+    process.exit(0);
+  }
   if (!finished) fail(error.message);
 });
 
