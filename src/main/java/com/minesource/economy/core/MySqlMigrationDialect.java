@@ -582,7 +582,9 @@ final class MySqlMigrationDialect {
         if (expression == null || expression.isBlank()) {
             throw new SQLException("MySQL/MariaDB returned an empty CHECK expression.");
         }
-        String value = expression.trim().replaceAll("(?i)_utf8mb4(?=')", "");
+        String value = expression.trim()
+                .replaceAll("(?i)_utf8mb4\\\\(?=')", "")
+                .replaceAll("(?i)_utf8mb4(?=')", "");
         while (hasSingleOuterParentheses(value)) value = value.substring(1, value.length() - 1).trim();
         StringBuilder normalized = new StringBuilder(value.length());
         boolean singleQuoted = false;
@@ -962,6 +964,13 @@ final class MySqlMigrationDialect {
         String sql = planned.sql();
         Matcher trigger = TRIGGER.matcher(sql);
         if (trigger.matches()) {
+            // SQLite permits a trigger to reference a column added by a later
+            // migration; MySQL/MariaDB validate NEW.column when creating it.
+            // This historical trigger is recreated after operation_id is added.
+            if ("trg_bank_interest_runs_valid_insert".equalsIgnoreCase(trigger.group(1))
+                    && !columnExists(connection, "bank_interest_runs", "operation_id")) {
+                return MySqlMigrationJournal.ObjectState.PRESENT;
+            }
             return triggerExistsAndMatches(connection, sql)
                     ? MySqlMigrationJournal.ObjectState.PRESENT : MySqlMigrationJournal.ObjectState.ABSENT;
         }
