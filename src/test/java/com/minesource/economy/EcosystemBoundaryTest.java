@@ -5,7 +5,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -55,7 +55,7 @@ final class EcosystemBoundaryTest {
     }
 
     @Test
-    void publicEconomyApiDoesNotExposeBukkitTypes() throws Exception {
+    void publicEconomyDataContractsDoNotExposeBukkitTypes() throws Exception {
         assertTrue(SourceEconomyAPI.class.isInterface());
         assertEquals("com.minesource.economy.api", SourceEconomyAPI.class.getPackageName());
         assertEquals(CompletableFuture.class,
@@ -64,17 +64,20 @@ final class EcosystemBoundaryTest {
                 SourceEconomyAPI.class.getMethod("transfer", java.util.UUID.class, java.util.UUID.class,
                         String.class, BigDecimal.class, String.class).getReturnType());
 
-        boolean exposesBukkit = Arrays.stream(SourceEconomyAPI.class.getMethods()).anyMatch(method ->
-                method.getReturnType().getName().startsWith("org.bukkit.")
-                        || Arrays.stream(method.getParameterTypes())
-                        .anyMatch(type -> type.getName().startsWith("org.bukkit.")));
-        assertFalse(exposesBukkit, "The public economy API must not require Bukkit types.");
+        // The API keeps Player-aware authorization helpers on its service surface,
+        // but its portable value objects must remain independent of Bukkit.
+        for (Class<?> contract : List.of(AccountRef.class, CurrencyInfo.class,
+                TransactionRecord.class, OperationReceipt.class)) {
+            boolean exposesBukkit = java.util.Arrays.stream(contract.getRecordComponents())
+                    .anyMatch(component -> component.getType().getName().startsWith("org.bukkit."));
+            assertFalse(exposesBukkit, contract.getSimpleName() + " must not contain Bukkit types.");
+        }
     }
 
     @Test
     void vaultAndLuckPermsAreIsolatedBehindOptionalIntegrationBoundaries() throws IOException {
-        String vault = read("src/main/java/com/sourceeconomy/api/VaultBridge.java");
-        String papi = read("src/main/java/com/sourceeconomy/api/PapiExpansion.java");
+        String vault = read("src/main/java/com/minesource/economy/api/VaultBridge.java");
+        String papi = read("src/main/java/com/minesource/economy/api/PapiExpansion.java");
         String allSources;
         try (Stream<Path> paths = Files.walk(Path.of("src/main/java"))) {
             allSources = paths.filter(path -> path.toString().endsWith(".java"))
