@@ -1,17 +1,17 @@
 # Source Economy — validación de preproducción
 
-Esta guía documenta las validaciones automatizadas configuradas que deben estar verdes antes de etiquetar un release. Su presencia en el workflow no significa que ya se hayan ejecutado ni aprobado. No depende de que el operador tenga un servidor Minecraft propio para ejecutar las pruebas de CI: el workflow crea servidores temporales y clientes simulados.
+Esta guía registra la evidencia de validación automatizada de Source Economy v1.0.1 y separa explícitamente las capacidades aprobadas de las que siguen sin certificación. El workflow crea servidores temporales y clientes simulados; no se requiere un servidor Minecraft persistente. No depende de que el operador tenga un servidor Minecraft propio para ejecutar las pruebas de CI: el workflow crea servidores temporales y clientes simulados.
 
 ## Plataforma y alcance
 
 - Java 21.
 - Paper, Spigot y Purpur 1.21.11.
-- SQLite es el proveedor predeterminado para una sola instancia. MySQL/MariaDB son proveedores remotos opt-in; la coordinación multi-nodo SQL está implementada, pero permanece deshabilitada/no certificada hasta completar la validación real.
+- SQLite es el proveedor predeterminado para una sola instancia. MySQL/MariaDB son proveedores remotos opt-in; la coordinación multi-nodo SQL está implementada, pero permanece deshabilitada/no certificada hasta completar pruebas multi-nodo.
 - Vault, PlaceholderAPI y LuckPerms son integraciones opcionales.
 - Folia no está soportado.
 - La matriz de seis combinaciones (tres servidores × dos arquitecturas) forma parte de la validación final de Phase 7; ninguna combinación debe anunciarse como aprobada antes de que todos los jobs estén verdes.
 
-## Validaciones automatizadas configuradas (pendientes de ejecución final)
+## Validaciones ejecutadas para v1.0.1
 
 1. Compilación y pruebas Maven contra Paper API.
 2. Compilación y pruebas Maven contra Spigot API.
@@ -24,20 +24,20 @@ Esta guía documenta las validaciones automatizadas configuradas que deben estar
 9. Terminación forzada después del commit económico y antes de limpiar el diario; reinicio y verificación de que no se reembolsa dos veces.
 10. Backup y restauración SQLite en servidores temporales.
 
-## Criterios de aprobación
+## Resultados de aprobación v1.0.1
 
-- [ ] Todos los jobs del commit/tag exacto están verdes.
-- [ ] Ambos perfiles Maven (Paper y Spigot) compilan y pasan sus pruebas.
-- [ ] El JAR es reproducible byte a byte y contiene los recursos/JDBC requeridos.
-- [ ] Paper, Purpur y Spigot 1.21.11 arrancan todos los módulos.
-- [ ] Vault, PlaceholderAPI y LuckPerms pasan el probe de integración y el re-registro tras restore.
-- [ ] Las 1.000 transferencias concurrentes conservan el total exacto.
-- [ ] La operación de inventario no comprometida se reembolsa una sola vez después del crash.
-- [ ] La operación comprometida no se reembolsa después del crash.
-- [ ] Backup y restore completan correctamente.
-- [ ] La matriz ARM64 de Phase 7 está verde antes del release final.
+- [x] Todos los jobs aplicables del commit exacto `8ece4b099cddf5ccea307fae203ad81e6e668c60` terminaron correctamente.
+- [x] Ambos perfiles Maven (Paper y Spigot) compilaron y pasaron sus pruebas.
+- [x] El JAR es reproducible byte a byte y contiene los recursos/JDBC requeridos.
+- [x] Paper, Purpur y Spigot 1.21.11 arrancaron los módulos.
+- [x] Vault, PlaceholderAPI y LuckPerms pasaron los probes de integración y re-registro tras restore.
+- [x] Las 1.000 transferencias concurrentes conservaron el total exacto.
+- [x] La operación de inventario no comprometida se reembolsó una sola vez después del crash.
+- [x] La operación comprometida no se reembolsó después del crash.
+- [x] Backup y restore completaron correctamente.
+- [x] La matriz ARM64 de Phase 7 está verde.
 
-## Validación obligatoria fuera del CI genérico
+## Certificación adicional pendiente fuera del CI de v1.0.1
 
 Cuando se ejecute correctamente, el workflow genérico de Paper/Spigot/Purpur validará SQLite y el artefacto; **no certifica MySQL ni MariaDB**. Antes de habilitar un despliegue remoto, ejecutar y conservar evidencia independiente para ambos motores:
 

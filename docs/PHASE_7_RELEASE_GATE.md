@@ -1,6 +1,6 @@
 # Phase 7 — Production release gate
 
-Status: **candidate 1.0.1 is undergoing final validation; stable publication remains blocked until the exact candidate SHA passes the release workflow and is merged into main.**
+Status: **v1.0.1 was published successfully from main commit `8ece4b099cddf5ccea307fae203ad81e6e668c60` after the complete applicable CI matrix passed.** The release does not certify SQL multi-node clustering, Redis failover, or full remote-SQL production operations.
 
 Target branch: `work/phase1-p0`  
 Default branch: `main` (integration occurs only through the audited release-candidate PR)  
@@ -36,7 +36,7 @@ Required tag: `v<revision>`
 
 ## Final validation gate
 
-The following gates run against the exact candidate SHA in GitHub Actions. Only successful jobs on the final PR head qualify; earlier successful runs are not sufficient:
+The following applicable gates passed for v1.0.1 on the exact release commit. Remote SQL operational certification and multi-node cluster certification remain separate gates:
 
 1. Paper and Spigot API Maven profiles, tests, shaded-JAR contents and reproducibility.
 2. Paper, Purpur and Spigot 1.21.11 on x86_64 and ARM64 (all six matrix jobs).
@@ -46,7 +46,7 @@ The following gates run against the exact candidate SHA in GitHub Actions. Only 
 6. If cluster mode is intended for release: at least two SQL-backed nodes, duplicate identity, heartbeat loss, leases, fencing, outbox recovery, node restart and Redis interruption.
 7. Verify the final downloaded JAR and SHA-256 from the GitHub Release, plus rollback procedure and release notes.
 
-The SQL multi-node cluster/Redis tests remain excluded and uncertified. Do not claim support for those modes. The release remains blocked until the current exact candidate SHA passes all applicable CI jobs, is merged into `main` with the `[release]` marker, and the post-merge Build & Release workflow succeeds.
+The SQL multi-node cluster/Redis tests remain excluded and uncertified. Do not claim support for those modes. The v1.0.1 release is published; any future enablement of these capabilities requires a separate validated release.
 
 ## Release candidate audit
 

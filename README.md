@@ -4,7 +4,7 @@
 
 [Español](README.md) | [English](README.en.md)
 
-**Source Economy** es un plugin de economía avanzada desarrollado por **Mine Source** para **Paper, Spigot y Purpur 1.21.11** con Java 21. Un solo JAR, sin NMS y sin panel web: **todo se administra dentro del juego** con menús (`/eco`). SQLite es el proveedor predeterminado y local. MySQL/MariaDB (MySQL 8.0.17+, MariaDB 10.8+) están disponibles como proveedores remotos opt-in para una economía compartida; la validación final en servidores reales sigue pendiente. Cambiar de SQLite a SQL remoto no copia automáticamente los datos existentes; realiza una migración de datos separada.
+**Source Economy** es un plugin de economía avanzada desarrollado por **Mine Source** para **Paper, Spigot y Purpur 1.21.11** con Java 21. Un solo JAR, sin NMS y sin panel web: **todo se administra dentro del juego** con menús (`/eco`). SQLite es el proveedor predeterminado y local. MySQL/MariaDB (MySQL 8.0.17+, MariaDB 10.8+) están disponibles como proveedores remotos opt-in; sus pruebas de integración de migraciones pasaron en CI, pero la certificación operativa completa (TLS, privilegios mínimos, recuperación exhaustiva y carga sostenida) sigue pendiente. Cambiar de SQLite a SQL remoto no copia automáticamente los datos existentes; realiza una migración de datos separada.
 
 Incluye: economía multimoneda, tienda, mercados personalizados, casa de subastas, bazaar, comerciantes para NPCs, intercambio entre jugadores, tiendas de jugadores, banco, bolsa de valores, empresas, tesorería e impuestos, y analítica. Se integra con **Vault** (opcional).
 
@@ -33,7 +33,7 @@ Incluye: economía multimoneda, tienda, mercados personalizados, casa de subasta
 
 Al actualizar el JAR, **tus datos y tu configuración se conservan**: las claves nuevas se añaden solas a `config.yml` y `messages.yml` sin pisar tus valores, y la base de datos se migra con backup previo.
 
-Plataformas objetivo (validación final pendiente): Paper, Spigot o Purpur 1.21.11 y Java 21. Folia no está soportado. El controlador SQLite JDBC se incluye dentro del JAR. Vault, PlaceholderAPI y LuckPerms son integraciones opcionales. SQLite usa WAL y `synchronous: FULL` por defecto. Consulta la [matriz de compatibilidad](docs/ECOSYSTEM-COMPATIBILITY.md).
+Plataformas validadas en CI para v1.0.1: Paper, Spigot y Purpur 1.21.11, Java 21, x86_64 y ARM64. Folia no está soportado. El controlador SQLite JDBC se incluye dentro del JAR. Vault, PlaceholderAPI y LuckPerms son integraciones opcionales. SQLite usa WAL y `synchronous: FULL` por defecto. Consulta la [matriz de compatibilidad](docs/ECOSYSTEM-COMPATIBILITY.md).
 
 ---
 
@@ -47,7 +47,7 @@ Plataformas objetivo (validación final pendiente): Paper, Spigot o Purpur 1.21.
 
 **Comisiones e impuestos.** Muchas operaciones (ventas, subastas, bazaar, bolsa, tiendas de jugadores, transferencias) cobran una comisión y/o un impuesto progresivo. Todo lo cobrado va a la **tesorería**.
 
-**Buzón (`/mailbox`).** Las entregas pendientes se registran en SQLite junto con la operación económica. Las retiradas de objetos usan diarios durables, tokens de operación y recibos idempotentes. Tras un cierre abrupto, al volver a entrar el jugador el sistema reconcilia las operaciones no confirmadas y confirmadas: reembolsa una retirada no comprometida una sola vez y no duplica una retirada ya comprometida. El workflow de CI está configurado para validar esta ruta mediante terminación forzada del proceso y reinicio real del servidor; la ejecución final sigue pendiente.
+**Buzón (`/mailbox`).** Las entregas pendientes se registran en SQLite junto con la operación económica. Las retiradas de objetos usan diarios durables, tokens de operación y recibos idempotentes. Tras un cierre abrupto, al volver a entrar el jugador el sistema reconcilia las operaciones no confirmadas y confirmadas: reembolsa una retirada no comprometida una sola vez y no duplica una retirada ya comprometida. El workflow de CI está configurado para validar esta ruta mediante terminación forzada del proceso y reinicio real del servidor; la ejecución de v1.0.1 pasó en staging automatizado.
 
 **Menús.** Todos los menús tienen paginación, búsqueda (cuando aplica), botón de volver y cerrar, y confirmación en acciones destructivas. Los valores se editan escribiendo en el chat (se puede cancelar).
 

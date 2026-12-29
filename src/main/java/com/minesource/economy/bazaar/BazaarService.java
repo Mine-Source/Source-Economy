@@ -139,18 +139,63 @@ public final class BazaarService {
                 rs -> new Product(rs.getString("id"), rs.getString("name"), rs.getString("material"), rs.getString("category"), rs.getString("currency"), rs.getInt("active") == 1, rs.getString("item_data"))));
     }
 
+    /**
+     * Loads market summaries in bounded batches instead of issuing three queries per product.
+     * This keeps GUI refresh query count proportional to batch count, not catalog size.
+     */
     public CompletableFuture<List<Info>> infos() {
         return pl.db().read(tx -> {
-            List<Info> out = new ArrayList<>();
-            List<Product> ps = Sql.list(tx, "SELECT * FROM bazaar_products WHERE active=1 ORDER BY name",
+            List<Product> products = Sql.list(tx, "SELECT * FROM bazaar_products WHERE active=1 ORDER BY name",
                     rs -> new Product(rs.getString("id"), rs.getString("name"), rs.getString("material"), rs.getString("category"), rs.getString("currency"), true, rs.getString("item_data")));
-            for (Product p : ps) {
-                List<Level> a = book.levels(tx, p.id(), "SELL", 1);
-                List<Level> b = book.levels(tx, p.id(), "BUY", 1);
-                out.add(new Info(p, a.isEmpty() ? null : a.get(0).price(), b.isEmpty() ? null : b.get(0).price(), last(tx, p.id())));
+            if (products.isEmpty()) return List.of();
+
+            Map<String, BigDecimal> asks = new java.util.HashMap<>();
+            Map<String, BigDecimal> bids = new java.util.HashMap<>();
+            Map<String, BigDecimal> lastPrices = new java.util.HashMap<>();
+            final int batchSize = 400; // safely below SQLite's historical 999 bind-parameter limit
+            for (int offset = 0; offset < products.size(); offset += batchSize) {
+                List<Product> batch = products.subList(offset, Math.min(products.size(), offset + batchSize));
+                List<String> ids = batch.stream().map(Product::id).toList();
+                String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+                Object[] args = ids.toArray();
+
+                String levelsSql = "SELECT product,price FROM bazaar_orders WHERE state='OPEN' AND side=? AND product IN ("
+                        + placeholders + ") GROUP BY product,price";
+                List<String[]> sellLevels = Sql.list(tx, levelsSql,
+                        rs -> new String[]{rs.getString("product"), rs.getString("price")}, prepend("SELL", args));
+                for (String[] row : sellLevels) {
+                    BigDecimal price = new BigDecimal(row[1]);
+                    asks.merge(row[0], price, (left, right) -> left.compareTo(right) <= 0 ? left : right);
+                }
+                List<String[]> buyLevels = Sql.list(tx, levelsSql,
+                        rs -> new String[]{rs.getString("product"), rs.getString("price")}, prepend("BUY", args));
+                for (String[] row : buyLevels) {
+                    BigDecimal price = new BigDecimal(row[1]);
+                    bids.merge(row[0], price, (left, right) -> left.compareTo(right) >= 0 ? left : right);
+                }
+
+                String latestSql = "SELECT t.product,t.price FROM bazaar_trades t JOIN "
+                        + "(SELECT product,MAX(id) AS latest_id FROM bazaar_trades WHERE product IN ("
+                        + placeholders + ") GROUP BY product) latest ON latest.latest_id=t.id";
+                for (String[] row : Sql.list(tx, latestSql,
+                        rs -> new String[]{rs.getString("product"), rs.getString("price")}, args)) {
+                    lastPrices.put(row[0], new BigDecimal(row[1]));
+                }
+            }
+
+            List<Info> out = new ArrayList<>(products.size());
+            for (Product product : products) {
+                out.add(new Info(product, asks.get(product.id()), bids.get(product.id()), lastPrices.get(product.id())));
             }
             return out;
         });
+    }
+
+    private static Object[] prepend(Object first, Object[] rest) {
+        Object[] values = new Object[rest.length + 1];
+        values[0] = first;
+        System.arraycopy(rest, 0, values, 1, rest.length);
+        return values;
     }
 
     private BigDecimal last(Tx tx, String product) throws SQLException {
