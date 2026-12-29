@@ -1,6 +1,7 @@
 package com.minesource.economy.core;
 
 import java.io.File;
+import java.net.URL;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.SQLException;
@@ -13,6 +14,12 @@ final class SQLiteStorageBackend implements StorageBackend {
 
     SQLiteStorageBackend(ClassLoader loader) throws Exception {
         Class<?> type = Class.forName("org.sqlite.JDBC", true, loader);
+        URL pluginJar = SQLiteStorageBackend.class.getProtectionDomain().getCodeSource().getLocation();
+        URL driverSource = type.getProtectionDomain().getCodeSource() == null
+                ? null : type.getProtectionDomain().getCodeSource().getLocation();
+        if (driverSource == null || !pluginJar.toURI().normalize().equals(driverSource.toURI().normalize())) {
+            throw new IllegalStateException("The SQLite JDBC driver was not loaded from the Source Economy plugin JAR; refusing to use a server-provided driver.");
+        }
         this.driver = (Driver) type.getDeclaredConstructor().newInstance();
     }
 
