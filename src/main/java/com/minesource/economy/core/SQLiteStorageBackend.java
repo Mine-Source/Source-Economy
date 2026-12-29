@@ -28,7 +28,7 @@ final class SQLiteStorageBackend implements StorageBackend {
                 throw new IllegalStateException("The SQLite JDBC driver was not loaded from the Source Economy plugin JAR; refusing to use a server-provided driver.");
             }
             this.driver = (Driver) type.getDeclaredConstructor().newInstance();
-        } catch (Throwable failure) {
+        } catch (Exception | Error failure) {
             try { driverClassLoader.close(); } catch (IOException closeFailure) { failure.addSuppressed(closeFailure); }
             throw failure;
         }
