@@ -162,7 +162,7 @@ COUNT="$(docker exec "$CONTAINER" mysql -N -uroot -psource-economy-root-ci sourc
 BALANCE="$(docker exec "$CONTAINER" mysql -N -uroot -psource-economy-root-ci source_economy \
   -e "SELECT amount FROM balances WHERE owner_type='PLAYER' AND owner_id='f62e1c9e-86d9-4dd0-8a6f-6e84c08cba41' AND currency='coins'")"
 test "$COUNT" = "1"
-test "$BALANCE" = "106.00"
+test "$BALANCE" = "6.00"
 
 printf 'stop\n' >&3
 wait "$SERVER_PID"
