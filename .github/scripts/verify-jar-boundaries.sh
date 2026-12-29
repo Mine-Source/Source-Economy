@@ -4,14 +4,14 @@ set -euo pipefail
 JAR="$(realpath "${1:?Usage: verify-jar-boundaries.sh path/to/Source-Economy.jar}")"
 CONTENTS="$(jar tf "$JAR")"
 
-for required in plugin.yml config.yml messages.yml org/sqlite/JDBC.class org/sqlite/core/NativeDB.class META-INF/services/java.sql.Driver; do
+for required in plugin.yml config.yml messages.yml com/minesource/economy/lib/sqlite/JDBC.class com/minesource/economy/lib/sqlite/core/NativeDB.class META-INF/services/java.sql.Driver; do
   if ! grep -Fqx "$required" <<< "$CONTENTS"; then
     echo "Required JAR entry missing: $required"
     exit 1
   fi
 done
 
-if ! grep -Eq '^org/sqlite/native/.+\.(so|dll|dylib)$' <<< "$CONTENTS"; then
+if ! grep -Eq '^com/minesource/economy/lib/sqlite/native/.+\.(so|dll|dylib)$' <<< "$CONTENTS"; then
   echo "SQLite JDBC native libraries are missing from the distributable JAR."
   exit 1
 fi
