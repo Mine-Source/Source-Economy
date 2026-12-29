@@ -55,8 +55,12 @@ for _ in $(seq 1 90); do
 done
 if [[ "$DB_READY" != "true" ]]; then docker logs "$CONTAINER"; exit 1; fi
 if [[ "$PROVIDER" == "mysql" ]]; then
+  # MySQL 8.0.17 defaults to caching_sha2_password, which requires TLS or
+  # explicit RSA public-key retrieval. This restart probe intentionally tests
+  # the non-TLS transport path, so use the legacy auth plugin only for its
+  # disposable CI account; production connections keep public-key retrieval off.
   docker exec "$CONTAINER" mysql -uroot -psource-economy-root-ci \
-    -e "SET GLOBAL log_bin_trust_function_creators=1" >/dev/null
+    -e "DROP USER IF EXISTS 'source_economy_app'@'%'; CREATE USER 'source_economy_app'@'%' IDENTIFIED WITH mysql_native_password BY 'source-economy-app-ci'; GRANT ALL PRIVILEGES ON source_economy.* TO 'source_economy_app'@'%'; SET GLOBAL log_bin_trust_function_creators=1" >/dev/null
 fi
 
 USER_AGENT="Source-Economy-CI/1.0"
