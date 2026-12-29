@@ -148,6 +148,8 @@ jobs:
           MYSQL_ROOT_PASSWORD: source-economy-ci
           MYSQL_ROOT_HOST: '%'
           MYSQL_DATABASE: source_economy
+          MYSQL_USER: source_economy_app
+          MYSQL_PASSWORD: source-economy-app-ci
         ports:
           - 3306:3306
         options: >-
@@ -182,11 +184,12 @@ jobs:
       - name: Run real MySQL and MariaDB migration tests
         env:
           MYSQL_JDBC_URL: jdbc:mysql://127.0.0.1:3306/source_economy?sslMode=DISABLED&allowPublicKeyRetrieval=true
-          MYSQL_USER: root
-          MYSQL_PASSWORD: source-economy-ci
+          MYSQL_USER: source_economy_app
+          MYSQL_PASSWORD: source-economy-app-ci
           MARIADB_JDBC_URL: jdbc:mariadb://127.0.0.1:3307/source_economy?sslMode=disable
-          MARIADB_USER: root
-          MARIADB_PASSWORD: source-economy-ci
+          MARIADB_USER: source_economy_app
+          MARIADB_PASSWORD: source-economy-app-ci
+          REQUIRE_SCOPED_SQL_USER: "true"
         run: mvn -B -ntp -Dtest=RemoteSqlIntegrationTest test
 
   platform-matrix:
