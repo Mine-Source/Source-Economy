@@ -17,7 +17,7 @@ if ! grep -Eq '^com/minesource/economy/lib/sqlite/native/.+\.(so|dll|dylib)$' <<
 fi
 
 SERVICES="$(unzip -p "$JAR" META-INF/services/java.sql.Driver)"
-grep -qx 'org.sqlite.JDBC' <<< "$SERVICES"
+grep -qx 'com.minesource.economy.lib.sqlite.JDBC' <<< "$SERVICES"
 
 for forbidden in \
   'org/bukkit/' \
