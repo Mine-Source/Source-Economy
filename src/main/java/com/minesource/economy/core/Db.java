@@ -727,13 +727,20 @@ public final class Db {
                     + "); se omite el cierre concurrente de la conexión.");
             return;
         }
-        if (conn == null) return;
-        try {
-            if (backend != null) backend.checkpoint(conn);
-        } catch (SQLException e) {
-            plugin.getLogger().log(Level.WARNING, "Storage checkpoint failed", e);
+        if (conn != null) {
+            try {
+                if (backend != null) backend.checkpoint(conn);
+            } catch (SQLException e) {
+                plugin.getLogger().log(Level.WARNING, "Storage checkpoint failed", e);
+            }
+            try { conn.close(); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "Closing database failed", e); }
+            conn = null;
         }
-        try { conn.close(); } catch (SQLException e) { plugin.getLogger().log(Level.WARNING, "Closing database failed", e); }
-        conn = null;
+        StorageBackend current = backend;
+        backend = null;
+        if (current != null) {
+            try { current.close(); }
+            catch (Exception e) { plugin.getLogger().log(Level.WARNING, "Closing storage provider resources failed", e); }
+        }
     }
 }
