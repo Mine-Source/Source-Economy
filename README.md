@@ -328,7 +328,7 @@ El nombre técnico, el paquete Java, la API pública, los permisos y los placeho
 
 ## Preproducción
 
-El workflow de CI está configurado para compilar contra Paper y Spigot, arrancar Paper/Purpur/Spigot 1.21.11, probar integración con Vault/PlaceholderAPI/LuckPerms, ejecutar 1.000 transferencias concurrentes y probar crash/restart de operaciones de inventario; todo sigue pendiente de ejecución final. Consulta la [Guía de preproducción](docs/PRE-PRODUCTION.md) y la [matriz de compatibilidad](docs/ECOSYSTEM-COMPATIBILITY.md). La CI no simula cada interacción de cada menú ni certifica plugins externos distintos de los indicados.
+La línea v1.0.1 ya pasó su matriz de validación. La candidatura v1.0.2 añade optimizaciones del Bazaar y debe volver a pasar el workflow completo en el SHA final de main antes de publicarse. La evidencia disponible y los límites de certificación están en la [Guía de preproducción](docs/PRE-PRODUCTION.md) y la [matriz de compatibilidad](docs/ECOSYSTEM-COMPATIBILITY.md). La CI no simula cada interacción de cada menú ni certifica plugins externos distintos de los indicados.
 
 ## Compilar y publicar
 
@@ -338,7 +338,7 @@ mvn -B clean verify
 
 El JAR queda en `target/SourceEconomy-<versión>.jar`.
 
-El workflow de GitHub Actions está configurado para ejecutar pruebas unitarias con perfiles Paper y Spigot, comparar dos builds byte a byte para verificar reproducibilidad, arrancar Paper/Purpur/Spigot 1.21.11, probar Vault/PlaceholderAPI/LuckPerms y ejecutar staging de concurrencia y crash recovery; estos resultados aún no están certificados. En pull requests sube el JAR validado como artefacto. La publicación oficial ocurre únicamente con una etiqueta que coincida con la revisión Maven (por ejemplo, revisión 1.0.0 y tag v1.0.0).
+El workflow de GitHub Actions ejecuta pruebas unitarias con perfiles Paper y Spigot, builds reproducibles, servidores Paper/Purpur/Spigot 1.21.11, integraciones Vault/PlaceholderAPI/LuckPerms y staging de concurrencia y crash recovery. En pull requests sube el JAR validado como artefacto. La publicación oficial se dispara al integrar en main un PR marcado con `[release]`: solo después de que el Build & Release del SHA exacto termine correctamente, el publicador verifica el JAR y su SHA-256 y crea `v<revision>` desde ese commit. La candidatura actual es v1.0.2; clustering SQL/Redis sigue sin certificación.
 
 ## Documentación completa
 

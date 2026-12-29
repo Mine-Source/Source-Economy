@@ -1,11 +1,19 @@
 # Phase 7 — Production release gate
 
-Status: **v1.0.1 was published successfully from main commit `8ece4b099cddf5ccea307fae203ad81e6e668c60` after the complete applicable CI matrix passed.** The release does not certify SQL multi-node clustering, Redis failover, or full remote-SQL production operations.
+Status: **v1.0.1 was published from main. v1.0.2 is the current release candidate**, containing the Bazaar batching and latest-trade index changes. The candidate must pass the complete applicable CI matrix on its exact main SHA before the automated publisher creates the release. Neither release certifies SQL multi-node clustering, Redis failover, or full remote-SQL production operations.
 
-Target branch: `work/phase1-p0`  
+Target branch: `main`  
 Default branch: `main` (integration occurs only through the audited release-candidate PR)  
 Release source of truth: Maven `<revision>` in `pom.xml`  
 Required tag: `v<revision>`
+
+## v1.0.2 candidate evidence
+
+- PR #41 batches Bazaar ask, bid, and latest-trade reads, reducing the query count from `1+3N` to `1+3*ceil(N/400)`.
+- PR #42 adds the SQLite `(product,id)` index for latest-trade lookup and a migration/query-plan regression test.
+- Post-merge workflow run [52506540787](https://github.com/Mine-Source/Source-Economy/actions/runs/52506540787) passed for main SHA `e15898a502dfd4d8ce370b8efa4ca247251832d8`, including MySQL/MariaDB integration, compile/validation, and all six Paper/Purpur/Spigot architecture jobs.
+- The release candidate PR must still pass CI on its final exact SHA. The release workflow publishes only from that successful main run.
+- After successful publication, the release workflow runs the audited branch-cleanup allowlist. It preserves tags/releases and refuses to delete a branch backing an open PR; the script fails if any unlisted branch remains.
 
 ## Implemented release protections
 

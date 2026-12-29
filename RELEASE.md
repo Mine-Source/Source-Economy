@@ -24,14 +24,16 @@ For the normal release path, merge the audited release PR with a title beginning
 
 Manual annotated tags are still supported for emergency releases. Push only a reviewed commit already reachable from `main`:
 
-    git tag -a v1.0.1 -m "Source Economy v1.0.1"
-    git push origin v1.0.1
+    VERSION="$(grep -o '<revision>[^<]*</revision>' pom.xml | head -n 1 | sed 's/<[^>]*>//g')"
+    git tag -a "v$VERSION" -m "Source Economy v$VERSION"
+    git push origin "v$VERSION"
 
 The tag-triggered Build & Release workflow independently enforces main ancestry, exact version matching, full CI success and checksum verification. Do not upload a manually built JAR as the official release artifact.
 
 ## After publication
 
-- Confirm the GitHub Release contains exactly SourceEconomy-1.0.1.jar.
-- Verify the release download and SHA-256 digest.
+- Confirm the GitHub Release contains exactly `SourceEconomy-<revision>.jar` and its `.sha256` checksum.
+- Verify the release download and SHA-256 digest from the published asset.
 - Keep the matching source tag, changelog, and CI artifact.
+- The release publisher runs the audited branch-cleanup allowlist only after successful publication; it preserves tags/releases and skips branches with open PRs.
 - Do not retag or replace a published release; issue a new PATCH version for corrections.
