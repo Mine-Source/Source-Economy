@@ -1788,7 +1788,7 @@ final class MySqlMigrationDialect {
         }
     }
 
-    private static String showCreateDefault(Connection connection, String table, String column, String type)
+    static String showCreateDefault(Connection connection, String table, String column, String type)
             throws SQLException {
         String tableName = table;
         if (!tableName.matches("[A-Za-z_][A-Za-z0-9_]*")
