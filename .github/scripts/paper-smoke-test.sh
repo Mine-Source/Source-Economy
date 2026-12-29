@@ -133,8 +133,14 @@ for _ in $(seq 1 120); do
         cat server.log
         exit 1
       fi
+      if [[ "${REQUIRE_SQLITE_CONFLICT:-false}" == "true" ]] &&
+          ! grep -q 'Detected server-shared SQLite JDBC from .*SQLiteConflictProbe.jar' server.log; then
+        echo "The Spigot classloader did not expose the deliberately conflicting SQLite class to the test."
+        cat server.log
+        exit 1
+      fi
       if ! grep -q 'SQLite JDBC 3.55 loaded from Source Economy JAR via isolated child-first classloader' server.log; then
-        echo "Source Economy did not load its own SQLite driver despite the server-global collision."
+        echo "Source Economy did not load its own SQLite driver through the isolated child-first classloader."
         cat server.log
         exit 1
       fi
