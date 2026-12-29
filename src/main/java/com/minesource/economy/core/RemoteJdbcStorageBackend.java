@@ -906,6 +906,14 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 }
                 String expectedDefault = normalizeMySqlDefault(definition.defaultExpression(), definition.type());
                 String actualDefault = normalizeMySqlDefault(found.defaultExpression(), definition.type());
+                if (actualDefault.isEmpty() && !expectedDefault.isEmpty()
+                        && "text".equalsIgnoreCase(definition.type())) {
+                    // MySQL 8.0.13+ stores TEXT defaults as expressions. On
+                    // MySQL 8.0.17 COLUMN_DEFAULT may be NULL even though the
+                    // default is present in the authoritative CREATE TABLE DDL.
+                    actualDefault = MySqlMigrationDialect.showCreateDefault(
+                            connection, table.getKey(), column.getKey(), definition.type());
+                }
                 if (!expectedDefault.equals(actualDefault)) {
                     throw new SQLException(id() + " has incompatible default for "
                             + table.getKey() + "." + column.getKey() + ": expected "
