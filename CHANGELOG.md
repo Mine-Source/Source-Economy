@@ -2,10 +2,18 @@
 
 All notable Source Economy changes are recorded here.
 
-## [Unreleased]
+## [1.0.1] — 2026-12-29
 
 ### Fixed
-- Reject MySQL 8.0.16 and older; the remote provider now consistently enforces the documented MySQL 8.0.17 minimum required by the migration dialect.
+- Relocate the bundled SQLite JDBC driver into the Source Economy namespace so a server-provided SQLite driver cannot shadow the plugin's pinned implementation.
+- Keep SQLite JDBC service metadata and native libraries inside the relocated package.
+- Reject MySQL 8.0.16 and older; the remote provider consistently enforces the documented MySQL 8.0.17 minimum.
+
+### Validation scope
+- Paper, Purpur and Spigot 1.21.11 runtime smoke tests and x86_64/ARM64 CI matrix.
+- MySQL 8.0.17 and MariaDB 10.8 integration tests.
+- SQLite ledger/mailbox crash-recovery staging.
+- SQL multi-node cluster and Redis failover remain disabled and uncertified.
 
 ## [1.0.0] — 2026-12-15
 
