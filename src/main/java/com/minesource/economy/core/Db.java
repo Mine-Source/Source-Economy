@@ -378,7 +378,16 @@ public final class Db {
 
     private Connection readConnection() throws SQLException {
         Connection current = threadReadConnection.get();
-        if (current != null && !current.isClosed()) return current;
+        if (current != null) {
+            try {
+                if (!current.isClosed()) return current;
+            } catch (SQLException ignored) {
+                // A stale socket can make even isClosed() unreliable; evict it below.
+            }
+            threadReadConnection.remove();
+            readConnections.remove(current);
+            try { current.close(); } catch (SQLException ignored) {}
+        }
         java.sql.Driver driver = jdbcDriver;
         String url = jdbcUrl;
         if (driver == null || url == null) throw new SQLException("Database read pool is not initialized");
@@ -399,28 +408,35 @@ public final class Db {
     private <T> void runRead(SqlFn<T> fn, CompletableFuture<T> future, long queuedAt) {
         long startedAt = System.nanoTime();
         updateAverage(readQueueWaitNanos, startedAt - queuedAt);
-        Connection connection = null;
-        try {
-            connection = readConnection();
-            connection.setAutoCommit(false);
-            T result = fn.apply(new Tx(connection, backend.dialect()));
-            connection.commit();
-            connection.setAutoCommit(true);
-            future.complete(result);
-        } catch (Throwable failure) {
-            if (connection != null) {
-                try { connection.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
-                // Evict a connection after any failed read transaction. Its transaction/session
-                // state is no longer trusted, and close must not be preceded by auto-commit=true.
-                try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
-                readConnections.remove(connection);
-                threadReadConnection.remove();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            Connection connection = null;
+            try {
+                connection = readConnection();
+                connection.setAutoCommit(false);
+                T result = fn.apply(new Tx(connection, backend.dialect()));
+                connection.commit();
+                connection.setAutoCommit(true);
+                future.complete(result);
+                return;
+            } catch (Throwable failure) {
+                if (connection != null) {
+                    try { connection.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
+                    // A failed read transaction is safe to retry once only when its
+                    // physical transport failed. Always evict the possibly stale session.
+                    try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
+                    readConnections.remove(connection);
+                    if (threadReadConnection.get() == connection) threadReadConnection.remove();
+                }
+                if (attempt == 0 && isConnectionFailure(failure)) {
+                    continue;
+                }
+                future.completeExceptionally(failure);
+                if (!(failure instanceof EcoException)) {
+                    plugin.getLogger().log(Level.WARNING, "Read-only database query failed", failure);
+                }
+                rethrowError(failure);
+                return;
             }
-            future.completeExceptionally(failure);
-            if (!(failure instanceof EcoException)) plugin.getLogger().log(Level.WARNING, "Read-only database query failed", failure);
-            rethrowError(failure);
-        } finally {
-            updateAverage(readExecutionNanos, System.nanoTime() - startedAt);
         }
     }
 
