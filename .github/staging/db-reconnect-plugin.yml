@@ -1,0 +1,9 @@
+name: DbReconnectProbe
+version: 1.0.0
+main: com.minesource.economy.staging.DbReconnectProbe
+api-version: '1.21'
+depend: [SourceEconomy]
+commands:
+  dbprobe:
+    description: CI-only remote database writer recovery probe
+    usage: /dbprobe <seed|outage|recover>
