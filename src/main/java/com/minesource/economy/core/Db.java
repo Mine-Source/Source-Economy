@@ -606,7 +606,9 @@ public final class Db {
 
     private static boolean isConnectionFailure(Throwable failure) {
         for (Throwable current = failure; current != null; current = current.getCause()) {
-            if (current instanceof java.sql.SQLRecoverableException) return true;
+            if (current instanceof java.sql.SQLRecoverableException
+                    || current instanceof java.sql.SQLNonTransientConnectionException
+                    || current instanceof java.sql.SQLTransientConnectionException) return true;
             if (current instanceof SQLException sql) {
                 for (SQLException item = sql; item != null; item = item.getNextException()) {
                     String state = item.getSQLState();
