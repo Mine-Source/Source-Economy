@@ -1796,8 +1796,15 @@ final class MySqlMigrationDialect {
              ResultSet result = statement.executeQuery("SHOW CREATE TABLE " + tableName)) {
             if (!result.next()) return "";
             String ddl = result.getString(2);
+            // The migration maps SQLite TEXT to LONGTEXT (or bounded VARCHAR for
+            // indexed columns). MySQL 8.0.13+ stores expression defaults for TEXT
+            // as DEFAULT_GENERATED and may return NULL from COLUMN_DEFAULT; match
+            // the actual MySQL type family rather than the SQLite source type.
+            String mysqlType = "text".equalsIgnoreCase(type)
+                    ? "(?:TINYTEXT|TEXT|MEDIUMTEXT|LONGTEXT|VARCHAR\\s*\\(\\d+\\))"
+                    : Pattern.quote(type);
             Pattern definition = Pattern.compile("(?is)(?:`" + Pattern.quote(column) + "`|\\b"
-                    + Pattern.quote(column) + "\\b)\\s+" + Pattern.quote(type)
+                    + Pattern.quote(column) + "\\b)\\s+" + mysqlType
                     + "\\b[^,]*?\\bDEFAULT\\s+(\\([^)]*\\)|'(?:''|[^'])*'|[A-Za-z0-9_]+)");
             Matcher match = definition.matcher(ddl);
             return match.find() ? normalizeMySqlDefault(match.group(1), type) : "";
