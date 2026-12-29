@@ -85,7 +85,6 @@ if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
   mkdir -p "$TMP_DIR/sqlite-conflict-classes"
   SQLITE_PROBE_CP="$(find "$HOME/.m2/repository" -type f -name '*.jar' ! -path '*/org/xerial/sqlite-jdbc/*' ! -path '*/org/spigotmc/spigot-api/*' -print | paste -sd: -)"
   javac --release 21 -cp "$SQLITE_PROBE_CP" -d "$TMP_DIR/sqlite-conflict-classes" \
-    "$GITHUB_WORKSPACE/.github/compat/sqlite-conflict/JDBC.java" \
     "$GITHUB_WORKSPACE/.github/compat/sqlite-conflict/ConflictProbe.java"
   cp "$GITHUB_WORKSPACE/.github/compat/sqlite-conflict/plugin.yml" "$TMP_DIR/sqlite-conflict-classes/plugin.yml"
   jar --create --file "$TMP_DIR/plugins/SQLiteConflictProbe.jar" -C "$TMP_DIR/sqlite-conflict-classes" .
@@ -134,8 +133,8 @@ for _ in $(seq 1 120); do
         exit 1
       fi
       if [[ "${REQUIRE_SQLITE_CONFLICT:-false}" == "true" ]] &&
-          ! grep -q 'Detected server-shared SQLite JDBC from .*SQLiteConflictProbe.jar' server.log; then
-        echo "The Spigot classloader did not expose the deliberately conflicting SQLite class to the test."
+          ! grep -q 'Detected server-shared SQLite JDBC from .*sqlite-jdbc.*; using an isolated copy from the Source Economy JAR' server.log; then
+        echo "Spigot did not expose its server-provided SQLite JDBC class before Source Economy loaded."
         cat server.log
         exit 1
       fi
