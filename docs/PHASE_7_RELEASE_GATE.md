@@ -15,7 +15,7 @@ Required tag: `v<revision>`
 - Publishing depends on successful completion of both the build job and the six-way platform matrix.
 - The release job downloads the artifact produced by the validated build and verifies its SHA-256 checksum before publishing.
 - The release command uses `--verify-tag`, checks the tag against the Maven revision again, and leaves an existing release unchanged.
-- The JAR boundary script requires plugin resources, relocated SQLite JDBC core classes, bundled native libraries and its JDBC service registration; it rejects shaded Bukkit/server APIs, optional integration APIs, test classes and staging classes.
+- The JAR boundary script requires plugin resources, SQLite JDBC core classes loaded from the plugin JAR, bundled native libraries and its JDBC service registration; it rejects shaded Bukkit/server APIs, optional integration APIs, test classes and staging classes.
 - The platform matrix covers Paper, Purpur and Spigot 1.21.11 on x86_64 and ARM64. Its jobs remain a release blocker until every combination reports success.
 
 ## Static review corrections in this continuation
