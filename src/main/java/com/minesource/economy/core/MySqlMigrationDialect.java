@@ -1810,7 +1810,11 @@ final class MySqlMigrationDialect {
                     + Pattern.quote(column) + "\\b)\\s+" + mysqlType
                     + "\\b[^,]*?\\bDEFAULT\\s+(\\([^)]*\\)|(?:_[A-Za-z0-9]+)?'(?:''|[^'])*'|[A-Za-z0-9_]+)");
             Matcher match = definition.matcher(ddl);
-            return match.find() ? normalizeMySqlDefault(match.group(1), type) : "";
+            if (!match.find()) {
+                throw new SQLException("Could not read MySQL/MariaDB default for " + table + "." + column
+                        + " from SHOW CREATE TABLE; expected type=" + type + ", DDL=" + ddl);
+            }
+            return normalizeMySqlDefault(match.group(1), type);
         }
     }
 
