@@ -1,6 +1,6 @@
 # Source Economy — validación de preproducción
 
-Esta guía registra la evidencia de validación automatizada de Source Economy v1.0.1 y separa explícitamente las capacidades aprobadas de las que siguen sin certificación. El workflow crea servidores temporales y clientes simulados; no se requiere un servidor Minecraft persistente. No depende de que el operador tenga un servidor Minecraft propio para ejecutar las pruebas de CI: el workflow crea servidores temporales y clientes simulados.
+Esta guía conserva la evidencia de validación automatizada de Source Economy v1.0.1 y añade la validación posterior de los cambios Bazaar que forman la candidatura v1.0.2. Separa explícitamente las capacidades aprobadas de las que siguen sin certificación. El workflow crea servidores temporales y clientes simulados; no se requiere un servidor Minecraft persistente. No depende de que el operador tenga un servidor Minecraft propio para ejecutar las pruebas de CI: el workflow crea servidores temporales y clientes simulados.
 
 ## Plataforma y alcance
 
@@ -48,6 +48,18 @@ representa una garantía de rendimiento en MySQL/MariaDB o servidores reales.
 - [x] La operación comprometida no se reembolsó después del crash.
 - [x] Backup y restore completaron correctamente.
 - [x] La matriz ARM64 de Phase 7 está verde.
+
+## Evidencia adicional de la candidatura v1.0.2
+
+El workflow post-merge [52506540787](https://github.com/Mine-Source/Source-Economy/actions/runs/52506540787) terminó en `success` para el SHA exacto `e15898a502dfd4d8ce370b8efa4ca247251832d8` de `main`.
+
+- MySQL 8.0.17 y MariaDB 10.8: integración y migraciones, sin fallos.
+- Compilación y validación: completadas.
+- Paper, Purpur y Spigot 1.21.11: las seis combinaciones x86_64/ARM64 pasaron.
+- Publicación de release omitida en ese run porque el commit no llevaba el marcador `[release]`; no es un fallo.
+- PR #41 y PR #42 añadieron el batching de lecturas Bazaar y el índice de últimas transacciones. El benchmark SQLite descrito arriba es sintético; no es una garantía de latencia end-to-end.
+
+La publicación v1.0.2 queda condicionada a que la candidatura final pase el mismo workflow en el SHA exacto de `main`. El workflow descarga el artefacto de ese run, verifica su SHA-256 y publica desde `main`.
 
 ## Certificación adicional pendiente fuera del CI de v1.0.1
 
