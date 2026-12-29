@@ -79,15 +79,15 @@ javac --release 21 -cp "$MAVEN_CP:$PLUGIN_JAR" -d "$TMP_DIR/probe-classes" \
 cp "$ROOT/.github/staging/db-reconnect-plugin.yml" "$TMP_DIR/probe-classes/plugin.yml"
 jar --create --file "$TMP_DIR/plugins/DbReconnectProbe.jar" -C "$TMP_DIR/probe-classes" .
 
-mkdir -p "$TMP_DIR/plugins/Source-Economy"
-cp "$ROOT/src/main/resources/config.yml" "$TMP_DIR/plugins/Source-Economy/config.yml"
+mkdir -p "$TMP_DIR/plugins/SourceEconomy"
+cp "$ROOT/src/main/resources/config.yml" "$TMP_DIR/plugins/SourceEconomy/config.yml"
 sed -i \
   -e "s/^  provider: sqlite.*/  provider: $PROVIDER/" \
   -e "s/^    port: 3306/    port: $PORT/" \
   -e "s/^    username: source_economy/    username: source_economy_app/" \
   -e 's/^    password: ""/    password: "source-economy-app-ci"/' \
   -e 's/^    tls: true.*/    tls: false/' \
-  "$TMP_DIR/plugins/Source-Economy/config.yml"
+  "$TMP_DIR/plugins/SourceEconomy/config.yml"
 
 printf 'eula=true\n' > "$TMP_DIR/eula.txt"
 cat > "$TMP_DIR/server.properties" <<'PROPERTIES'
