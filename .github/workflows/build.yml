@@ -160,9 +160,10 @@ jobs:
       mariadb:
         image: mariadb:10.8
         env:
-          MYSQL_ROOT_PASSWORD: source-economy-ci
-          MYSQL_ROOT_HOST: '%'
-          MYSQL_DATABASE: source_economy
+          MARIADB_ROOT_PASSWORD: source-economy-ci
+          MARIADB_DATABASE: source_economy
+          MARIADB_USER: source_economy_app
+          MARIADB_PASSWORD: source-economy-app-ci
         ports:
           - 3307:3306
         options: >-
