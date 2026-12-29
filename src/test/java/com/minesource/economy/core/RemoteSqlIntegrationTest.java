@@ -8,6 +8,10 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
@@ -38,6 +42,10 @@ final class RemoteSqlIntegrationTest {
 
         try (Connection connection = DriverManager.getConnection(url, username, password)) {
             assertTrue(connection.getAutoCommit(), "Remote migrations require auto-commit mode");
+            if (Boolean.parseBoolean(System.getenv().getOrDefault("REQUIRE_SCOPED_SQL_USER", "false"))) {
+                assertScopedDatabaseAccount(connection);
+            }
+            assertStrictSession(connection);
             Migrations.run(null, connection, dialect);
             assertEquals(Migrations.currentVersion(), schemaVersion(connection));
             Migrations.run(null, connection, dialect);
@@ -63,6 +71,10 @@ final class RemoteSqlIntegrationTest {
                 valid.setLong(4, System.currentTimeMillis());
                 assertEquals(1, valid.executeUpdate());
             }
+            assertDuplicateOperationIsRejected(connection, operationId, owner);
+            assertRollbackLeavesNoReceipt(connection, operationId + "-rollback", owner);
+            assertConcurrentDuplicateIsSerialized(url, username, password,
+                    operationId + "-race", owner);
 
             try (PreparedStatement receipt = connection.prepareStatement(
                     "INSERT INTO mailbox_receipts(operation_id,owner,payload_hash,amount,source,created) VALUES(?,?,?,?,?,?)")) {
@@ -92,6 +104,133 @@ final class RemoteSqlIntegrationTest {
                     assertEquals(2, result.getInt(1));
                     assertFalse(result.next());
                 }
+            }
+        }
+    }
+
+
+    private static void assertScopedDatabaseAccount(Connection connection) throws SQLException {
+        String currentUser;
+        try (PreparedStatement query = connection.prepareStatement("SELECT CURRENT_USER()");
+             ResultSet result = query.executeQuery()) {
+            assertTrue(result.next());
+            currentUser = result.getString(1);
+        }
+        assertNotNull(currentUser);
+        assertFalse(currentUser.toLowerCase(java.util.Locale.ROOT).startsWith("root@"),
+                "Remote SQL integration must run as the dedicated application account");
+
+        boolean schemaGrant = false;
+        try (PreparedStatement query = connection.prepareStatement("SHOW GRANTS FOR CURRENT_USER()");
+             ResultSet result = query.executeQuery()) {
+            while (result.next()) {
+                String grant = result.getString(1).toLowerCase(java.util.Locale.ROOT).replace("`", "");
+                assertFalse(grant.contains(" on *.*"),
+                        "Application account must not have global database privileges: " + grant);
+                if (grant.contains(" on source_economy.*")) schemaGrant = true;
+            }
+        }
+        assertTrue(schemaGrant, "Application account must have privileges scoped to the Source Economy schema");
+    }
+
+    private static void assertStrictSession(Connection connection) throws SQLException {
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT @@SESSION.sql_mode, @@SESSION.innodb_strict_mode, @@SESSION.foreign_key_checks");
+             ResultSet result = query.executeQuery()) {
+            assertTrue(result.next());
+            String sqlMode = result.getString(1);
+            assertTrue(sqlMode != null && java.util.Arrays.stream(sqlMode.split(","))
+                            .map(String::trim).anyMatch(mode -> mode.equalsIgnoreCase("STRICT_TRANS_TABLES")
+                                    || mode.equalsIgnoreCase("STRICT_ALL_TABLES")),
+                    "Remote SQL session must enforce strict value handling");
+            assertEquals(1, result.getInt(2), "InnoDB strict mode must be enabled");
+            assertEquals(1, result.getInt(3), "Foreign-key enforcement must be enabled");
+        }
+    }
+
+    private static void assertDuplicateOperationIsRejected(Connection connection, String operationId,
+                                                           UUID owner) throws SQLException {
+        try (PreparedStatement duplicate = connection.prepareStatement(
+                "INSERT INTO item_operations(operation_id,owner,payload_hash,amount,baseline,source,state,created) "
+                        + "VALUES(?,?,?,2,2,'ci-duplicate','REFUNDED',?)")) {
+            duplicate.setString(1, operationId);
+            duplicate.setString(2, owner.toString());
+            duplicate.setString(3, "3".repeat(64));
+            duplicate.setLong(4, System.currentTimeMillis());
+            assertThrows(SQLException.class, duplicate::executeUpdate,
+                    "A duplicate operation id must not create a second economic receipt");
+        }
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT COUNT(*) FROM item_operations WHERE operation_id=?")) {
+            query.setString(1, operationId);
+            try (ResultSet result = query.executeQuery()) {
+                assertTrue(result.next());
+                assertEquals(1, result.getInt(1));
+            }
+        }
+    }
+
+    private static void assertRollbackLeavesNoReceipt(Connection connection, String operationId,
+                                                      UUID owner) throws SQLException {
+        connection.setAutoCommit(false);
+        try {
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO item_operations(operation_id,owner,payload_hash,amount,baseline,source,state,created) "
+                            + "VALUES(?,?,?,1,1,'ci-rollback','REFUNDED',?)")) {
+                insert.setString(1, operationId);
+                insert.setString(2, owner.toString());
+                insert.setString(3, "4".repeat(64));
+                insert.setLong(4, System.currentTimeMillis());
+                assertEquals(1, insert.executeUpdate());
+            }
+            connection.rollback();
+        } finally {
+            connection.setAutoCommit(true);
+        }
+        try (PreparedStatement query = connection.prepareStatement(
+                "SELECT COUNT(*) FROM item_operations WHERE operation_id=?")) {
+            query.setString(1, operationId);
+            try (ResultSet result = query.executeQuery()) {
+                assertTrue(result.next());
+                assertEquals(0, result.getInt(1), "Rolled-back receipts must not survive a transaction abort");
+            }
+        }
+    }
+
+    private static void assertConcurrentDuplicateIsSerialized(String url, String username, String password,
+                                                               String operationId, UUID owner) throws Exception {
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService workers = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> first = workers.submit(() ->
+                    insertConcurrentOperation(url, username, password, operationId, owner, start));
+            Future<Boolean> second = workers.submit(() ->
+                    insertConcurrentOperation(url, username, password, operationId, owner, start));
+            start.countDown();
+            assertNotEquals(first.get(), second.get(),
+                    "Exactly one concurrent insert may claim a unique economic operation id");
+        } finally {
+            workers.shutdownNow();
+        }
+    }
+
+    private static boolean insertConcurrentOperation(String url, String username, String password,
+                                                     String operationId, UUID owner,
+                                                     CountDownLatch start) throws Exception {
+        start.await();
+        try (Connection connection = DriverManager.getConnection(url, username, password);
+             PreparedStatement insert = connection.prepareStatement(
+                     "INSERT INTO item_operations(operation_id,owner,payload_hash,amount,baseline,source,state,created) "
+                             + "VALUES(?,?,?,1,1,'ci-race','REFUNDED',?)")) {
+            insert.setString(1, operationId);
+            insert.setString(2, owner.toString());
+            insert.setString(3, "5".repeat(64));
+            insert.setLong(4, System.currentTimeMillis());
+            try {
+                return insert.executeUpdate() == 1;
+            } catch (SQLException duplicate) {
+                if ("23000".equals(duplicate.getSQLState()) || duplicate.getErrorCode() == 1062) return false;
+                throw duplicate;
             }
         }
     }
