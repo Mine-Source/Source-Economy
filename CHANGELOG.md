@@ -5,7 +5,7 @@ All notable Source Economy changes are recorded here.
 ## [1.0.1] — 2026-12-29
 
 ### Fixed
-- Load the bundled SQLite JDBC driver explicitly through the Source Economy plugin classloader and verify its code source is the plugin JAR, preventing fallback to a server-provided driver while preserving JNI package names.
+- Load SQLite through a dedicated child-first classloader for the original `org.sqlite` namespace, verify its code source is the Source Economy JAR, and retain that loader across plugin re-enable so JNI libraries are not loaded twice.
 - Verify the original SQLite JDBC service metadata and native libraries remain packaged unchanged.
 - Reject MySQL 8.0.16 and older; the remote provider consistently enforces the documented MySQL 8.0.17 minimum.
 
