@@ -210,13 +210,13 @@
               </filters>
               <transformers>
                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
+              </transformers>
               <relocations>
                 <relocation>
                   <pattern>org.sqlite</pattern>
                   <shadedPattern>com.minesource.economy.lib.sqlite</shadedPattern>
                 </relocation>
               </relocations>
-              </transformers>
             </configuration>
           </execution>
         </executions>
