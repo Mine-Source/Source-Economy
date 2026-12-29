@@ -88,9 +88,11 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         + " cannot be confirmed to enforce CHECK constraints required by the economy schema.");
             }
         }
-        if (!metadata.supportsIntegrityEnhancementFacility()) {
-            throw new SQLException(id() + " JDBC metadata does not confirm support for SQL integrity constraints.");
-        }
+        // JDBC supportsIntegrityEnhancementFacility() describes deferred integrity
+        // constraints, not whether this engine enforces the CHECK/FOREIGN KEY
+        // constraints required by our schema. MySQL Connector/J reports false
+        // here despite MySQL enforcing them; verify those capabilities directly
+        // in verifyMigrationCapabilities()/verifySchema instead.
         if (!metadata.supportsTransactions() || !metadata.supportsSavepoints()
                 || !metadata.supportsTransactionIsolationLevel(Connection.TRANSACTION_READ_COMMITTED)
                 || !metadata.supportsSelectForUpdate() || !metadata.supportsGetGeneratedKeys()) {
