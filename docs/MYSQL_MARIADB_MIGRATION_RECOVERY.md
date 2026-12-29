@@ -103,6 +103,13 @@ El usuario JDBC debe operar sobre un schema dedicado a Source Economy y disponer
 La visibilidad de esas vistas depende de los privilegios efectivos de MySQL/MariaDB. Una consulta sin filas no prueba la inexistencia de objetos que la cuenta no puede ver. Antes de producción, el DBA debe verificar los grants efectivos y confirmar que la cuenta puede inspeccionar todos los objetos del schema dedicado. No concedas privilegios globales amplios solo para satisfacer este requisito: limita el acceso al schema de Source Economy y valida las diferencias de privilegios en la versión del motor desplegada.
 
 
+
+### Runtime writer reconnection
+
+When a writer transaction encounters a broken JDBC transport, or its rollback/commit state cannot be trusted, the physical writer connection is discarded. The operation that was interrupted is completed exceptionally and is never replayed automatically: a failed COMMIT may already have reached the server. Later queued operations may establish a fresh writer connection after re-running provider initialization, capability checks and schema verification. Reconnection uses bounded exponential backoff (1–30 seconds) while the database is unavailable. This restores service for new operations without guessing the outcome of the interrupted one; callers must use operation IDs/idempotency when deciding whether to retry a business action.
+
+This recovery path does not replace database-side durability, backups, or the remaining injected-outage and TLS certification checks.
+
 ## Automated remote-SQL checks
 
 The release-gate workflow now provisions a dedicated application account for each disposable MySQL/MariaDB service. The integration test does not connect as root and verifies that the account has schema-scoped privileges rather than global grants. The same run verifies strict SQL mode, InnoDB strict mode, foreign-key enforcement, fresh and repeatable migrations, invalid CHECK rejection, rollback visibility, duplicate operation-id rejection, a concurrent duplicate-key race, mailbox receipt/pending-item persistence, and a fresh connection after closing the original session.
