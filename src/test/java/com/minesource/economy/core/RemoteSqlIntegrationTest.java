@@ -7,6 +7,7 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test;
 final class RemoteSqlIntegrationTest {
     @Test
     void mysql817FreshMigrationIsRepeatableAndEnforcesItemOperationConstraints() throws Exception {
+        configureMysqlBinaryLogForScopedMigration();
         verifyRemoteDatabase("MYSQL_JDBC_URL", "MYSQL_USER", "MYSQL_PASSWORD",
                 "com.mysql.cj.jdbc.Driver", SqlDialect.MYSQL);
     }
@@ -118,6 +120,20 @@ final class RemoteSqlIntegrationTest {
     }
 
 
+
+    private static void configureMysqlBinaryLogForScopedMigration() throws SQLException {
+        String url = System.getenv("MYSQL_JDBC_URL");
+        Assumptions.assumeTrue(url != null && !url.isBlank(), "MYSQL_JDBC_URL is not configured");
+        String username = System.getenv().getOrDefault("MYSQL_ADMIN_USER", "root");
+        String password = System.getenv().getOrDefault("MYSQL_ADMIN_PASSWORD", "");
+        try (Connection admin = DriverManager.getConnection(url, username, password);
+             Statement statement = admin.createStatement()) {
+            // MySQL requires this server-level opt-in for stored function/trigger
+            // creation with binary logging when the application account is not SUPER.
+            statement.execute("SET GLOBAL log_bin_trust_function_creators=1");
+        }
+    }
+
     private static void assertScopedDatabaseAccount(Connection connection) throws SQLException {
         String currentUser;
         try (PreparedStatement query = connection.prepareStatement("SELECT CURRENT_USER()");
@@ -130,16 +146,19 @@ final class RemoteSqlIntegrationTest {
                 "Remote SQL integration must run as the dedicated application account");
 
         boolean schemaGrant = false;
+        StringBuilder observedGrants = new StringBuilder();
         try (PreparedStatement query = connection.prepareStatement("SHOW GRANTS FOR CURRENT_USER()");
              ResultSet result = query.executeQuery()) {
             while (result.next()) {
                 String grant = result.getString(1).toLowerCase(java.util.Locale.ROOT).replace("`", "");
+                observedGrants.append(grant).append("; ");
                 assertFalse(grant.contains(" on *.*") && !grant.startsWith("grant usage on *.*"),
                         "Application account must not have global database privileges: " + grant);
                 if (grant.contains(" on source_economy.*")) schemaGrant = true;
             }
         }
-        assertTrue(schemaGrant, "Application account must have privileges scoped to the Source Economy schema");
+        assertTrue(schemaGrant, "Application account must have privileges scoped to the Source Economy schema; grants="
+                + observedGrants);
     }
 
     private static void assertStrictSession(Connection connection) throws SQLException {
