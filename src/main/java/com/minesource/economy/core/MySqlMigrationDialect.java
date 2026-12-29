@@ -1808,7 +1808,7 @@ final class MySqlMigrationDialect {
                     : Pattern.quote(type);
             Pattern definition = Pattern.compile("(?is)(?:`" + Pattern.quote(column) + "`|\\b"
                     + Pattern.quote(column) + "\\b)\\s+" + mysqlType
-                    + "\\b[^,]*?\\bDEFAULT\\s+(\\([^)]*\\)|'(?:''|[^'])*'|[A-Za-z0-9_]+)");
+                    + "\\b[^,]*?\\bDEFAULT\\s+(\\([^)]*\\)|(?:_[A-Za-z0-9]+)?'(?:''|[^'])*'|[A-Za-z0-9_]+)");
             Matcher match = definition.matcher(ddl);
             return match.find() ? normalizeMySqlDefault(match.group(1), type) : "";
         }
