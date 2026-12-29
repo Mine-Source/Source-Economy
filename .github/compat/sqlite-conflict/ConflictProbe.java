@@ -2,7 +2,7 @@ package com.minesource.staging.sqliteconflict;
 
 import org.bukkit.plugin.java.JavaPlugin;
 
-/** Loads a fake org.sqlite.JDBC before Source Economy to simulate a server-global collision. */
+/** Preloads the server-bundled org.sqlite.JDBC before Source Economy to simulate a real global classloader collision. */
 public final class ConflictProbe extends JavaPlugin {
     @Override
     public void onEnable() {
