@@ -1,0 +1,81 @@
+name: Publish release after validated main build
+
+on:
+  workflow_run:
+    workflows:
+      - Build & Release
+    types:
+      - completed
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      contains(github.event.workflow_run.head_commit.message, '[release]')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Source Economy
+          path: dist
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify exact main artifact and publish versioned release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RELEASE_MESSAGE: ${{ github.event.workflow_run.head_commit.message }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RELEASE_BRANCH" = "main"
+          [[ "$RELEASE_MESSAGE" == *"[release]"* ]]
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+
+          VERSION="$(grep -o '<revision>[^<]*</revision>' pom.xml | head -n 1 | sed 's/<[^>]*>//g')"
+          test -n "$VERSION"
+          TAG="v$VERSION"
+
+          JAR="$(find dist -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)"
+          test -n "$JAR"
+          test -s "$JAR"
+          CHECKSUM="$JAR.sha256"
+          test -s "$CHECKSUM"
+          (cd dist && sha256sum -c "$(basename "$CHECKSUM")")
+
+          git fetch --tags origin
+          TAG_OPTIONS=()
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            TAG_SHA="$(git rev-list -n 1 "$TAG")"
+            test "$TAG_SHA" = "$RELEASE_SHA"
+            TAG_OPTIONS+=(--verify-tag)
+          else
+            TAG_OPTIONS+=(--target "$RELEASE_SHA")
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; leaving it unchanged."
+            exit 0
+          fi
+
+          gh release create "$TAG" "${TAG_OPTIONS[@]}" \
+            --title "Source Economy v$VERSION" \
+            --notes-file CHANGELOG.md \
+            "$JAR" "$CHECKSUM"
