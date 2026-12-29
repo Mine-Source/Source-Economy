@@ -161,6 +161,7 @@ jobs:
         image: mariadb:10.8
         env:
           MARIADB_ROOT_PASSWORD: source-economy-ci
+          MARIADB_ROOT_HOST: '%'
           MARIADB_DATABASE: source_economy
           MARIADB_USER: source_economy_app
           MARIADB_PASSWORD: source-economy-app-ci
