@@ -39,9 +39,10 @@ public final class DbReconnectProbe extends JavaPlugin {
             return true;
         }
         if ("outage".equalsIgnoreCase(args[0])) {
-            api.deposit(ACCOUNT, currency, new BigDecimal("5.00"), "CI operation while database is stopped", OPERATION)
-                    .whenComplete((applied, error) -> {
-                        if (error == null && Boolean.FALSE.equals(applied)) {
+            api.depositDetailed(ACCOUNT, currency, new BigDecimal("5.00"),
+                            "CI operation while database is stopped", OPERATION)
+                    .whenComplete((receipt, error) -> {
+                        if (error != null) {
                             getLogger().warning("DB_RECONNECT_OUTAGE_EXPECTED: interrupted write failed explicitly");
                         } else {
                             getLogger().severe("DB_RECONNECT_OUTAGE_FAIL: unavailable database write was not rejected");
@@ -50,12 +51,12 @@ public final class DbReconnectProbe extends JavaPlugin {
             return true;
         }
         if ("recover".equalsIgnoreCase(args[0])) {
-            CompletableFuture<Boolean> first = api.deposit(ACCOUNT, currency, new BigDecimal("5.00"),
-                    "CI retry after writer reconnection", OPERATION);
-            first.thenCompose(applied -> api.deposit(ACCOUNT, currency, new BigDecimal("5.00"),
+            CompletableFuture<com.minesource.economy.api.OperationReceipt> first = api.depositDetailed(
+                    ACCOUNT, currency, new BigDecimal("5.00"), "CI retry after writer reconnection", OPERATION);
+            first.thenCompose(applied -> api.depositDetailed(ACCOUNT, currency, new BigDecimal("5.00"),
                             "CI retry after writer reconnection", OPERATION)
                     .thenCompose(duplicate -> api.getBalance(ACCOUNT, currency)
-                            .thenApply(balance -> new Recovery(applied, duplicate, balance))))
+                            .thenApply(balance -> new Recovery(applied.applied(), duplicate.applied(), balance))))
                     .whenComplete((result, error) -> {
                         if (error != null) {
                             getLogger().log(java.util.logging.Level.SEVERE, "DB_RECONNECT_RECOVERY_FAIL", error);
