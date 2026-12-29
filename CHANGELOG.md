@@ -6,7 +6,7 @@ All notable Source Economy changes are recorded here.
 
 ### Fixed
 - Relocate the bundled SQLite JDBC driver into the Source Economy namespace so a server-provided SQLite driver cannot shadow the plugin's pinned implementation.
-- Keep SQLite JDBC service metadata and native libraries inside the relocated package.
+- Verify the original SQLite JDBC service metadata and native libraries remain packaged unchanged.
 - Reject MySQL 8.0.16 and older; the remote provider consistently enforces the documented MySQL 8.0.17 minimum.
 
 ### Validation scope
