@@ -12,7 +12,7 @@ final class SQLiteStorageBackend implements StorageBackend {
     private final Driver driver;
 
     SQLiteStorageBackend(ClassLoader loader) throws Exception {
-        Class<?> type = Class.forName("org.sqlite.JDBC", true, loader);
+        Class<?> type = Class.forName("com.minesource.economy.lib.sqlite.JDBC", true, loader);
         this.driver = (Driver) type.getDeclaredConstructor().newInstance();
     }
 
