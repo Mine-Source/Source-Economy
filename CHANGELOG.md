@@ -2,6 +2,18 @@
 
 All notable Source Economy changes are recorded here.
 
+## [1.0.2] — 2026-12-29
+
+### Performance
+- Batch Bazaar product summaries: load asks, bids, and latest trades in bounded batches instead of issuing three queries per product.
+- Add the `(product,id)` index for latest-trade lookups and verify the SQLite query plan uses it.
+
+### Validation
+- Re-run the full main validation workflow after both Bazaar changes: Paper, Purpur, and Spigot 1.21.11 on x86_64 and ARM64, plus MySQL 8.0.17 and MariaDB 10.8 integration.
+- The local SQLite latest-trade microbenchmark is synthetic and is not an end-to-end server performance guarantee.
+- SQL multi-node clustering and Redis failover remain disabled and uncertified.
+
+
 ## [1.0.1] — 2026-12-29
 
 ### Fixed
