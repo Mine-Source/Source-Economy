@@ -20,8 +20,10 @@ final class SQLiteStorageBackend implements StorageBackend {
     private static volatile Driver sharedDriver;
     private final Driver driver;
 
-    SQLiteStorageBackend(ClassLoader pluginClassLoader) throws Exception {
-        this.driver = driverFor(pluginClassLoader);
+    SQLiteStorageBackend(SourceEconomyPlugin plugin) throws Exception {
+        this.driver = driverFor(plugin.getClass().getClassLoader());
+        plugin.getLogger().info("SQLite JDBC " + driver.getMajorVersion() + "." + driver.getMinorVersion()
+                + " loaded from Source Economy JAR via isolated child-first classloader.");
     }
 
     private static synchronized Driver driverFor(ClassLoader pluginClassLoader) throws Exception {
