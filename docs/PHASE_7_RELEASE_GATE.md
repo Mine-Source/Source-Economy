@@ -49,7 +49,7 @@ No build, test, simulation, CI run, database connection or Minecraft server test
 
 ## Release candidate audit
 
-- The former SQLite-isolation PR #33 targets the obsolete `com.economycore` package tree and is not safe to merge as-is. Its underlying classloader-isolation fix has been reimplemented against the current `com.minesource.economy` code and is covered by the relocated-JAR boundary check.
+- The former SQLite-isolation PR #33 targets the obsolete `com.economycore` package tree and is not safe to merge as-is. Its underlying classloader-isolation fix has been reimplemented against the current `com.minesource.economy` code and is covered by the JAR-content and runtime code-source checks.
 - PR #34 depends on a shared Source-Core workflow/action, which violates the standalone-plugin policy in `docs/PLUGIN-INDEPENDENCE.md`; it is not part of this release.
 - Adventure 5.x updates are not accepted for the Minecraft 1.21.11 target until runtime compatibility with the server-provided Adventure 4.x API is demonstrated. The Paper API update to the 26.3 line is outside this release's supported Minecraft target.
 - Maven Surefire 3.7.0 is included as a test-only tooling update and must pass the candidate's full validation workflow.
