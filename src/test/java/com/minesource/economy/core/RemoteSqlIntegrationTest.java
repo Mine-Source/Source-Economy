@@ -150,7 +150,7 @@ final class RemoteSqlIntegrationTest {
         try (PreparedStatement query = connection.prepareStatement("SHOW GRANTS FOR CURRENT_USER()");
              ResultSet result = query.executeQuery()) {
             while (result.next()) {
-                String grant = result.getString(1).toLowerCase(java.util.Locale.ROOT).replace("`", "");
+                String grant = result.getString(1).toLowerCase(java.util.Locale.ROOT).replace("`", "").replace("\\_", "_");
                 observedGrants.append(grant).append("; ");
                 assertFalse(grant.contains(" on *.*") && !grant.startsWith("grant usage on *.*"),
                         "Application account must not have global database privileges: " + grant);
