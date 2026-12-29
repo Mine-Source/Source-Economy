@@ -1,6 +1,10 @@
 package com.minesource.economy.core;
 
 import java.io.File;
+import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.util.Enumeration;
 import java.net.URL;
 import java.sql.Connection;
 import java.sql.Driver;
@@ -10,17 +14,78 @@ import java.util.Properties;
 
 /** SQLite implementation: one local database file per server instance. */
 final class SQLiteStorageBackend implements StorageBackend {
+    private final URLClassLoader driverClassLoader;
     private final Driver driver;
 
-    SQLiteStorageBackend(ClassLoader loader) throws Exception {
-        Class<?> type = Class.forName("org.sqlite.JDBC", true, loader);
+    SQLiteStorageBackend(ClassLoader pluginClassLoader) throws Exception {
         URL pluginJar = SQLiteStorageBackend.class.getProtectionDomain().getCodeSource().getLocation();
-        URL driverSource = type.getProtectionDomain().getCodeSource() == null
-                ? null : type.getProtectionDomain().getCodeSource().getLocation();
-        if (driverSource == null || !pluginJar.toURI().normalize().equals(driverSource.toURI().normalize())) {
-            throw new IllegalStateException("The SQLite JDBC driver was not loaded from the Source Economy plugin JAR; refusing to use a server-provided driver.");
+        this.driverClassLoader = new SqliteDriverClassLoader(pluginJar, pluginClassLoader);
+        try {
+            Class<?> type = Class.forName("org.sqlite.JDBC", true, driverClassLoader);
+            URL driverSource = type.getProtectionDomain().getCodeSource() == null
+                    ? null : type.getProtectionDomain().getCodeSource().getLocation();
+            if (driverSource == null || !pluginJar.toURI().normalize().equals(driverSource.toURI().normalize())) {
+                throw new IllegalStateException("The SQLite JDBC driver was not loaded from the Source Economy plugin JAR; refusing to use a server-provided driver.");
+            }
+            this.driver = (Driver) type.getDeclaredConstructor().newInstance();
+        } catch (Throwable failure) {
+            try { driverClassLoader.close(); } catch (IOException closeFailure) { failure.addSuppressed(closeFailure); }
+            throw failure;
         }
-        this.driver = (Driver) type.getDeclaredConstructor().newInstance();
+    }
+
+    @Override
+    public void close() throws IOException {
+        driverClassLoader.close();
+    }
+
+    /**
+     * SQLite JDBC uses package-bound JNI symbols and native resources. Isolate its
+     * original org.sqlite namespace from other plugins without relocating it.
+     */
+    private static final class SqliteDriverClassLoader extends URLClassLoader {
+        static {
+            registerAsParallelCapable();
+        }
+
+        SqliteDriverClassLoader(URL pluginJar, ClassLoader parent) {
+            super(new URL[]{pluginJar}, parent);
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (!name.startsWith("org.sqlite.")) return super.loadClass(name, resolve);
+            synchronized (getClassLoadingLock(name)) {
+                Class<?> loaded = findLoadedClass(name);
+                if (loaded == null) {
+                    try {
+                        loaded = findClass(name);
+                    } catch (ClassNotFoundException missingFromPluginJar) {
+                        loaded = super.loadClass(name, false);
+                    }
+                }
+                if (resolve) resolveClass(loaded);
+                return loaded;
+            }
+        }
+
+        @Override
+        public URL getResource(String name) {
+            if (name.startsWith("org/sqlite/")) {
+                URL own = findResource(name);
+                if (own != null) return own;
+            }
+            return super.getResource(name);
+        }
+
+        @Override
+        public Enumeration<URL> getResources(String name) throws IOException {
+            if (name.startsWith("org/sqlite/")) {
+                Enumeration<URL> own = findResources(name);
+                if (own.hasMoreElements()) return own;
+            }
+            return super.getResources(name);
+        }
     }
 
     @Override public String id() { return "sqlite"; }
