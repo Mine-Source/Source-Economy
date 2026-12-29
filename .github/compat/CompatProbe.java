@@ -1,6 +1,6 @@
-package com.economycore.compat;
+package com.minesource.economy.compat;
 
-import com.economycore.api.EconomyAPI;
+import com.minesource.economy.api.SourceEconomyAPI;
 import java.util.UUID;
 import me.clip.placeholderapi.PlaceholderAPI;
 import net.milkbowl.vault.economy.Economy;
@@ -18,7 +18,7 @@ public final class CompatProbe extends JavaPlugin {
         Bukkit.getPluginManager().registerEvents(new Listener() {
             @EventHandler
             public void onPluginEnable(PluginEnableEvent event) {
-                if ("Source-Economy".equals(event.getPlugin().getName())) {
+                if ("SourceEconomy".equals(event.getPlugin().getName())) {
                     Bukkit.getScheduler().runTaskLater(CompatProbe.this, () -> verify("after-restore"), 2L);
                 }
             }
@@ -28,13 +28,13 @@ public final class CompatProbe extends JavaPlugin {
 
     private void verify(String stage) {
         try {
-            EconomyAPI api = Bukkit.getServicesManager().load(EconomyAPI.class);
+            SourceEconomyAPI api = Bukkit.getServicesManager().load(SourceEconomyAPI.class);
             if (api == null || api.currencies() == null || api.currencies().isEmpty()) {
                 throw new IllegalStateException("Source-Economy Bukkit EconomyAPI service is unavailable");
             }
 
             Economy vault = Bukkit.getServicesManager().load(Economy.class);
-            if (vault == null || !"Source-Economy".equals(vault.getName())) {
+            if (vault == null || !"Source Economy".equals(vault.getName())) {
                 throw new IllegalStateException("Vault did not select the Source-Economy provider");
             }
 
@@ -52,7 +52,7 @@ public final class CompatProbe extends JavaPlugin {
                 throw new IllegalStateException("Vault balance mismatch after committed deposit/withdraw: " + before + " -> " + after);
             }
 
-            String symbol = PlaceholderAPI.setPlaceholders(null, "%economycore_symbol%");
+            String symbol = PlaceholderAPI.setPlaceholders(null, "%sourceeconomy_symbol%");
             if (symbol == null || symbol.isBlank() || symbol.contains("%economycore_")) {
                 throw new IllegalStateException("PlaceholderAPI did not resolve %economycore_symbol%");
             }
@@ -65,7 +65,7 @@ public final class CompatProbe extends JavaPlugin {
             Object permissionService = Bukkit.getServicesManager().load(luckPermsApi);
             if (permissionService == null) throw new IllegalStateException("LuckPerms API service is unavailable");
 
-            getLogger().info("COMPAT_PROBE: PASS [" + stage + "] — EconomyAPI, Vault transactions, PlaceholderAPI expansion, and LuckPerms service.");
+            getLogger().info("COMPAT_PROBE: PASS [" + stage + "] — SourceEconomyAPI, Vault transactions, PlaceholderAPI expansion, and LuckPerms service.");
         } catch (Throwable error) {
             getLogger().severe("COMPAT_PROBE: FAIL [" + stage + "] — " + error.getClass().getSimpleName() + ": " + error.getMessage());
             error.printStackTrace();

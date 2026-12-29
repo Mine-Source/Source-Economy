@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, work/phase1-p0]
     tags: ['v*']
   pull_request:
     branches: [main, master]
@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          JAR="$(find target -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$JAR"
           jar tf "$JAR" | grep -qx 'plugin.yml'
           jar tf "$JAR" | grep -qx 'config.yml'
@@ -62,13 +62,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          FIRST_JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          FIRST_JAR="$(find target -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$FIRST_JAR"
-          cp "$FIRST_JAR" "$RUNNER_TEMP/Source-Economy-first.jar"
+          cp "$FIRST_JAR" "$RUNNER_TEMP/Source Economy-first.jar"
           mvn -B -ntp -Pspigot-api clean package -DskipTests
-          SECOND_JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          SECOND_JAR="$(find target -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$SECOND_JAR"
-          cmp --silent "$RUNNER_TEMP/Source-Economy-first.jar" "$SECOND_JAR"
+          cmp --silent "$RUNNER_TEMP/Source Economy-first.jar" "$SECOND_JAR"
           sha256sum "$SECOND_JAR"
           echo "Reproducible JAR verification passed."
 
@@ -76,27 +76,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          JAR="$(find target -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$JAR"
           jar tf "$JAR" | grep -qx 'plugin.yml'
           jar tf "$JAR" | grep -qx 'org/sqlite/JDBC.class'
           echo "Verified final cross-platform package: $JAR"
 
       - name: Verify ecosystem and shaded-JAR boundaries
-        run: bash .github/scripts/verify-jar-boundaries.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+        run: bash .github/scripts/verify-jar-boundaries.sh "$(find target -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)"
 
       - name: Smoke test on Paper 1.21.11 with integrations
         env:
           COMPATIBILITY_PROBE: "true"
-        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)"
 
       - name: Smoke test on Purpur 1.21.11
-        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)" purpur
+        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)" purpur
 
       - name: Smoke test on Spigot 1.21.11
         env:
           SPIGOT_SERVER_ARTIFACT: "true"
-        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)" spigot
+          COMPATIBILITY_PROBE: "true"
+          REQUIRE_SQLITE_CONFLICT: "true"
+        run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)" spigot
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -105,7 +107,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Concurrent ledger and mailbox crash-recovery staging
-        run: bash .github/scripts/staging-crash-test.sh "$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+        run: bash .github/scripts/staging-crash-test.sh "$(find target -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)"
 
       - name: Validate semantic release tag
         if: startsWith(github.ref, 'refs/tags/')
@@ -120,23 +122,76 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find target -maxdepth 1 -type f -name 'Source-Economy-*.jar' ! -name '*-original.jar' -print -quit)"
+          JAR="$(find target -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)"
           test -n "$JAR"
           (cd target && sha256sum "$(basename "$JAR")" > "$(basename "$JAR").sha256")
           cat "$JAR.sha256"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: Source-Economy
+          name: Source Economy
           path: |
-            target/Source-Economy-*.jar
-            target/Source-Economy-*.jar.sha256
+            target/SourceEconomy-*.jar
+            target/SourceEconomy-*.jar.sha256
           if-no-files-found: error
           retention-days: 30
 
+  remote-sql:
+    name: MySQL 8.0.17 and MariaDB 10.8 integration
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.0.17
+        env:
+          MYSQL_ROOT_PASSWORD: source-economy-ci
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: source_economy
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -psource-economy-ci --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=18
+      mariadb:
+        image: mariadb:10.8
+        env:
+          MYSQL_ROOT_PASSWORD: source-economy-ci
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: source_economy
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -psource-economy-ci --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Run real MySQL and MariaDB migration tests
+        env:
+          MYSQL_JDBC_URL: jdbc:mysql://127.0.0.1:3306/source_economy?sslMode=DISABLED&allowPublicKeyRetrieval=true
+          MYSQL_USER: root
+          MYSQL_PASSWORD: source-economy-ci
+          MARIADB_JDBC_URL: jdbc:mariadb://127.0.0.1:3307/source_economy?sslMode=disable
+          MARIADB_USER: root
+          MARIADB_PASSWORD: source-economy-ci
+        run: mvn -B -ntp -Dtest=RemoteSqlIntegrationTest test
+
   platform-matrix:
     name: ${{ matrix.server }} on ${{ matrix.runner }}
-    needs: build
+    needs: [build, remote-sql]
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -160,14 +215,14 @@ jobs:
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Source-Economy
+          name: Source Economy
           path: dist
 
       - name: Verify plugin artifact checksum
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
+          JAR="$(find dist -maxdepth 1 -type f -name 'SourceEconomy-*.jar' -print -quit)"
           test -n "$JAR"
           (cd dist && sha256sum -c "$(basename "$JAR").sha256")
 
@@ -188,7 +243,7 @@ jobs:
         env:
           SPIGOT_SERVER_JAR: ${{ matrix.server == 'spigot' && format('{0}/dist/spigot/spigot-1.21.11.jar', github.workspace) || '' }}
         run: |
-          JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
+          JAR="$(find dist -maxdepth 1 -type f -name 'SourceEconomy-*.jar' -print -quit)"
           bash .github/scripts/paper-smoke-test.sh "$JAR" "${{ matrix.server }}"
 
   verify-release-artifact:
@@ -202,13 +257,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Source-Economy
+          name: Source Economy
           path: dist
       - name: Validate downloaded artifact
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
+          JAR="$(find dist -maxdepth 1 -type f -name 'SourceEconomy-*.jar' -print -quit)"
           test -n "$JAR"
           test -s "$JAR"
           CHECKSUM="$JAR.sha256"
@@ -218,8 +273,9 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: github.event_name != 'pull_request'
-    needs: [build, platform-matrix]
+    # Publishing is tag-only. Branch pushes and manual runs validate but never publish.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, remote-sql, platform-matrix]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -227,17 +283,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+
+      - name: Require release commit to be merged into main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: Source-Economy
+          name: Source Economy
           path: dist
 
       - name: Verify checksum before publishing
         shell: bash
         run: |
           set -euo pipefail
-          JAR="$(find dist -maxdepth 1 -type f -name 'Source-Economy-*.jar' -print -quit)"
+          JAR="$(find dist -maxdepth 1 -type f -name 'SourceEconomy-*.jar' -print -quit)"
           test -n "$JAR"
           test -s "$JAR"
           (cd dist && sha256sum -c "$(basename "$JAR").sha256")
@@ -251,21 +315,17 @@ jobs:
           set -euo pipefail
           VERSION="$(grep -o '<revision>[^<]*</revision>' pom.xml | head -n 1 | sed 's/<[^>]*>//g')"
           test -n "$VERSION"
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            TAG="$GITHUB_REF_NAME"
-            TARGET_ARGS=(--verify-tag)
-          else
-            TAG="v$VERSION"
-            TARGET_ARGS=(--target "$GITHUB_SHA")
-          fi
+          test "$GITHUB_REF_TYPE" = "tag"
+          TAG="$GITHUB_REF_NAME"
+          test "$TAG" = "v$VERSION"
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists; leaving the published release unchanged."
             exit 0
           fi
 
-          gh release create "$TAG" "${TARGET_ARGS[@]}" \
-            --title "Source-Economy v$VERSION" \
+          gh release create "$TAG" --verify-tag \
+            --title "Source Economy v$VERSION" \
             --generate-notes \
-            dist/Source-Economy-*.jar \
-            dist/Source-Economy-*.jar.sha256
+            dist/SourceEconomy-*.jar \
+            dist/SourceEconomy-*.jar.sha256

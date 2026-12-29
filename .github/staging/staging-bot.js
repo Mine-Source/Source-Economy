@@ -8,6 +8,7 @@ if (!["crash", "commit", "recover-uncommitted", "recover-committed"].includes(mo
 }
 
 let commandSent = false;
+let observedCount = 0;
 let finished = false;
 let poll;
 const bot = mineflayer.createBot({
@@ -22,7 +23,7 @@ function fail(message) {
   finished = true;
   clearInterval(poll);
   clearTimeout(deadline);
-  console.error("STAGING_BOT_FAIL: " + message);
+  console.error("STAGING_BOT_FAIL: " + message + " (last inventory count=" + observedCount + ")");
   try { bot.quit(); } catch {}
   process.exit(1);
 }
@@ -50,6 +51,7 @@ function diamondCount() {
 bot.once("spawn", () => {
   poll = setInterval(() => {
     const count = diamondCount();
+    observedCount = count;
     if (mode === "crash" || mode === "commit") {
       if (count > expected) return fail("unexpected diamond count before crash: " + count);
       if (count === expected && !commandSent) {
@@ -79,6 +81,10 @@ bot.on("end", () => {
 });
 
 bot.on("error", error => {
+  if (finished && (mode === "crash" || mode === "commit") && commandSent) {
+    // ECONNRESET is the expected client-side symptom when the test deliberately halts the server.
+    process.exit(0);
+  }
   if (!finished) fail(error.message);
 });
 

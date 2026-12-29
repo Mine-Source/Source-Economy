@@ -79,6 +79,16 @@ if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
     -d "$TMP_DIR/probe-classes" "$GITHUB_WORKSPACE/.github/compat/CompatProbe.java"
   cp "$GITHUB_WORKSPACE/.github/compat/plugin.yml" "$TMP_DIR/probe-classes/plugin.yml"
   jar --create --file "$TMP_DIR/plugins/CompatProbe.jar" -C "$TMP_DIR/probe-classes" .
+
+  # Load a deliberately conflicting org.sqlite.JDBC from another plugin first.
+  # Source Economy must still use its own bundled driver through the isolated child-first loader.
+  mkdir -p "$TMP_DIR/sqlite-conflict-classes"
+  SQLITE_PROBE_CP="$(find "$HOME/.m2/repository" -type f -name '*.jar' ! -path '*/org/xerial/sqlite-jdbc/*' ! -path '*/org/spigotmc/spigot-api/*' -print | paste -sd: -)"
+  javac --release 21 -cp "$SQLITE_PROBE_CP" -d "$TMP_DIR/sqlite-conflict-classes" \
+    "$GITHUB_WORKSPACE/.github/compat/sqlite-conflict/ConflictProbe.java"
+  cp "$GITHUB_WORKSPACE/.github/compat/sqlite-conflict/plugin.yml" "$TMP_DIR/sqlite-conflict-classes/plugin.yml"
+  jar --create --file "$TMP_DIR/plugins/SQLiteConflictProbe.jar" -C "$TMP_DIR/sqlite-conflict-classes" .
+
   jar tf "$TMP_DIR/plugins/Vault.jar" | grep -q 'plugin.yml'
   jar tf "$TMP_DIR/plugins/PlaceholderAPI.jar" | grep -q 'plugin.yml'
   jar tf "$TMP_DIR/plugins/LuckPerms.jar" | grep -q 'plugin.yml'
@@ -100,21 +110,41 @@ timeout --signal=TERM --kill-after=15s 270s java -Xms512M -Xmx1G -jar "$SERVER_J
 SERVER_PID=$!
 
 for _ in $(seq 1 120); do
-  if grep -q "Source-Economy enabled" server.log 2>/dev/null; then
+  if grep -q "Source Economy enabled" server.log 2>/dev/null; then
     if grep -E "SEVERE.*Module .* failed to start|SEVERE.*No se pudo abrir la base de datos" server.log; then
       echo "Source-Economy logged a startup failure."
       cat server.log
       exit 1
     fi
-    if ! grep -q "Source-Economy enabled (16 modules, MC 1.21.11)" server.log; then
+    if ! grep -q "Source Economy enabled (16 modules, MC 1.21.11)" server.log; then
       echo "Source-Economy did not enable all 16 default modules on $SERVER_TYPE 1.21.11."
       cat server.log
       exit 1
     fi
-    grep -E "SQLite JDBC|Source-Economy enabled" server.log
+    grep -E "SQLite JDBC|Source Economy enabled" server.log
     echo "Source-Economy successfully enabled all 16 modules on $SERVER_TYPE 1.21.11."
 
     if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
+      CONFLICT_LINE="$(grep -n 'SQLITE_CONFLICT_PROBE: LOADED' server.log | head -n 1 | cut -d: -f1 || true)"
+      ECONOMY_LINE="$(grep -n '\[SourceEconomy\] Enabling SourceEconomy' server.log | head -n 1 | cut -d: -f1 || true)"
+      if [[ -z "$CONFLICT_LINE" || -z "$ECONOMY_LINE" || "$CONFLICT_LINE" -ge "$ECONOMY_LINE" ]]; then
+        echo "The deliberate SQLite classloader collision was not loaded before Source Economy."
+        cat server.log
+        exit 1
+      fi
+      if [[ "${REQUIRE_SQLITE_CONFLICT:-false}" == "true" ]] &&
+          ! grep -q 'Detected server-shared SQLite JDBC from .*sqlite-jdbc.*; using an isolated copy from the Source Economy JAR' server.log; then
+        echo "Spigot did not expose its server-provided SQLite JDBC class before Source Economy loaded."
+        cat server.log
+        exit 1
+      fi
+      if ! grep -q 'SQLite JDBC 3.55 loaded from Source Economy JAR via isolated child-first classloader' server.log; then
+        echo "Source Economy did not load its own SQLite driver through the isolated child-first classloader."
+        cat server.log
+        exit 1
+      fi
+      echo "SQLite classloader collision isolation passed."
+
       for _ in $(seq 1 60); do
         if grep -q 'COMPAT_PROBE: FAIL' server.log; then
           echo "Compatibility integration probe failed."
@@ -148,7 +178,7 @@ for _ in $(seq 1 120); do
 
     printf 'eco restore %s\n' "$BACKUP" >&3
     for _ in $(seq 1 120); do
-      ENABLED_COUNT="$(grep -c 'Source-Economy enabled (16 modules, MC 1.21.11)' server.log || true)"
+      ENABLED_COUNT="$(grep -c 'Source Economy enabled (16 modules, MC 1.21.11)' server.log || true)"
       if [[ "$ENABLED_COUNT" -ge 2 ]] && grep -q 'Base de datos restaurada correctamente' server.log; then
         break
       fi
@@ -159,7 +189,7 @@ for _ in $(seq 1 120); do
       fi
       sleep 1
     done
-    ENABLED_COUNT="$(grep -c 'Source-Economy enabled (16 modules, MC 1.21.11)' server.log || true)"
+    ENABLED_COUNT="$(grep -c 'Source Economy enabled (16 modules, MC 1.21.11)' server.log || true)"
     if [[ "$ENABLED_COUNT" -lt 2 ]] || ! grep -q 'Base de datos restaurada correctamente' server.log; then
       echo "Database restore did not complete and re-enable all modules."
       cat server.log

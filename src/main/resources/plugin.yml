@@ -1,17 +1,18 @@
-name: Source-Economy
+# Source Economy Bukkit plugin descriptor.
+name: SourceEconomy
 version: '${project.version}'
-main: com.economycore.core.EconomyCore
+main: com.minesource.economy.core.SourceEconomyPlugin
 api-version: '1.21'
 softdepend: [LuckPerms, Vault, PlaceholderAPI]
-authors: [Source-Economy]
-description: Advanced economy suite - shops, auctions, bazaar, markets, traders, trading, banks, stock exchange, companies, treasury and analytics.
+authors: [Mine Source]
+description: Source Economy by Mine Source - advanced economy suite with shops, auctions, markets, banks, companies, treasury and analytics.
 folia-supported: false
 
 commands:
   eco:
     description: Economy center (hub and administration)
     usage: /eco [give|take|set|reload|backup|restore] ...
-    aliases: [economy, ecocore]
+    aliases: [economy, sourceeconomy]
   balance:
     description: Show balances
     usage: /balance [player]
@@ -84,101 +85,105 @@ commands:
     aliases: [vitrina, vitrinas]
 
 permissions:
-  economycore.use:
+  sourceeconomy.use:
     description: Use player features
     default: true
-  economycore.admin:
+  sourceeconomy.admin:
     description: Full administration
     default: op
     children:
-      economycore.alerts: true
-      economycore.shop.admin: true
-      economycore.market.admin: true
-      economycore.ah.admin: true
-      economycore.bazaar.admin: true
-      economycore.trader.admin: true
-      economycore.bank.admin: true
-      economycore.stock.admin: true
-      economycore.company.admin: true
-      economycore.treasury.admin: true
-      economycore.analytics.admin: true
-      economycore.showcase.admin: true
-      economycore.vault.admin: true
-  economycore.alerts:
+      sourceeconomy.alerts: true
+      sourceeconomy.shop.admin: true
+      sourceeconomy.market.admin: true
+      sourceeconomy.ah.admin: true
+      sourceeconomy.bazaar.admin: true
+      sourceeconomy.trader.admin: true
+      sourceeconomy.bank.admin: true
+      sourceeconomy.stock.admin: true
+      sourceeconomy.company.admin: true
+      sourceeconomy.treasury.admin: true
+      sourceeconomy.analytics.admin: true
+      sourceeconomy.showcase.admin: true
+      sourceeconomy.vault.admin: true
+      sourceeconomy.mailbox.admin: true
+  sourceeconomy.alerts:
     description: Receive economy alerts
     default: op
-  economycore.sinks.bypass:
+  sourceeconomy.sinks.bypass:
     description: Exempt from the anvil fee
     default: false
-  economycore.tax.exempt:
+  sourceeconomy.tax.exempt:
     description: Exempt from taxes
     default: false
-  economycore.shop.admin:
+  sourceeconomy.shop.admin:
     default: op
-  economycore.market.admin:
+  sourceeconomy.market.admin:
     default: op
-  economycore.ah.admin:
+  sourceeconomy.ah.admin:
     default: op
-  economycore.bazaar.admin:
+  sourceeconomy.bazaar.admin:
     default: op
-  economycore.trader.admin:
+  sourceeconomy.trader.admin:
     default: op
-  economycore.bank.admin:
+  sourceeconomy.bank.admin:
     default: op
-  economycore.stock.admin:
+  sourceeconomy.stock.admin:
     default: op
-  economycore.company.admin:
+  sourceeconomy.company.admin:
     default: op
-  economycore.treasury.admin:
+  sourceeconomy.treasury.admin:
     default: op
-  economycore.analytics.admin:
+  sourceeconomy.analytics.admin:
     default: op
-  economycore.pay:
+  sourceeconomy.pay:
     default: true
-  economycore.trade:
+  sourceeconomy.trade:
     default: true
-  economycore.company.create:
+  sourceeconomy.company.create:
     default: true
-  economycore.pshop.create:
+  sourceeconomy.pshop.create:
     default: true
-  economycore.bank.create:
+  sourceeconomy.bank.create:
     default: true
-  economycore.ah.sell:
+  sourceeconomy.ah.sell:
     default: true
-  economycore.market.*:
+  sourceeconomy.market.*:
     description: Access every market regardless of its permission
     default: op
-  economycore.vault.use:
+  sourceeconomy.vault.use:
     description: Use the personal vault
     default: true
-  economycore.vault.admin:
+  sourceeconomy.vault.admin:
     description: Open and edit other players' vaults and unlock pages for free
     default: op
-  economycore.vault.page.*:
+  sourceeconomy.vault.page.*:
     description: Every vault page unlocked
     default: false
     children:
-      economycore.vault.page.2: true
-      economycore.vault.page.3: true
-      economycore.vault.page.4: true
-      economycore.vault.page.5: true
-      economycore.vault.page.6: true
-      economycore.vault.page.7: true
-      economycore.vault.page.8: true
-  economycore.vault.page.2:
+      sourceeconomy.vault.page.2: true
+      sourceeconomy.vault.page.3: true
+      sourceeconomy.vault.page.4: true
+      sourceeconomy.vault.page.5: true
+      sourceeconomy.vault.page.6: true
+      sourceeconomy.vault.page.7: true
+      sourceeconomy.vault.page.8: true
+  sourceeconomy.vault.page.2:
     default: false
-  economycore.vault.page.3:
+  sourceeconomy.vault.page.3:
     default: false
-  economycore.vault.page.4:
+  sourceeconomy.vault.page.4:
     default: false
-  economycore.vault.page.5:
+  sourceeconomy.vault.page.5:
     default: false
-  economycore.vault.page.6:
+  sourceeconomy.vault.page.6:
     default: false
-  economycore.vault.page.7:
+  sourceeconomy.vault.page.7:
     default: false
-  economycore.vault.page.8:
+  sourceeconomy.vault.page.8:
     default: false
-  economycore.showcase.admin:
+  sourceeconomy.mailbox.admin:
+    description: Inspect, revalidate and replace quarantined mailbox items
+    default: op
+  sourceeconomy.showcase.admin:
     description: Create, edit and remove showcases
     default: op

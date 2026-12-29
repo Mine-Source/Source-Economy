@@ -1,4 +1,4 @@
-# Source-Economy - configuración. Las claves nuevas se añaden solas al actualizar.
+# Source Economy - configuración. Las claves nuevas se añaden solas al actualizar.
 modules:
   economy: true
   shop: true
@@ -18,6 +18,35 @@ modules:
   showcase: true   # vitrinas físicas con subastas / tienda (/showcase)
 
 database:
+  # sqlite es local a una sola instancia; mysql/mariadb usan una base compartida.
+  # En upgrades SQL compartidos, detén todos los nodos antes de iniciar la migración.
+  provider: sqlite # sqlite, mysql o mariadb
+  remote:
+    host: "127.0.0.1"
+    port: 3306
+    database: source_economy
+    username: source_economy
+    password: ""
+    tls: true # VERIFY_IDENTITY / verify-full; desactívalo solo en redes confiables
+  cluster:
+    enabled: false
+    # Debe ser único y estable por servidor cuando se habilite con un backend SQL compartido.
+    server-id: ""
+    heartbeat-seconds: 15 # intervalo limitado a 5-30 segundos
+    outbox-retention-days: 7 # conserva eventos entregados; nunca purga entregas pendientes o DEAD
+  redis:
+    enabled: false # solo se inicia con cluster.enabled; señales Pub/Sub, nunca almacena saldos ni sustituye el outbox SQL
+    host: "127.0.0.1"
+    port: 6379
+    username: ""
+    password: ""
+    database: 0
+    tls: false
+    channel: "sourceeconomy:cluster"
+  # SQLite: una sola cola de escritura; las consultas analíticas usan conexiones WAL de solo lectura.
+  read-threads: 2
+  read-queue-capacity: 256
+  write-queue-capacity: 2048
   # FULL prioriza la durabilidad de saldos y transacciones ante fallos del sistema.
   # NORMAL puede rendir más, pero puede perder las últimas confirmaciones ante un corte eléctrico.
   synchronous: FULL
@@ -73,13 +102,16 @@ playershops:
 
 bank:
   max-accounts: 5
+  max-members: 20
   creation-fee: "0"
   interest:
-    personal-percent: "0.5"
-    shared-percent: "0.25"
+    enabled: false                 # Debe activarse explícitamente; nunca crea dinero desde SYSTEM.
+    personal-percent: "0.02"       # Por intervalo, financiado exclusivamente por tesorería.
+    shared-percent: "0.01"
     max-balance: "1000000"
-    source: SYSTEM
-    interval-minutes: 60
+    max-payout-per-account: "1000"
+    source: TREASURY
+    interval-minutes: 1440
 
 companies:
   creation-cost: "5000"
@@ -102,8 +134,8 @@ companies:
       auto-dividend-percent: "10"
       icon: IRON_PICKAXE
       products:
-        - {material: IRON_INGOT, price: "6", stock: 200, produce-amount: 16, produce-interval-min: 10, produce-cap: 640}
-        - {material: COAL, price: "2", stock: 400, produce-amount: 32, produce-interval-min: 10, produce-cap: 1280}
+        - {material: IRON_INGOT, price: "6", stock: 200, produce-cost: "3", produce-amount: 16, produce-interval-min: 10, produce-cap: 640}
+        - {material: COAL, price: "2", stock: 400, produce-cost: "1", produce-amount: 32, produce-interval-min: 10, produce-cap: 1280}
     - id: agro
       name: AgroCorp
       ticker: AGRO
@@ -115,8 +147,8 @@ companies:
       auto-dividend-percent: "15"
       icon: WHEAT
       products:
-        - {material: WHEAT, price: "1.5", stock: 500, produce-amount: 32, produce-interval-min: 5, produce-cap: 1280}
-        - {material: BREAD, price: "3", stock: 200, produce-amount: 16, produce-interval-min: 5, produce-cap: 640}
+        - {material: WHEAT, price: "1.5", stock: 500, produce-cost: "0.75", produce-amount: 32, produce-interval-min: 5, produce-cap: 1280}
+        - {material: BREAD, price: "3", stock: 200, produce-cost: "1.5", produce-amount: 16, produce-interval-min: 5, produce-cap: 640}
     - id: forja
       name: Forja Real
       ticker: FORJ
@@ -128,15 +160,18 @@ companies:
       auto-dividend-percent: "8"
       icon: ANVIL
       products:
-        - {material: IRON_SWORD, price: "40", stock: 20, produce-amount: 2, produce-interval-min: 15, produce-cap: 60}
-        - {material: IRON_PICKAXE, price: "45", stock: 20, produce-amount: 2, produce-interval-min: 15, produce-cap: 60}
+        - {material: IRON_SWORD, price: "40", stock: 20, produce-cost: "20", produce-amount: 2, produce-interval-min: 15, produce-cap: 60}
+        - {material: IRON_PICKAXE, price: "45", stock: 20, produce-cost: "22.5", produce-amount: 2, produce-interval-min: 15, produce-cap: 60}
 
 stocks:
   commission-percent: "0.5"
   max-orders: 20
-  sensitivity: "0.02"
+  sensitivity: "0.02"             # Se conserva para compatibilidad; la cotización ya no usa órdenes pendientes.
   max-step: "0.05"
   max-price-multiplier: "100"
+  price-window-minutes: 60
+  price-max-trades: 500
+  price-smoothing: "0.35"
   tick-seconds: 30
   snapshot-minutes: 10
 
@@ -148,7 +183,7 @@ treasury:
 
 analytics:
   snapshot-minutes: 10
-  # Detección de manipulación en la bolsa (alertas para quienes tengan economycore.alerts)
+  # Detección de manipulación en la bolsa (alertas para quienes tengan sourceeconomy.alerts)
   manipulation:
     enabled: true
     interval-minutes: 5
@@ -165,7 +200,7 @@ analytics:
 
 vault:
   enabled: true
-  # Desregistra los demás proveedores de economía de Vault para que Source-Economy siempre sea el activo
+  # Desregistra los demás proveedores de economía de Vault para que Source Economy siempre sea el activo
   force-priority: false
   # Moneda expuesta a Vault ("" = moneda por defecto)
   currency: ""
@@ -173,7 +208,7 @@ vault:
 # Bóveda personal (/vault): páginas de 45 huecos con objetos reales
 personal-vault:
   max-pages: 8          # 1-8
-  free-pages: 1         # páginas gratis para todos (las demás se desbloquean con dinero o con el permiso economycore.vault.page.<n>)
+  free-pages: 1         # páginas gratis para todos (las demás se desbloquean con dinero o con el permiso sourceeconomy.vault.page.<n>)
   currency: ""          # moneda para desbloquear páginas ("" = moneda por defecto)
   page-prices:          # precio de cada página (un solo pago)
     2: "5000"
@@ -206,6 +241,7 @@ notifications:
 
 # Sumideros de dinero (valores por defecto; se pueden cambiar en el juego desde /eco -> Sumideros)
 sinks:
+  enabled: false             # Opt-in explícito: sin esto no se cobra ni se aplica decaimiento.
   interval-minutes: 60
   anvil:
     per-level: "5"
@@ -217,6 +253,7 @@ sinks:
     days: 30
     percent-per-day: "1"
     exempt-below: "1000"
+    batch-size: 5000
   destination: BURN
 
 placeholders:

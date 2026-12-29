@@ -29,13 +29,40 @@ All 16 modules default to enabled:
 
 | Key | Default | Meaning |
 |---|---:|---|
+| database.read-threads | 2 | Dedicated read workers; bounded separately from economic writes |
+| database.read-queue-capacity | 256 | Maximum queued read tasks before backpressure |
+| database.write-queue-capacity | 2048 | Maximum queued write tasks before backpressure |
 | database.synchronous | FULL | SQLite durability; FULL prioritizes committed-data durability |
 | database.backup.enabled | true | Automatic backups |
 | database.backup.interval-hours | 6 | Periodic backup interval |
 | database.backup.keep | 20 | Retained backup count |
 | database.backup.on-shutdown | true | Backup during normal shutdown |
 
-Backups are also created at startup and before migrations/restores. The database is local to one server process; do not share it between servers.
+Backups are also created at startup and before migrations/restores. Local file backups apply only to SQLite; MySQL/MariaDB require native database backups. Never share a SQLite database file between servers.
+
+### Provider, cluster, and Redis
+
+| Key | Default | Meaning |
+|---|---:|---|
+| database.provider | sqlite | `sqlite`, `mysql` or `mariadb`. SQLite is the default; remote providers are opt-in and await real-server certification. PostgreSQL remains disabled. Configure `database.remote.*` before first startup. Changing providers does not copy existing SQLite data; migrate it separately. |
+| database.remote.host | 127.0.0.1 | MySQL/MariaDB hostname or IP; use a hostname matching the TLS certificate when TLS is enabled. |
+| database.remote.port | 3306 | MySQL/MariaDB TCP port. |
+| database.remote.database | source_economy | Dedicated database/schema for Source Economy. |
+| database.remote.username | source_economy | SQL account with schema migration and runtime privileges. |
+| database.remote.password | empty | Password for the remote SQL account. |
+| database.remote.tls | true | Require certificate and hostname verification. Disable only on trusted private networks. |
+| database.cluster.enabled | false | Must remain false with SQLite; cluster mode requires a shared transactional SQL backend. |
+| database.cluster.server-id | empty | Unique, stable ID per Minecraft server; claimed at startup and duplicate active IDs cause the conflicting process to disable itself. |
+| database.cluster.heartbeat-seconds | 15 | Node heartbeat interval, clamped to 5–30 seconds. |
+| database.cluster.outbox-retention-days | 7 | Retention for fully delivered events (1–90 days); pending and dead-letter deliveries are never purged. |
+| database.redis.enabled | false | Optional Pub/Sub wake-up signal, started only when `database.cluster.enabled` is true. SQL outbox remains authoritative; Redis does not store balances or provide a distributed cache. |
+| database.redis.host / port | 127.0.0.1 / 6379 | Redis endpoint. |
+| database.redis.username / password | empty | Optional Redis ACL credentials. |
+| database.redis.database | 0 | Redis logical database (0–15). |
+| database.redis.tls | false | Enables TLS with certificate and hostname verification. |
+| database.redis.channel | sourceeconomy:cluster | Pub/Sub channel. |
+
+Do not enable database.cluster with SQLite or point multiple Minecraft servers at the same SQLite file. Redis alone does not make the economy multi-server. MySQL/MariaDB providers are implemented as opt-in but are not production-certified until the real-server checklist is complete; PostgreSQL remains disabled.
 
 ## Economy and currencies
 
@@ -86,12 +113,17 @@ Each custom market can define its own currency, access permission, schedule, pro
 | Key | Default |
 |---|---:|
 | bank.max-accounts | 5 |
+| bank.max-members | 20 |
 | bank.creation-fee | 0 |
-| bank.interest.personal-percent | 0.5 |
-| bank.interest.shared-percent | 0.25 |
+| bank.interest.enabled | false |
+| bank.interest.personal-percent | 0.02 |
+| bank.interest.shared-percent | 0.01 |
 | bank.interest.max-balance | 1000000 |
-| bank.interest.source | SYSTEM |
-| bank.interest.interval-minutes | 60 |
+| bank.interest.max-payout-per-account | 1000 |
+| bank.interest.source | TREASURY |
+| bank.interest.interval-minutes | 1440 |
+
+Interest is disabled by default. When enabled, payouts are funded only by the treasury, bounded by the configured account balance and payout caps, and processed on a persisted interval. The default percentages are per interval, not annual rates.
 
 ## Companies
 
@@ -180,7 +212,7 @@ The personal-vault blacklist defaults to BARRIER, command blocks, structure bloc
 | placeholders.enabled | true |
 | placeholders.refresh-seconds | 30 |
 
-BURN destroys removed money. TREASURY routes it to the treasury account. The anvil bypass permission is economycore.sinks.bypass.
+All money sinks are disabled unless `sinks.enabled: true` is explicitly set. This gate covers anvil fees, shop/company upkeep, and inactivity decay. BURN destroys removed money; TREASURY routes it to the treasury account. The anvil bypass permission is sourceeconomy.sinks.bypass. Changing the global gate requires a restart.
 
 ## GUI
 

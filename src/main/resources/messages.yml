@@ -1,16 +1,17 @@
 orderbook-busy: "&cEl libro tiene demasiadas órdenes para procesar esta operación ahora. Inténtalo de nuevo."
-# Source-Economy messages. Placeholders: {0}, {1}, ...
+orderbook-corrupt: "&cSe detectó una orden inválida; la operación se canceló para proteger los saldos."
+# Source Economy messages. Placeholders: {0}, {1}, ...
 #
 # FORMATOS ADMITIDOS (se pueden mezclar en el mismo mensaje):
 #   - Colores clásicos:        "&aVerde &lnegrita &r&#FF8800naranja hex"
 #   - MiniMessage (Adventure): "<gradient:#ff8800:#ff0044>Título</gradient> <click:run_command:'/ah'>[Subastas]</click>"
-#   - Botones sencillos:       "[[Texto del botón|/comando|Texto al pasar el ratón]]"  (solo comandos de Source-Economy)
+#   - Botones sencillos:       "[[Texto del botón|/comando|Texto al pasar el ratón]]"  (solo comandos de Source Economy)
 #   - JSON de Minecraft:       '{"text":"Hola ","color":"gold","extra":[{"text":"[Abrir]","clickEvent":{"action":"run_command","value":"/ah"}}]}'
 #   - Varias líneas:           usa una lista de YAML (cada elemento es un mensaje)
 #   - Sin prefijo:             empieza el mensaje con <noprefix>
 # Los valores de {0}, {1}... se insertan como texto seguro: un jugador nunca puede colar clics ni formatos.
 # En servidores Spigot sin Adventure se usa el modo clásico (colores y botones [[...]]).
-prefix: "&6[Eco] &7"
+prefix: "&6[Source Economy] &7"
 alert: "&c[Alerta {0}] &f{1}"
 saved: "&aGuardado."
 internal-error: "&cError interno. Revisa la consola."
@@ -42,6 +43,7 @@ mailbox-delivered: "&aRecibiste {0} objetos de tu buzón."
 reloaded: "&aConfiguración recargada."
 backup-done: "&aCopia de seguridad creada: &f{0}"
 backup-failed: "&cLa copia de seguridad falló."
+backup-remote-unsupported: "&eLas copias locales solo están disponibles con SQLite. Usa las herramientas de backup nativas de MySQL/MariaDB."
 restore-console-only: "&cLa restauración solo se puede ejecutar desde la consola."
 restore-players-online: "&cNo se puede restaurar mientras haya jugadores conectados. Vacía el servidor y vuelve a intentarlo."
 restore-invalid-backup: "&cCopia no válida. Selecciona un archivo .db de la carpeta backups."
@@ -116,10 +118,14 @@ company-gone: "&cLa empresa no existe."
 company-has-shareholders: "&cHay accionistas u órdenes abiertas; no se puede disolver."
 company-hired: "&aFuiste contratado en &f{0} &acomo &f{1}"
 company-insufficient: "&cLa caja de la empresa no alcanza."
+company-legacy-profit-empty: "&eNo hay beneficio heredado pendiente de aprobación."
+company-profit-insufficient: "&cLa retirada supera el beneficio verificado disponible."
 company-limit: "&cSólo puedes ser CEO de {0} empresas."
 company-payroll-short: "&cLa empresa {0} no pudo pagar nóminas completas."
 company-salary: "&aRecibiste tu salario de &f{0} &ade {1}"
+company-salary-unpaid: "&cLa empresa {1} no pudo cubrir tu salario de {0} en este periodo."
 company-sale: "&a{0} vendió &f{2}x {1} &apor &f{3}"
+company-service-pending: "&eTu compra se registró, pero el servicio está pendiente de entrega. Se reintentará automáticamente."
 dividend-paid: "&aDividendo pagado: &f{0}"
 dividend-received: "&aRecibiste un dividendo de &f{0} &ade {1}"
 dividend-zero: "&cEl dividendo resultante es cero."
@@ -181,6 +187,7 @@ trader-exists: "&cYa existe un comerciante con ese id."
 trader-not-found: "&cComerciante no encontrado."
 sink-anvil-short: "&cNo tienes dinero para la tarifa del yunque: &f{0}"
 sink-anvil-paid: "&7Tarifa de yunque: &f{0}"
+sink-charge-unconfirmed: "&eNo se pudo confirmar el cobro del yunque; el uso ya se permitió y no se aplicará un cargo tardío."
 sink-shop-closed: "&cTu tienda &f{0} &cse cerró por no poder pagar el mantenimiento."
 sink-company-unpaid: "&cTu empresa &f{0} &cno pudo pagar el mantenimiento."
 
@@ -239,3 +246,28 @@ showcase-bad-name: "&cEl nombre solo admite letras, números, - y _ (máximo 24)
 showcase-name-used: "&cYa existe una vitrina con ese nombre."
 showcase-list-header: "&6Vitrinas ({0}):"
 showcase-list-line: "&8- &f{0} &7| {1} &7| {2} &7| {3} {4} &7| cada {5}s &7| {6}"
+
+# ---------------------------------------------------------------- recuperación de cuarentena del buzón
+usage-eco-quarantine: "&cUso: /eco quarantine list [página] | inspect <id> | release <id> | replace <id> <cantidad> (consume esa cantidad del objeto en tu mano)"
+mailbox-quarantine-empty: "&aNo hay objetos en esta página de cuarentena."
+mailbox-recovery-retry-offline: "&cEl jugador debe estar conectado para reintentar la recuperación."
+mailbox-not-quarantined: "&cEl jugador no tiene una recuperación en cuarentena lista para reconciliar."
+mailbox-recovery-retry-done: "&aSe reintentó la recuperación del inventario de &f{0}&a."
+mailbox-recovery-claims-empty: "&eNo hay reclamaciones de entrega pendientes para &f{0}&e."
+mailbox-recovery-claims-header: "&6Reclamaciones ambiguas de &f{0}&6: &e{1}"
+mailbox-recovery-claim-line: "&e#{0} &7origen=&f{1} &7pendiente=&f{2} &7reclamado=&f{3} &7base=&f{4} &7marcado=&f{5} &7diferencia=&f{6}"
+mailbox-recovery-claims-warning: "&cCuenta también los objetos usados, soltados o movidos antes de confirmar la cantidad entregada."
+mailbox-quarantine-missing: "&cNo se encontró una reclamación pendiente con ID &f{0}&c."
+mailbox-recovery-claim-reconciled: "&aReclamación &f#{0}&a reconciliada: &f{1}&a objetos entregados para &f{2}&a."
+mailbox-recovery-itemops-empty: "&eNo hay operaciones de inventario en cuarentena para &f{0}&e."
+mailbox-recovery-itemops-header: "&6Operaciones de inventario en revisión de &f{0}&6: &e{1}"
+mailbox-recovery-itemops-line: "&eOperación: &f{0}"
+mailbox-recovery-itemops-help: "&cCorrige el journal de forma manual y usa /eco quarantine retry <jugador> para reintentar. No borres registros económicos."
+mailbox-quarantine-header: "&6Objetos en cuarentena abiertos (página {0}; {1} registros):"
+mailbox-quarantine-line: "&8- &f#{0} &7| dueño &f{1} &7| cantidad &f{2} &7| origen &f{3} &7| motivo &f{4}"
+mailbox-quarantine-more: "&7Hay más registros. Usa &f/eco quarantine list {0} &7para la siguiente página."
+mailbox-quarantine-missing: "&cNo existe una cuarentena abierta y liberable con ID {0}."
+mailbox-quarantine-inspect: "&6Cuarentena #{0} &7| estado &f{1} &7| dueño &f{2} &7| cantidad &f{3} &7| origen &f{4} &7| motivo &f{5} &7| detectado &f{6} &7| SHA-256 &f{7}"
+mailbox-quarantine-released: "&aCuarentena #{0} revalidada y liberada. El buzón intentará entregarla al propietario conectado."
+mailbox-quarantine-replaced: "&aCuarentena #{0} sustituida por &f{1} &aobjetos aportados desde tu inventario. La nueva entrega está en el buzón del dueño; el objeto original permanece conservado en cuarentena."
+mailbox-quarantine-unreadable: "&cEl objeto sigue sin poder decodificarse con este servidor. No se modificó ni liberó."
