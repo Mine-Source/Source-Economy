@@ -14,29 +14,35 @@ import java.util.Properties;
 
 /** SQLite implementation: one local database file per server instance. */
 final class SQLiteStorageBackend implements StorageBackend {
-    private final URLClassLoader driverClassLoader;
+    // Keep one loader for this plugin classloader's lifetime. SQLite loads JNI libraries
+    // into the JVM and cannot safely be loaded again from a fresh classloader on plugin re-enable.
+    private static volatile SqliteDriverClassLoader sharedDriverClassLoader;
+    private static volatile Driver sharedDriver;
     private final Driver driver;
 
     SQLiteStorageBackend(ClassLoader pluginClassLoader) throws Exception {
+        this.driver = driverFor(pluginClassLoader);
+    }
+
+    private static synchronized Driver driverFor(ClassLoader pluginClassLoader) throws Exception {
+        if (sharedDriver != null) return sharedDriver;
         URL pluginJar = SQLiteStorageBackend.class.getProtectionDomain().getCodeSource().getLocation();
-        this.driverClassLoader = new SqliteDriverClassLoader(pluginJar, pluginClassLoader);
+        SqliteDriverClassLoader isolated = new SqliteDriverClassLoader(pluginJar, pluginClassLoader);
         try {
-            Class<?> type = Class.forName("org.sqlite.JDBC", true, driverClassLoader);
+            Class<?> type = Class.forName("org.sqlite.JDBC", true, isolated);
             URL driverSource = type.getProtectionDomain().getCodeSource() == null
                     ? null : type.getProtectionDomain().getCodeSource().getLocation();
             if (driverSource == null || !pluginJar.toURI().normalize().equals(driverSource.toURI().normalize())) {
                 throw new IllegalStateException("The SQLite JDBC driver was not loaded from the Source Economy plugin JAR; refusing to use a server-provided driver.");
             }
-            this.driver = (Driver) type.getDeclaredConstructor().newInstance();
+            Driver loaded = (Driver) type.getDeclaredConstructor().newInstance();
+            sharedDriverClassLoader = isolated;
+            sharedDriver = loaded;
+            return loaded;
         } catch (Exception | Error failure) {
-            try { driverClassLoader.close(); } catch (IOException closeFailure) { failure.addSuppressed(closeFailure); }
+            try { isolated.close(); } catch (IOException closeFailure) { failure.addSuppressed(closeFailure); }
             throw failure;
         }
-    }
-
-    @Override
-    public void close() throws IOException {
-        driverClassLoader.close();
     }
 
     /**
