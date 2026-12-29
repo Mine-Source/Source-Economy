@@ -33,6 +33,9 @@ interface StorageBackend {
         // Providers without additional catalog checks may rely on their migration contract.
     }
 
+    /** Release provider-owned classloaders and resources after every connection has closed. */
+    default void close() throws Exception {}
+
     boolean supportsFileBackup();
     boolean supportsSharedTransactions();
 }
