@@ -10,7 +10,7 @@ final class StorageBackends {
         ClassLoader loader = StorageBackends.class.getClassLoader();
         StorageBackend backend;
         if ("sqlite".equals(provider)) {
-            backend = new SQLiteStorageBackend(loader);
+            backend = new SQLiteStorageBackend(plugin);
         } else if ("mysql".equals(provider) || "mariadb".equals(provider)) {
             String host = plugin.getConfig().getString("database.remote.host", "127.0.0.1");
             int port = plugin.getConfig().getInt("database.remote.port", 3306);
