@@ -737,7 +737,6 @@ public final class Db {
             conn = null;
         }
         StorageBackend current = backend;
-        backend = null;
         if (current != null) {
             try { current.close(); }
             catch (Exception e) { plugin.getLogger().log(Level.WARNING, "Closing storage provider resources failed", e); }
