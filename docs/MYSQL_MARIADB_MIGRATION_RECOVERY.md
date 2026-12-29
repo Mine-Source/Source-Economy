@@ -88,7 +88,7 @@ Local file backups and restore commands are available only for SQLite. Remote SQ
 - [ ] Verify TLS/certificate configuration and least-privilege SQL permissions.
 - [ ] If clustering is enabled, validate multiple nodes, lock contention, heartbeat loss, lease expiry, fencing and recovery.
 
-No builds, tests, simulations or server connections were run during this code-only phase. Do not describe MySQL/MariaDB support as certified until the checklist above is completed.
+Automated MySQL/MariaDB integration checks run in GitHub Actions against disposable real server containers using schema-scoped application accounts. The remaining TLS/certificate, injected-outage, sustained-load and live-server checks above are still required before describing remote SQL as fully operationally certified.
 
 
 ### Runtime SQL compatibility hardening
@@ -100,3 +100,10 @@ The runtime audit now quotes the reserved meta key identifier through the active
 El usuario JDBC debe operar sobre un schema dedicado a Source Economy y disponer de los permisos de creación/alteración de tablas, índices, claves, constraints y triggers que requieren las migraciones, además de los permisos DML normales del plugin. También debe poder enumerar todas las rutinas almacenadas y eventos del schema mediante `information_schema.routines` y `information_schema.events`.
 
 La visibilidad de esas vistas depende de los privilegios efectivos de MySQL/MariaDB. Una consulta sin filas no prueba la inexistencia de objetos que la cuenta no puede ver. Antes de producción, el DBA debe verificar los grants efectivos y confirmar que la cuenta puede inspeccionar todos los objetos del schema dedicado. No concedas privilegios globales amplios solo para satisfacer este requisito: limita el acceso al schema de Source Economy y valida las diferencias de privilegios en la versión del motor desplegada.
+
+
+## Automated remote-SQL checks
+
+The release-gate workflow now provisions a dedicated application account for each disposable MySQL/MariaDB service. The integration test does not connect as root and verifies that the account has schema-scoped privileges rather than global grants. The same run verifies strict SQL mode, InnoDB strict mode, foreign-key enforcement, fresh and repeatable migrations, invalid CHECK rejection, rollback visibility, duplicate operation-id rejection, a concurrent duplicate-key race, mailbox receipt/pending-item persistence, and a fresh connection after closing the original session.
+
+This is a meaningful operational baseline, not a complete production certification. The CI service containers currently use TLS-disabled loopback connections; they do not certify certificate-chain or hostname validation. They also do not yet inject network loss at every migration journal boundary, restart the database during live economic traffic, or provide a sustained production-load benchmark. Keep those items as explicit pre-production checks before choosing MySQL/MariaDB as the live backend.
