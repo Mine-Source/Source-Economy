@@ -9,7 +9,8 @@ Required tag: `v<revision>`
 
 ## Implemented release protections
 
-- The release job runs only for a `push` event whose ref begins with `refs/tags/v`. Branch pushes and manual workflow runs cannot publish.
+- The tag-triggered Build & Release job publishes only from a `refs/tags/v*` push and verifies the tag is an ancestor of `main`.
+- The separate `publish-release.yml` workflow publishes only after a successful Build & Release workflow on `main` whose squash-merge commit message explicitly contains `[release]`; it downloads the artifact from that exact run and verifies its checksum before creating the tag/release.
 - The build validates that the pushed tag exactly matches `v<revision>`.
 - The release job requires the tagged commit to be an ancestor of `origin/main`; tags from unmerged feature branches are rejected.
 - Publishing depends on successful completion of both the build job and the six-way platform matrix.
@@ -31,7 +32,7 @@ Required tag: `v<revision>`
 - `docs/ECOSYSTEM-COMPATIBILITY.md` records the opt-in and not-yet-certified status of remote SQL and cluster mode.
 - `docs/INSTALLATION.md` documents dedicated schema/account setup, TLS verification, one-node initial migration and the fact that provider selection does not import existing SQLite data.
 - `docs/UPGRADING.md` distinguishes SQLite file backups/restores from native MySQL/MariaDB backup/restore and requires all nodes to stop for a shared-schema upgrade.
-- `RELEASE.md` requires a reviewed commit already merged into `main` before tagging.
+- `RELEASE.md` documents the release-marked PR merge path and the manual tag fallback; both require the exact validated commit and artifact.
 
 ## Final validation gate
 
@@ -45,7 +46,7 @@ The following gates run against the exact candidate SHA in GitHub Actions. Only 
 6. If cluster mode is intended for release: at least two SQL-backed nodes, duplicate identity, heartbeat loss, leases, fencing, outbox recovery, node restart and Redis interruption.
 7. Verify the final downloaded JAR and SHA-256 from the GitHub Release, plus rollback procedure and release notes.
 
-The SQL multi-node cluster/Redis tests remain excluded and uncertified. Do not claim support for those modes. The release remains blocked until the current exact candidate SHA passes all applicable CI jobs and is merged into `main`.
+The SQL multi-node cluster/Redis tests remain excluded and uncertified. Do not claim support for those modes. The release remains blocked until the current exact candidate SHA passes all applicable CI jobs, is merged into `main` with the `[release]` marker, and the post-merge Build & Release workflow succeeds.
 
 ## Release candidate audit
 
