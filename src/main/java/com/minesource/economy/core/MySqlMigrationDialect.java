@@ -1373,8 +1373,11 @@ final class MySqlMigrationDialect {
                     String expectedDefault = normalizeMySqlDefault(expected.defaultExpression(), expectedType);
                     String actualDefault = normalizeMySqlDefault(rs.getString(4), expectedType);
                     String extra = rs.getString(5);
-                    if (actualDefault.isEmpty() && !expectedDefault.isEmpty()
-                            && extra != null && extra.toUpperCase(java.util.Locale.ROOT).contains("DEFAULT_GENERATED")) {
+                    if (actualDefault.isEmpty() && !expectedDefault.isEmpty()) {
+                        // MySQL 8.0.17 can expose a TEXT expression default as NULL
+                        // without consistently marking EXTRA as DEFAULT_GENERATED.
+                        // SHOW CREATE TABLE is authoritative; do not gate this fallback
+                        // on a version-specific EXTRA flag.
                         actualDefault = showCreateDefault(connection, table, name, expectedType);
                     }
                     if (!typeMatches || notNull != expected.notNull() || identity != expected.identity()
