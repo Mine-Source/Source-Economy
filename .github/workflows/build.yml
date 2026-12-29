@@ -96,6 +96,8 @@ jobs:
       - name: Smoke test on Spigot 1.21.11
         env:
           SPIGOT_SERVER_ARTIFACT: "true"
+          COMPATIBILITY_PROBE: "true"
+          REQUIRE_SQLITE_CONFLICT: "true"
         run: bash .github/scripts/paper-smoke-test.sh "$(find target -maxdepth 1 -type f -name 'SourceEconomy-*.jar' ! -name '*-original.jar' -print -quit)" spigot
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
