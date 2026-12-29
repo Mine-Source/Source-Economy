@@ -50,3 +50,24 @@ jobs:
         run: mvn -B -ntp -DskipTests package
       - name: Restart remote SQL while Paper stays online
         run: bash .github/scripts/remote-sql-writer-restart-test.sh "${{ matrix.provider }}"
+  writer-network-fault:
+    name: Actual Paper writer network fault recovery (${{ matrix.provider }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        provider: [mysql, mariadb]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+      - name: Build Source Economy plugin
+        run: mvn -B -ntp -DskipTests package
+      - name: Inject network cuts before and after COMMIT
+        run: bash .github/scripts/remote-sql-network-fault-test.sh "${{ matrix.provider }}"
