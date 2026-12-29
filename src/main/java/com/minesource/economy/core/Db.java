@@ -408,7 +408,8 @@ public final class Db {
     private <T> void runRead(SqlFn<T> fn, CompletableFuture<T> future, long queuedAt) {
         long startedAt = System.nanoTime();
         updateAverage(readQueueWaitNanos, startedAt - queuedAt);
-        for (int attempt = 0; attempt < 2; attempt++) {
+        try {
+            for (int attempt = 0; attempt < 2; attempt++) {
             Connection connection = null;
             try {
                 connection = readConnection();
@@ -437,6 +438,9 @@ public final class Db {
                 rethrowError(failure);
                 return;
             }
+        }
+        } finally {
+            updateAverage(readExecutionNanos, System.nanoTime() - startedAt);
         }
     }
 
