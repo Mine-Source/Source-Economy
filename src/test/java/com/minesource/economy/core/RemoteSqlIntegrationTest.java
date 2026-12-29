@@ -106,6 +106,15 @@ final class RemoteSqlIntegrationTest {
                 }
             }
         }
+
+        // A fresh physical session must be able to resume reads after the previous
+        // connection has been closed (the test does not reuse a stale JDBC handle).
+        try (Connection recovered = DriverManager.getConnection(url, username, password);
+             PreparedStatement ping = recovered.prepareStatement("SELECT 1");
+             ResultSet result = ping.executeQuery()) {
+            assertTrue(result.next());
+            assertEquals(1, result.getInt(1));
+        }
     }
 
 
@@ -125,7 +134,7 @@ final class RemoteSqlIntegrationTest {
              ResultSet result = query.executeQuery()) {
             while (result.next()) {
                 String grant = result.getString(1).toLowerCase(java.util.Locale.ROOT).replace("`", "");
-                assertFalse(grant.contains(" on *.*"),
+                assertFalse(grant.contains(" on *.*") && !grant.startsWith("grant usage on *.*"),
                         "Application account must not have global database privileges: " + grant);
                 if (grant.contains(" on source_economy.*")) schemaGrant = true;
             }
