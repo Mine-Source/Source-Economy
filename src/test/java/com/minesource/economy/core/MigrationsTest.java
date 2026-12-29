@@ -78,6 +78,20 @@ final class MigrationsTest {
     }
 
     @Test
+    void bazaarLatestTradeIndexSupportsProductAndMonotonicIdLookups() throws Exception {
+        Class.forName("org.sqlite.JDBC");
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+            Migrations.run(null, connection);
+            try (Statement statement = connection.createStatement();
+                 ResultSet result = statement.executeQuery(
+                         "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_bzt_product_id'")) {
+                assertTrue(result.next());
+                assertEquals(1, result.getInt(1));
+            }
+        }
+    }
+
+    @Test
     void freshDatabaseReceivesDurableMailboxSchema() throws Exception {
         Class.forName("org.sqlite.JDBC");
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
