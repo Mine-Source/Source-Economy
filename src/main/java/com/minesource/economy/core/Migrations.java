@@ -482,6 +482,11 @@ final class Migrations {
         {
             // Bind each logical server-id to one live process instance.
             "ALTER TABLE cluster_nodes ADD COLUMN instance_id TEXT NOT NULL DEFAULT ''"
+        },
+        {
+            // Bazaar book/summary lookups sort trades by the monotonic trade id, not timestamp.
+            // The previous (product,ts) index forced an extra sort for latest-trade reads.
+            "CREATE INDEX IF NOT EXISTS idx_bzt_product_id ON bazaar_trades(product,id)"
         }
     };
 

@@ -78,6 +78,35 @@ final class MigrationsTest {
     }
 
     @Test
+    void bazaarLatestTradeIndexSupportsProductAndMonotonicIdLookups() throws Exception {
+        Class.forName("org.sqlite.JDBC");
+        try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+            Migrations.run(null, connection);
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("INSERT INTO bazaar_trades(ts,product,buyer,seller,price,qty) "
+                        + "VALUES(1,'stone','buyer','seller','2.00',1)");
+                statement.execute("INSERT INTO bazaar_trades(ts,product,buyer,seller,price,qty) "
+                        + "VALUES(2,'stone','buyer','seller','3.00',1)");
+                try (ResultSet result = statement.executeQuery(
+                        "SELECT price FROM bazaar_trades WHERE product='stone' ORDER BY id DESC LIMIT 1")) {
+                    assertTrue(result.next());
+                    assertEquals("3.00", result.getString(1));
+                }
+                try (ResultSet result = statement.executeQuery(
+                        "EXPLAIN QUERY PLAN SELECT price FROM bazaar_trades "
+                                + "WHERE product='stone' ORDER BY id DESC LIMIT 1")) {
+                    boolean usesLatestTradeIndex = false;
+                    while (result.next()) {
+                        String detail = result.getString("detail");
+                        if (detail != null && detail.contains("idx_bzt_product_id")) usesLatestTradeIndex = true;
+                    }
+                    assertTrue(usesLatestTradeIndex, "Latest-trade lookup should use the product/id index");
+                }
+            }
+        }
+    }
+
+    @Test
     void freshDatabaseReceivesDurableMailboxSchema() throws Exception {
         Class.forName("org.sqlite.JDBC");
         try (Connection connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {

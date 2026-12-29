@@ -11,6 +11,18 @@ Esta guía registra la evidencia de validación automatizada de Source Economy v
 - Folia no está soportado.
 - La matriz de seis combinaciones (tres servidores × dos arquitecturas) forma parte de la validación final de Phase 7; ninguna combinación debe anunciarse como aprobada antes de que todos los jobs estén verdes.
 
+## Ajuste de rendimiento de Bazaar
+
+La migración de esquema añade `idx_bzt_product_id` sobre `bazaar_trades(product,id)`.
+Las consultas de último precio ordenan por el identificador monotónico del trade, no por timestamp;
+el índice anterior `(product,ts)` obligaba a SQLite a construir un orden temporal adicional.
+La prueba de migración comprueba que SQLite elige el nuevo índice para esa consulta.
+
+La medición local sintética con SQLite (1.000 productos, 100 trades por producto, 9 ejecuciones
+y mediana) pasó de 42,8 ms a 5,84 ms para 1.000 consultas individuales de último precio
+(86,4 % menos tiempo en ese microbenchmark). No es un benchmark end-to-end del plugin ni
+representa una garantía de rendimiento en MySQL/MariaDB o servidores reales.
+
 ## Validaciones ejecutadas para v1.0.1
 
 1. Compilación y pruebas Maven contra Paper API.
