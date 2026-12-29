@@ -25,7 +25,7 @@ Only tag a reviewed commit that is already reachable from `main`. The release wo
 Push an annotated tag matching the Maven revision:
 
     git tag -a v1.0.1 -m "Source Economy v1.0.1"
-    git push origin v1.0.0
+    git push origin v1.0.1
 
 The Build & Release workflow rebuilds and validates the artifact. It publishes the JAR only if the build job succeeds and the tag matches the Maven revision. Do not upload a manually built JAR as the official release artifact.
 
