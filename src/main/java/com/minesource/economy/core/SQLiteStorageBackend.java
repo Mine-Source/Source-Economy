@@ -21,14 +21,26 @@ final class SQLiteStorageBackend implements StorageBackend {
     private final Driver driver;
 
     SQLiteStorageBackend(SourceEconomyPlugin plugin) throws Exception {
-        this.driver = driverFor(plugin.getClass().getClassLoader());
+        this.driver = driverFor(plugin);
         plugin.getLogger().info("SQLite JDBC " + driver.getMajorVersion() + "." + driver.getMinorVersion()
                 + " loaded from Source Economy JAR via isolated child-first classloader.");
     }
 
-    private static synchronized Driver driverFor(ClassLoader pluginClassLoader) throws Exception {
+    private static synchronized Driver driverFor(SourceEconomyPlugin plugin) throws Exception {
         if (sharedDriver != null) return sharedDriver;
         URL pluginJar = SQLiteStorageBackend.class.getProtectionDomain().getCodeSource().getLocation();
+        ClassLoader pluginClassLoader = plugin.getClass().getClassLoader();
+        try {
+            Class<?> shared = Class.forName("org.sqlite.JDBC", false, pluginClassLoader);
+            URL sharedSource = shared.getProtectionDomain().getCodeSource() == null
+                    ? null : shared.getProtectionDomain().getCodeSource().getLocation();
+            if (sharedSource != null && !pluginJar.toURI().normalize().equals(sharedSource.toURI().normalize())) {
+                plugin.getLogger().warning("Detected server-shared SQLite JDBC from " + sharedSource
+                        + "; using an isolated copy from the Source Economy JAR.");
+            }
+        } catch (ClassNotFoundException noSharedDriver) {
+            // No server-global SQLite class is visible; the isolated loader still guarantees ownership.
+        }
         SqliteDriverClassLoader isolated = new SqliteDriverClassLoader(pluginJar, pluginClassLoader);
         try {
             Class<?> type = Class.forName("org.sqlite.JDBC", true, isolated);
