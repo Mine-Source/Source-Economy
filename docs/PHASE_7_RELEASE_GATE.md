@@ -1,6 +1,6 @@
 # Phase 7 — Production release gate
 
-Status: **release-gate implementation and documentation are complete by static review; final execution/certification is intentionally pending**.
+Status: **candidate 1.0.1 is undergoing final validation; stable publication remains blocked until the exact candidate SHA passes the release workflow and is merged into main.**
 
 Target branch: `work/phase1-p0`  
 Default branch: `main` (must remain untouched during this work)  
@@ -15,7 +15,7 @@ Required tag: `v<revision>`
 - Publishing depends on successful completion of both the build job and the six-way platform matrix.
 - The release job downloads the artifact produced by the validated build and verifies its SHA-256 checksum before publishing.
 - The release command uses `--verify-tag`, checks the tag against the Maven revision again, and leaves an existing release unchanged.
-- The JAR boundary script requires plugin resources, SQLite JDBC core classes, bundled native libraries and its JDBC service registration; it rejects shaded Bukkit/server APIs, optional integration APIs, test classes and staging classes.
+- The JAR boundary script requires plugin resources, relocated SQLite JDBC core classes, bundled native libraries and its JDBC service registration; it rejects shaded Bukkit/server APIs, optional integration APIs, test classes and staging classes.
 - The platform matrix covers Paper, Purpur and Spigot 1.21.11 on x86_64 and ARM64. Its jobs remain a release blocker until every combination reports success.
 
 ## Static review corrections in this continuation
@@ -47,6 +47,10 @@ The following must be run against the exact candidate commit/tag before any prod
 
 No build, test, simulation, CI run, database connection or Minecraft server test was performed while preparing this phase, by explicit project instruction. Do not describe this candidate as certified until all applicable final gates pass.
 
-## Branch and PR policy
+## Release candidate audit
 
-Continue work only on `work/phase1-p0`. Do not push changes to `main`, merge PRs #33/#34, or create additional PRs during this continuation.
+- The former SQLite-isolation PR #33 targets the obsolete `com.economycore` package tree and is not safe to merge as-is. Its underlying classloader-isolation fix has been reimplemented against the current `com.minesource.economy` code and is covered by the relocated-JAR boundary check.
+- PR #34 depends on a shared Source-Core workflow/action, which violates the standalone-plugin policy in `docs/PLUGIN-INDEPENDENCE.md`; it is not part of this release.
+- Adventure 5.x updates are not accepted for the Minecraft 1.21.11 target until runtime compatibility with the server-provided Adventure 4.x API is demonstrated. The Paper API update to the 26.3 line is outside this release's supported Minecraft target.
+- Maven Surefire 3.7.0 is included as a test-only tooling update and must pass the candidate's full validation workflow.
+- SQL multi-node clustering and Redis failover remain disabled and uncertified; they are explicitly excluded from the production support claim.
