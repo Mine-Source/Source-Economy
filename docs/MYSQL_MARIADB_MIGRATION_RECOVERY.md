@@ -102,6 +102,8 @@ El usuario JDBC debe operar sobre un schema dedicado a Source Economy y disponer
 
 La visibilidad de esas vistas depende de los privilegios efectivos de MySQL/MariaDB. Una consulta sin filas no prueba la inexistencia de objetos que la cuenta no puede ver. Antes de producción, el DBA debe verificar los grants efectivos y confirmar que la cuenta puede inspeccionar todos los objetos del schema dedicado. No concedas privilegios globales amplios solo para satisfacer este requisito: limita el acceso al schema de Source Economy y valida las diferencias de privilegios en la versión del motor desplegada.
 
+En MySQL con binary logging activo, la creación de funciones almacenadas puede exigir `SUPER` si `log_bin_trust_function_creators` está desactivado. No concedas `SUPER` al usuario del plugin: el DBA debe evaluar y, si corresponde, habilitar `log_bin_trust_function_creators=ON` a nivel de servidor. El workflow de CI configura esta variable solo en su contenedor desechable y ejecuta las migraciones con el usuario de aplicación limitado al schema.
+
 
 
 ### Runtime writer reconnection
