@@ -79,6 +79,17 @@ if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
     -d "$TMP_DIR/probe-classes" "$GITHUB_WORKSPACE/.github/compat/CompatProbe.java"
   cp "$GITHUB_WORKSPACE/.github/compat/plugin.yml" "$TMP_DIR/probe-classes/plugin.yml"
   jar --create --file "$TMP_DIR/plugins/CompatProbe.jar" -C "$TMP_DIR/probe-classes" .
+
+  # Load a deliberately conflicting org.sqlite.JDBC from another plugin first.
+  # Source Economy must still use its own bundled driver through the isolated child-first loader.
+  mkdir -p "$TMP_DIR/sqlite-conflict-classes"
+  SQLITE_PROBE_CP="$(find "$HOME/.m2/repository" -type f -name '*.jar' ! -path '*/org/xerial/sqlite-jdbc/*' ! -path '*/org/spigotmc/spigot-api/*' -print | paste -sd: -)"
+  javac --release 21 -cp "$SQLITE_PROBE_CP" -d "$TMP_DIR/sqlite-conflict-classes" \
+    "$GITHUB_WORKSPACE/.github/compat/sqlite-conflict/JDBC.java" \
+    "$GITHUB_WORKSPACE/.github/compat/sqlite-conflict/ConflictProbe.java"
+  cp "$GITHUB_WORKSPACE/.github/compat/sqlite-conflict/plugin.yml" "$TMP_DIR/sqlite-conflict-classes/plugin.yml"
+  jar --create --file "$TMP_DIR/plugins/SQLiteConflictProbe.jar" -C "$TMP_DIR/sqlite-conflict-classes" .
+
   jar tf "$TMP_DIR/plugins/Vault.jar" | grep -q 'plugin.yml'
   jar tf "$TMP_DIR/plugins/PlaceholderAPI.jar" | grep -q 'plugin.yml'
   jar tf "$TMP_DIR/plugins/LuckPerms.jar" | grep -q 'plugin.yml'
@@ -115,6 +126,20 @@ for _ in $(seq 1 120); do
     echo "Source-Economy successfully enabled all 16 modules on $SERVER_TYPE 1.21.11."
 
     if [[ "${COMPATIBILITY_PROBE:-false}" == "true" ]]; then
+      CONFLICT_LINE="$(grep -n 'SQLITE_CONFLICT_PROBE: LOADED' server.log | head -n 1 | cut -d: -f1 || true)"
+      ECONOMY_LINE="$(grep -n '\[SourceEconomy\] Enabling SourceEconomy' server.log | head -n 1 | cut -d: -f1 || true)"
+      if [[ -z "$CONFLICT_LINE" || -z "$ECONOMY_LINE" || "$CONFLICT_LINE" -ge "$ECONOMY_LINE" ]]; then
+        echo "The deliberate SQLite classloader collision was not loaded before Source Economy."
+        cat server.log
+        exit 1
+      fi
+      if ! grep -q 'SQLite JDBC 3.55 loaded from Source Economy JAR via isolated child-first classloader' server.log; then
+        echo "Source Economy did not load its own SQLite driver despite the server-global collision."
+        cat server.log
+        exit 1
+      fi
+      echo "SQLite classloader collision isolation passed."
+
       for _ in $(seq 1 60); do
         if grep -q 'COMPAT_PROBE: FAIL' server.log; then
           echo "Compatibility integration probe failed."
