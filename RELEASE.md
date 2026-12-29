@@ -20,14 +20,14 @@ The Maven revision in pom.xml is the source of truth. The Git tag must match exa
 
 ## Publish
 
-Only tag a reviewed commit that is already reachable from `main`. The release workflow independently enforces that ancestry check, verifies the exact `v<revision>` tag, waits for the complete build/platform matrix, and publishes only from the validated tag commit.
+For the normal release path, merge the audited release PR with a title beginning `[release]`. The Build & Release workflow runs on the resulting `main` commit. Only after compilation, database integration, Paper/Purpur/Spigot staging and the six-way platform matrix succeed does `.github/workflows/publish-release.yml` download that exact workflow run's artifact, verify its SHA-256, create the matching `v<revision>` tag and publish the GitHub Release.
 
-Push an annotated tag matching the Maven revision:
+Manual annotated tags are still supported for emergency releases. Push only a reviewed commit already reachable from `main`:
 
     git tag -a v1.0.1 -m "Source Economy v1.0.1"
     git push origin v1.0.1
 
-The Build & Release workflow rebuilds and validates the artifact. It publishes the JAR only if the build job succeeds and the tag matches the Maven revision. Do not upload a manually built JAR as the official release artifact.
+The tag-triggered Build & Release workflow independently enforces main ancestry, exact version matching, full CI success and checksum verification. Do not upload a manually built JAR as the official release artifact.
 
 ## After publication
 
