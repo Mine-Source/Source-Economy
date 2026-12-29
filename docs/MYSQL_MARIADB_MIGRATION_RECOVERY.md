@@ -85,8 +85,9 @@ Local file backups and restore commands are available only for SQLite. Remote SQ
 - [ ] Interrupt DDL and DML at each journal transition and verify recovery.
 - [ ] Verify trigger, CHECK, FK, collation and key behavior on both engines.
 - [ ] Exercise economic operations concurrently, including conflict races and generated keys.
-- [ ] Verify TLS/certificate configuration and least-privilege SQL permissions.
-- [ ] If clustering is enabled, validate multiple nodes, lock contention, heartbeat loss, lease expiry, fencing and recovery.
+- [ ] Verify TLS certificate-chain and hostname validation against the actual production database endpoint.
+- [x] CI validates a dedicated schema-scoped application account with no global database grants; the production DBA must still verify effective metadata visibility and exact grants on the target server.
+- Deferred to a future release: cluster/Redis multi-node coordination, heartbeat, fencing and failover certification. Keep cluster disabled unless that feature is separately certified.
 
 Automated MySQL/MariaDB integration checks run in GitHub Actions against disposable real server containers using schema-scoped application accounts. The remaining TLS/certificate, injected-outage, sustained-load and live-server checks above are still required before describing remote SQL as fully operationally certified.
 
