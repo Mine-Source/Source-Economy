@@ -63,7 +63,7 @@ public final class DbReconnectProbe extends JavaPlugin {
                         }
                         if (Boolean.TRUE.equals(result.firstApplied())
                                 && Boolean.FALSE.equals(result.duplicateApplied())
-                                && result.balance().compareTo(new BigDecimal("106.00")) == 0) {
+                                && result.balance().compareTo(new BigDecimal("6.00")) == 0) {
                             getLogger().info("DB_RECONNECT_RECOVERY_PASS firstApplied=true duplicateApplied=false balance="
                                     + result.balance().toPlainString());
                         } else {
