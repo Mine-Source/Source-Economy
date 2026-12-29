@@ -79,3 +79,10 @@ jobs:
             --title "Source Economy v$VERSION" \
             --notes-file CHANGELOG.md \
             "$JAR" "$CHECKSUM"
+
+      - name: Delete audited obsolete branches after successful publication
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: bash .github/scripts/delete-audited-obsolete-branches.sh
