@@ -188,6 +188,8 @@ jobs:
           MYSQL_JDBC_URL: jdbc:mysql://127.0.0.1:3306/source_economy?sslMode=DISABLED&allowPublicKeyRetrieval=true
           MYSQL_USER: source_economy_app
           MYSQL_PASSWORD: source-economy-app-ci
+          MYSQL_ADMIN_USER: root
+          MYSQL_ADMIN_PASSWORD: source-economy-ci
           MARIADB_JDBC_URL: jdbc:mariadb://127.0.0.1:3307/source_economy?sslMode=disable
           MARIADB_USER: source_economy_app
           MARIADB_PASSWORD: source-economy-app-ci
