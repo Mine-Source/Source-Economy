@@ -66,15 +66,14 @@ export MYSQL_TLS_PORT=33306
 export MARIADB_TLS_PORT=33307
 
 cd "$ROOT"
+# Keep the temporary truststore scoped to the forked test JVM. Passing
+# javax.net.ssl.trustStore to Maven itself would also replace Maven's truststore
+# and break HTTPS downloads from Maven Central in a clean CI runner.
 mvn -B -ntp -Dtest=RemoteSqlTlsIntegrationTest \
-  -Djavax.net.ssl.trustStore="$TMP/trust-valid.p12" \
-  -Djavax.net.ssl.trustStorePassword=changeit \
-  -Djavax.net.ssl.trustStoreType=PKCS12 test
+  -DargLine="-Djavax.net.ssl.trustStore=$TMP/trust-valid.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12" test
 
 mvn -B -ntp -Dtest=RemoteSqlTlsIntegrationTest \
   -Dsourceeconomy.tls.expectUntrusted=true \
-  -Djavax.net.ssl.trustStore="$TMP/trust-invalid.p12" \
-  -Djavax.net.ssl.trustStorePassword=changeit \
-  -Djavax.net.ssl.trustStoreType=PKCS12 test
+  -DargLine="-Djavax.net.ssl.trustStore=$TMP/trust-invalid.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12" test
 
 echo "REMOTE_SQL_TLS_CERTIFICATION_PASS: MySQL and MariaDB trusted chain, hostname identity, untrusted CA and plaintext rejection."
