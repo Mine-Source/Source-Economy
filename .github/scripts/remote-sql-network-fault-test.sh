@@ -213,7 +213,7 @@ for _ in $(seq 1 600); do
   if grep -q 'DB_REMOTE_LOAD_FAIL' server.log; then cat server.log; cat proxy.log; exit 1; fi
   sleep 1
 done
-grep -q 'DB_REMOTE_LOAD_PASS operations=5000 batches=5 conserved=100.00 remaining=50.00' server.log
+grep -q 'DB_REMOTE_LOAD_PASS .*operations=5000 batches=5 conserved=100.00 remaining=50.00' server.log
 LOAD_SOURCE="$(sed -n 's/.*DB_REMOTE_LOAD_PASS source=\([0-9a-f-]*\).*/\1/p' server.log | tail -n 1)"
 test -n "$LOAD_SOURCE"
 LOAD_TX="$(docker exec "$CONTAINER" mysql -N -uroot -psource-economy-root-ci source_economy \
