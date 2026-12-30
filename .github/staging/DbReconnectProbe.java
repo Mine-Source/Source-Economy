@@ -65,6 +65,7 @@ public final class DbReconnectProbe extends JavaPlugin {
                     new BigDecimal("4.00"), "CI retry after ambiguous COMMIT acknowledgement",
                     false, new BigDecimal("7.00"), "DB_NETWORK_AMBIGUOUS_RETRY_PASS",
                     "DB_NETWORK_AMBIGUOUS_RETRY_FAIL");
+            case "stress" -> runRemoteLoad(api, currency);
             default -> { return false; }
         }
         return true;
@@ -79,6 +80,70 @@ public final class DbReconnectProbe extends JavaPlugin {
                         + receipt.applied());
             }
         });
+    }
+
+
+    private void runRemoteLoad(SourceEconomyAPI api, String currency) {
+        UUID source = UUID.randomUUID();
+        java.util.List<UUID> destinations = new java.util.ArrayList<>();
+        for (int i = 0; i < 32; i++) destinations.add(UUID.randomUUID());
+        BigDecimal seed = new BigDecimal("100.00");
+        long started = System.nanoTime();
+        api.depositDetailed(source, currency, seed, "CI remote SQL load seed", "ci-remote-load-seed-" + source)
+                .thenCompose(seedReceipt -> {
+                    if (!seedReceipt.applied()) {
+                        return CompletableFuture.failedFuture(new IllegalStateException("Remote load seed was not applied"));
+                    }
+                    CompletableFuture<Void> batch = CompletableFuture.completedFuture(null);
+                    for (int round = 0; round < 5; round++) {
+                        final int batchNumber = round;
+                        batch = batch.thenCompose(ignored -> {
+                            java.util.List<CompletableFuture<OperationReceipt>> operations = new java.util.ArrayList<>();
+                            for (int i = 0; i < 1000; i++) {
+                                UUID destination = destinations.get(i % destinations.size());
+                                String operationId = "ci-remote-load-" + source + "-" + batchNumber + "-" + i;
+                                operations.add(api.transferDetailed(source, destination, currency,
+                                        new BigDecimal("0.01"), "CI concurrent remote SQL load", operationId));
+                            }
+                            return CompletableFuture.allOf(operations.toArray(CompletableFuture[]::new))
+                                    .thenRun(() -> {
+                                        long applied = operations.stream().map(CompletableFuture::join)
+                                                .filter(OperationReceipt::applied).count();
+                                        if (applied != 1000) {
+                                            throw new IllegalStateException("Remote load batch " + batchNumber
+                                                    + " applied " + applied + " of 1000 transfers");
+                                        }
+                                    });
+                        });
+                    }
+                    return batch.thenCompose(ignored -> {
+                        java.util.List<CompletableFuture<BigDecimal>> balances = new java.util.ArrayList<>();
+                        balances.add(api.getBalance(source, currency));
+                        for (UUID destination : destinations) balances.add(api.getBalance(destination, currency));
+                        return CompletableFuture.allOf(balances.toArray(CompletableFuture[]::new))
+                                .thenApply(done -> {
+                                    BigDecimal total = BigDecimal.ZERO;
+                                    for (CompletableFuture<BigDecimal> balance : balances) total = total.add(balance.join());
+                                    BigDecimal remaining = balances.get(0).join();
+                                    if (total.compareTo(seed) != 0 || remaining.compareTo(new BigDecimal("50.00")) != 0) {
+                                        throw new IllegalStateException("Remote load ledger mismatch: total="
+                                                + total + " source=" + remaining);
+                                    }
+                                    return remaining;
+                                });
+                    });
+                })
+                .whenComplete((remaining, error) -> {
+                    if (error != null) {
+                        getLogger().log(java.util.logging.Level.SEVERE, "DB_REMOTE_LOAD_FAIL", error);
+                        return;
+                    }
+                    long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+                    double throughput = elapsedMillis == 0 ? 5000.0 : 5000.0 * 1000.0 / elapsedMillis;
+                    getLogger().info("DB_REMOTE_LOAD_PASS operations=5000 batches=5 conserved=100.00 remaining="
+                            + remaining.toPlainString() + " elapsedMs=" + elapsedMillis
+                            + " throughputOpsPerSecond=" + String.format(java.util.Locale.ROOT, "%.2f", throughput));
+                });
     }
 
     private void verifyRetry(SourceEconomyAPI api, String currency, String operationId,
