@@ -2,6 +2,21 @@
 
 All notable Source Economy changes are recorded here.
 
+
+## [1.0.3] — 2026-12-30
+
+### Remote SQL reliability
+- Certify MySQL 8.0.17 and MariaDB 10.8 TLS certificate-chain and endpoint-identity verification; reject untrusted certificates, mismatched hostnames, and plaintext connections to TLS-required servers.
+- Recover the actual serialized Paper SQL writer after remote database restarts without silently replaying interrupted writes.
+- Harden operation-id idempotency for network failures before COMMIT and uncertain COMMIT acknowledgements.
+- Add isolated Paper-based remote load certification with 5,000 concurrent ledger transfers per database engine, verifying durable operation IDs and conservation of the 100.00 total.
+- Use MariaDB-native binary REGEXP predicates in integrity audits while retaining MySQL REGEXP_LIKE support.
+
+### Validation and scope
+- Validate MySQL 8.0.17 and MariaDB 10.8 migrations, TLS, restart recovery, network-fault recovery, and remote load in disposable CI.
+- Validate Paper, Purpur, and Spigot 1.21.11 on x86_64 and ARM64.
+- Cluster/Redis multi-node failover remains disabled and is not certified in this release.
+
 ## [1.0.2] — 2026-12-29
 
 ### Performance
