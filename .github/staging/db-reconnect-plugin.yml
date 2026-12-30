@@ -6,4 +6,4 @@ depend: [SourceEconomy]
 commands:
   dbprobe:
     description: CI-only remote database writer recovery probe
-    usage: /dbprobe <seed|outage|recover>
+    usage: /dbprobe <seed|outage|recover|before-commit|ambiguous-commit|stress>
