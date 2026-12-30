@@ -140,7 +140,7 @@ public final class DbReconnectProbe extends JavaPlugin {
                     }
                     long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
                     double throughput = elapsedMillis == 0 ? 5000.0 : 5000.0 * 1000.0 / elapsedMillis;
-                    getLogger().info("DB_REMOTE_LOAD_PASS operations=5000 batches=5 conserved=100.00 remaining="
+                    getLogger().info("DB_REMOTE_LOAD_PASS source=" + source + " operations=5000 batches=5 conserved=100.00 remaining="
                             + remaining.toPlainString() + " elapsedMs=" + elapsedMillis
                             + " throughputOpsPerSecond=" + String.format(java.util.Locale.ROOT, "%.2f", throughput));
                 });
