@@ -50,7 +50,8 @@ public final class IntegrityAuditor {
     private static String invalidPattern(Tx tx, String expression, String regex, String sqliteGlob) {
         return switch (tx.dialect()) {
             case SQLITE -> expression + " GLOB '" + sqliteGlob + "'";
-            case MYSQL, MARIADB -> "NOT REGEXP_LIKE(" + expression + ", '" + regex + "', 'c')";
+            case MYSQL -> "NOT REGEXP_LIKE(" + expression + ", '" + regex + "', 'c')";
+            case MARIADB -> "NOT (BINARY " + expression + " REGEXP '" + regex + "')";
             case POSTGRESQL -> "(" + expression + " COLLATE \"C\") !~ '" + regex + "'";
         };
     }
@@ -63,8 +64,11 @@ public final class IntegrityAuditor {
             case SQLITE -> "(" + expression + " NOT GLOB '[0-9]*' OR "
                     + expression + " GLOB '*[^0-9.]*' OR " + dotCount + " OR "
                     + "SUBSTR(" + expression + ",-1,1)='.' OR CAST(" + expression + " AS NUMERIC)<=0)";
-            case MYSQL, MARIADB -> "CASE WHEN REGEXP_LIKE(" + expression
+            case MYSQL -> "CASE WHEN REGEXP_LIKE(" + expression
                     + ", '^[0-9]+([.][0-9]+)?$', 'c') "
+                    + "THEN CAST(" + expression + " AS DECIMAL(65,30))<=0 ELSE TRUE END";
+            case MARIADB -> "CASE WHEN BINARY " + expression
+                    + " REGEXP '^[0-9]+([.][0-9]+)?$' "
                     + "THEN CAST(" + expression + " AS DECIMAL(65,30))<=0 ELSE TRUE END";
             case POSTGRESQL -> "CASE WHEN " + postgresText + " ~ '^[0-9]+([.][0-9]+){0,1}' "
                     + "AND " + postgresText + " !~ '[^0-9.]' AND NOT (" + dotCount + ") "

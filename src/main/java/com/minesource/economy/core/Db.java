@@ -48,6 +48,9 @@ public final class Db {
     private volatile java.sql.Driver jdbcDriver;
     private volatile String jdbcUrl;
     private volatile Connection conn;
+    private volatile long reconnectNotBeforeNanos;
+    private volatile long reconnectBackoffMillis = 1_000L;
+    private final AtomicLong lastReconnectWarningAt = new AtomicLong();
     private File file;
     private final AtomicLong rejectedWrites = new AtomicLong();
     private final AtomicLong rejectedReads = new AtomicLong();
@@ -223,6 +226,79 @@ public final class Db {
         catch (SQLException ignored) { return false; }
     }
 
+    /**
+     * Reopens the serialized writer after a connection has been discarded.
+     * The failed economic operation is never replayed: only later queue entries
+     * may use the newly verified connection.
+     */
+    private Connection ensureWriterConnection() throws SQLException {
+        StorageBackend selected = backend;
+        String url = jdbcUrl;
+        if (selected == null || url == null) {
+            throw new SQLException("Storage backend is not initialized");
+        }
+
+        Connection current = conn;
+        if (current != null) {
+            try {
+                if (!current.isClosed()) return current;
+            } catch (SQLException ignored) {
+                // Treat an unreadable connection state as a broken physical session.
+            }
+            if (conn == current) conn = null;
+            try { current.close(); } catch (SQLException ignored) {}
+        }
+
+        long now = System.nanoTime();
+        if (now < reconnectNotBeforeNanos) {
+            throw new SQLException("Database writer reconnection is in backoff; the current operation was not executed.");
+        }
+
+        Connection opened = null;
+        try {
+            opened = selected.connect(url);
+            String synchronous = plugin.getConfig().getString("database.synchronous", "FULL");
+            if (synchronous == null || !Set.of("FULL", "NORMAL").contains(synchronous.toUpperCase(java.util.Locale.ROOT))) {
+                synchronous = "FULL";
+            }
+            selected.initialize(opened, synchronous);
+            selected.configure(opened, false);
+            selected.verifyMigrationCapabilities(opened);
+            selected.verifySchema(opened);
+
+            conn = opened;
+            reconnectBackoffMillis = 1_000L;
+            reconnectNotBeforeNanos = 0L;
+            plugin.getLogger().info("Database writer connection restored; subsequent operations may continue.");
+            return opened;
+        } catch (SQLException | RuntimeException | Error failure) {
+            if (opened != null) {
+                try { opened.close(); } catch (SQLException closeFailure) { failure.addSuppressed(closeFailure); }
+            }
+            long delay = scheduleReconnectBackoff();
+            logWriterReconnectFailure(failure, delay);
+            if (failure instanceof Error error) throw error;
+            if (failure instanceof SQLException sqlFailure) throw sqlFailure;
+            throw new SQLException("Could not restore the database writer connection.", failure);
+        }
+    }
+
+    private long scheduleReconnectBackoff() {
+        long delay = reconnectBackoffMillis;
+        reconnectNotBeforeNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delay);
+        reconnectBackoffMillis = Math.min(30_000L, delay * 2L);
+        return delay;
+    }
+
+    private void logWriterReconnectFailure(Throwable failure, long delayMillis) {
+        long now = System.currentTimeMillis();
+        long previous = lastReconnectWarningAt.get();
+        if (now - previous < 30_000L || !lastReconnectWarningAt.compareAndSet(previous, now)) return;
+        plugin.getLogger().log(Level.WARNING,
+                "Database writer is unavailable; next reconnection attempt in " + delayMillis
+                        + " ms. The interrupted economic operation was not replayed.", failure);
+    }
+
     /** Blocking access to the raw connection; only valid during startup before async use begins. */
     public Connection raw() { return conn; }
 
@@ -302,7 +378,16 @@ public final class Db {
 
     private Connection readConnection() throws SQLException {
         Connection current = threadReadConnection.get();
-        if (current != null && !current.isClosed()) return current;
+        if (current != null) {
+            try {
+                if (!current.isClosed()) return current;
+            } catch (SQLException ignored) {
+                // A stale socket can make even isClosed() unreliable; evict it below.
+            }
+            threadReadConnection.remove();
+            readConnections.remove(current);
+            try { current.close(); } catch (SQLException ignored) {}
+        }
         java.sql.Driver driver = jdbcDriver;
         String url = jdbcUrl;
         if (driver == null || url == null) throw new SQLException("Database read pool is not initialized");
@@ -323,26 +408,37 @@ public final class Db {
     private <T> void runRead(SqlFn<T> fn, CompletableFuture<T> future, long queuedAt) {
         long startedAt = System.nanoTime();
         updateAverage(readQueueWaitNanos, startedAt - queuedAt);
-        Connection connection = null;
         try {
-            connection = readConnection();
-            connection.setAutoCommit(false);
-            T result = fn.apply(new Tx(connection, backend.dialect()));
-            connection.commit();
-            connection.setAutoCommit(true);
-            future.complete(result);
-        } catch (Throwable failure) {
-            if (connection != null) {
-                try { connection.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
-                // Evict a connection after any failed read transaction. Its transaction/session
-                // state is no longer trusted, and close must not be preceded by auto-commit=true.
-                try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
-                readConnections.remove(connection);
-                threadReadConnection.remove();
+            for (int attempt = 0; attempt < 2; attempt++) {
+            Connection connection = null;
+            try {
+                connection = readConnection();
+                connection.setAutoCommit(false);
+                T result = fn.apply(new Tx(connection, backend.dialect()));
+                connection.commit();
+                connection.setAutoCommit(true);
+                future.complete(result);
+                return;
+            } catch (Throwable failure) {
+                if (connection != null) {
+                    try { connection.rollback(); } catch (SQLException rollback) { failure.addSuppressed(rollback); }
+                    // A failed read transaction is safe to retry once only when its
+                    // physical transport failed. Always evict the possibly stale session.
+                    try { connection.close(); } catch (SQLException close) { failure.addSuppressed(close); }
+                    readConnections.remove(connection);
+                    if (threadReadConnection.get() == connection) threadReadConnection.remove();
+                }
+                if (attempt == 0 && isConnectionFailure(failure)) {
+                    continue;
+                }
+                future.completeExceptionally(failure);
+                if (!(failure instanceof EcoException)) {
+                    plugin.getLogger().log(Level.WARNING, "Read-only database query failed", failure);
+                }
+                rethrowError(failure);
+                return;
             }
-            future.completeExceptionally(failure);
-            if (!(failure instanceof EcoException)) plugin.getLogger().log(Level.WARNING, "Read-only database query failed", failure);
-            rethrowError(failure);
+        }
         } finally {
             updateAverage(readExecutionNanos, System.nanoTime() - startedAt);
         }
@@ -425,10 +521,13 @@ public final class Db {
             return;
         }
 
-        Connection c = conn;
-        if (c == null) {
+        Connection c;
+        try {
+            c = ensureWriterConnection();
+        } catch (Throwable connectionFailure) {
             if (control != null) control.set(CancellableTransaction.DONE);
-            f.completeExceptionally(new IllegalStateException("La base de datos no está abierta"));
+            f.completeExceptionally(connectionFailure);
+            rethrowError(connectionFailure);
             return;
         }
 
@@ -471,10 +570,12 @@ public final class Db {
                     rollbackSucceeded = false;
                 }
             }
-            if (commitAttempted || !rollbackSucceeded) {
-                // A failed COMMIT has an ambiguous outcome. A failed rollback may leave
-                // pending work. Never reuse the connection or switch it back to auto-commit.
+            boolean connectionFailure = isConnectionFailure(t);
+            if (commitAttempted || !rollbackSucceeded || connectionFailure) {
+                // A failed COMMIT has an ambiguous outcome. A failed rollback or a
+                // transport failure makes the physical session unsafe to reuse.
                 if (conn == c) conn = null;
+                if (!rollbackSucceeded || connectionFailure) scheduleReconnectBackoff();
                 try { c.close(); } catch (SQLException closeFailure) { t.addSuppressed(closeFailure); }
             }
             if (control != null) control.set(CancellableTransaction.DONE);
@@ -505,6 +606,23 @@ public final class Db {
         } finally {
             updateAverage(writeExecutionNanos, System.nanoTime() - startedAt);
         }
+    }
+
+    private static boolean isConnectionFailure(Throwable failure) {
+        for (Throwable current = failure; current != null; current = current.getCause()) {
+            if (current instanceof java.sql.SQLRecoverableException
+                    || current instanceof java.sql.SQLNonTransientConnectionException
+                    || current instanceof java.sql.SQLTransientConnectionException) return true;
+            if (current instanceof SQLException sql) {
+                for (SQLException item = sql; item != null; item = item.getNextException()) {
+                    String state = item.getSQLState();
+                    if (state != null && state.startsWith("08")) return true;
+                    int code = item.getErrorCode();
+                    if (code == 1047 || code == 1053 || code == 2006 || code == 2013 || code == 2055) return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void rethrowError(Throwable t) {

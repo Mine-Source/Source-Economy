@@ -1373,8 +1373,11 @@ final class MySqlMigrationDialect {
                     String expectedDefault = normalizeMySqlDefault(expected.defaultExpression(), expectedType);
                     String actualDefault = normalizeMySqlDefault(rs.getString(4), expectedType);
                     String extra = rs.getString(5);
-                    if (actualDefault.isEmpty() && !expectedDefault.isEmpty()
-                            && extra != null && extra.toUpperCase(java.util.Locale.ROOT).contains("DEFAULT_GENERATED")) {
+                    if (actualDefault.isEmpty() && !expectedDefault.isEmpty()) {
+                        // MySQL 8.0.17 can expose a TEXT expression default as NULL
+                        // without consistently marking EXTRA as DEFAULT_GENERATED.
+                        // SHOW CREATE TABLE is authoritative; do not gate this fallback
+                        // on a version-specific EXTRA flag.
                         actualDefault = showCreateDefault(connection, table, name, expectedType);
                     }
                     if (!typeMatches || notNull != expected.notNull() || identity != expected.identity()
@@ -1785,7 +1788,7 @@ final class MySqlMigrationDialect {
         }
     }
 
-    private static String showCreateDefault(Connection connection, String table, String column, String type)
+    static String showCreateDefault(Connection connection, String table, String column, String type)
             throws SQLException {
         String tableName = table;
         if (!tableName.matches("[A-Za-z_][A-Za-z0-9_]*")
@@ -1796,11 +1799,22 @@ final class MySqlMigrationDialect {
              ResultSet result = statement.executeQuery("SHOW CREATE TABLE " + tableName)) {
             if (!result.next()) return "";
             String ddl = result.getString(2);
+            // The migration maps SQLite TEXT to LONGTEXT (or bounded VARCHAR for
+            // indexed columns). MySQL 8.0.13+ stores expression defaults for TEXT
+            // as DEFAULT_GENERATED and may return NULL from COLUMN_DEFAULT; match
+            // the actual MySQL type family rather than the SQLite source type.
+            String mysqlType = "text".equalsIgnoreCase(type)
+                    ? "(?:TINYTEXT|TEXT|MEDIUMTEXT|LONGTEXT|VARCHAR\\s*\\(\\d+\\))"
+                    : Pattern.quote(type);
             Pattern definition = Pattern.compile("(?is)(?:`" + Pattern.quote(column) + "`|\\b"
-                    + Pattern.quote(column) + "\\b)\\s+" + Pattern.quote(type)
-                    + "\\b[^,]*?\\bDEFAULT\\s+(\\([^)]*\\)|'(?:''|[^'])*'|[A-Za-z0-9_]+)");
+                    + Pattern.quote(column) + "\\b)\\s+" + mysqlType
+                    + "\\b[^,]*?\\bDEFAULT\\s+(\\([^)]*\\)|(?:_[A-Za-z0-9]+)?'(?:''|[^'])*'|[A-Za-z0-9_]+)");
             Matcher match = definition.matcher(ddl);
-            return match.find() ? normalizeMySqlDefault(match.group(1), type) : "";
+            if (!match.find()) {
+                throw new SQLException("Could not read MySQL/MariaDB default for " + table + "." + column
+                        + " from SHOW CREATE TABLE; expected type=" + type + ", DDL=" + ddl);
+            }
+            return normalizeMySqlDefault(match.group(1), type);
         }
     }
 

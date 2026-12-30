@@ -88,9 +88,11 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                         + " cannot be confirmed to enforce CHECK constraints required by the economy schema.");
             }
         }
-        if (!metadata.supportsIntegrityEnhancementFacility()) {
-            throw new SQLException(id() + " JDBC metadata does not confirm support for SQL integrity constraints.");
-        }
+        // JDBC supportsIntegrityEnhancementFacility() describes deferred integrity
+        // constraints, not whether this engine enforces the CHECK/FOREIGN KEY
+        // constraints required by our schema. MySQL Connector/J reports false
+        // here despite MySQL enforcing them; verify those capabilities directly
+        // in verifyMigrationCapabilities()/verifySchema instead.
         if (!metadata.supportsTransactions() || !metadata.supportsSavepoints()
                 || !metadata.supportsTransactionIsolationLevel(Connection.TRANSACTION_READ_COMMITTED)
                 || !metadata.supportsSelectForUpdate() || !metadata.supportsGetGeneratedKeys()) {
@@ -749,8 +751,43 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
 
     private void verifyCaseSensitiveTextCollation(Connection connection) throws SQLException {
         // SQLite's default TEXT equality is byte-sensitive and does not ignore
-        // trailing spaces. A merely case-sensitive SQL collation is insufficient:
-        // accent-insensitive and PAD SPACE collations still change key semantics.
+        // trailing spaces. MySQL exposes PAD_ATTRIBUTE; MariaDB 10.8 does not,
+        // so verify its required utf8mb4_nopad_bin collation behavior directly.
+        String product = connection.getMetaData().getDatabaseProductName();
+        boolean mariaDb = product != null
+                && product.toLowerCase(java.util.Locale.ROOT).contains("mariadb");
+        if (mariaDb) {
+            String collation = "utf8mb4_nopad_bin";
+            String behavior = "SELECT "
+                    + "(_utf8mb4'a ' COLLATE " + collation + ") = (_utf8mb4'a' COLLATE " + collation + "),"
+                    + "(_utf8mb4'A' COLLATE " + collation + ") = (_utf8mb4'a' COLLATE " + collation + "),"
+                    + "(_utf8mb4'e' COLLATE " + collation + ") = (_utf8mb4'é' COLLATE " + collation + ")";
+            try (Statement statement = connection.createStatement();
+                 java.sql.ResultSet rs = statement.executeQuery(behavior)) {
+                if (!rs.next() || rs.getInt(1) != 0 || rs.getInt(2) != 0 || rs.getInt(3) != 0) {
+                    throw new SQLException("MariaDB utf8mb4_nopad_bin does not preserve byte-exact, case-sensitive, NO PAD equality.");
+                }
+            } catch (SQLException failure) {
+                throw new SQLException(id() + " cannot verify MariaDB byte-exact NO PAD binary collation behavior; refusing startup.", failure);
+            }
+
+            String sql = "SELECT c.table_name,c.column_name,c.collation_name "
+                    + "FROM information_schema.columns c "
+                    + "WHERE c.table_schema=DATABASE() AND c.table_name IN " + expectedPluginTableList() + " "
+                    + "AND c.collation_name IS NOT NULL "
+                    + "AND LOWER(c.collation_name)<>'utf8mb4_nopad_bin' LIMIT 1";
+            try (Statement statement = connection.createStatement();
+                 java.sql.ResultSet rs = statement.executeQuery(sql)) {
+                if (rs.next()) {
+                    throw new SQLException(id() + " requires utf8mb4_nopad_bin on plugin text columns; "
+                            + rs.getString(1) + "." + rs.getString(2) + " uses " + rs.getString(3) + ".");
+                }
+            } catch (SQLException failure) {
+                throw new SQLException(id() + " cannot confirm MariaDB plugin-column binary NO PAD collations; refusing startup.", failure);
+            }
+            return;
+        }
+
         String sql = "SELECT c.table_name,c.column_name,c.collation_name,co.pad_attribute "
                 + "FROM information_schema.columns c "
                 + "JOIN information_schema.collations co ON co.collation_name=c.collation_name "
@@ -869,6 +906,14 @@ abstract class RemoteJdbcStorageBackend implements StorageBackend {
                 }
                 String expectedDefault = normalizeMySqlDefault(definition.defaultExpression(), definition.type());
                 String actualDefault = normalizeMySqlDefault(found.defaultExpression(), definition.type());
+                if (actualDefault.isEmpty() && !expectedDefault.isEmpty()
+                        && "text".equalsIgnoreCase(definition.type())) {
+                    // MySQL 8.0.13+ stores TEXT defaults as expressions. On
+                    // MySQL 8.0.17 COLUMN_DEFAULT may be NULL even though the
+                    // default is present in the authoritative CREATE TABLE DDL.
+                    actualDefault = MySqlMigrationDialect.showCreateDefault(
+                            connection, table.getKey(), column.getKey(), definition.type());
+                }
                 if (!expectedDefault.equals(actualDefault)) {
                     throw new SQLException(id() + " has incompatible default for "
                             + table.getKey() + "." + column.getKey() + ": expected "
