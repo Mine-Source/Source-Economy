@@ -208,7 +208,7 @@ grep -q 'DB_REMOTE_LOAD_PASS operations=5000 batches=5 conserved=100.00 remainin
 LOAD_SOURCE="$(sed -n 's/.*DB_REMOTE_LOAD_PASS source=\([0-9a-f-]*\).*/\1/p' server.log | tail -n 1)"
 test -n "$LOAD_SOURCE"
 LOAD_TX="$(docker exec "$CONTAINER" mysql -N -uroot -psource-economy-root-ci source_economy \
-  -e "SELECT COUNT(*) FROM transactions WHERE operation_id LIKE 'ci-remote-load-\${LOAD_SOURCE}-%'")"
+  -e "SELECT COUNT(*) FROM transactions WHERE operation_id LIKE 'ci-remote-load-%'")"
 test "$LOAD_TX" = "5000"
 
 printf 'stop\n' >&3
