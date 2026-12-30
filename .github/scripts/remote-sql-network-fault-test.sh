@@ -74,10 +74,19 @@ python3 "$ROOT/.github/staging/sql-commit-fault-proxy.py" \
   >"$TMP_DIR/proxy.stdout" 2>&1 &
 PROXY_PID=$!
 for _ in $(seq 1 20); do
-  grep -q 'PROXY_READY' "$TMP_DIR/proxy.log" && break
+  if grep -q 'PROXY_READY' "$TMP_DIR/proxy.log" 2>/dev/null; then break; fi
+  if ! kill -0 "$PROXY_PID" 2>/dev/null; then
+    echo "SQL fault proxy exited during startup"
+    cat "$TMP_DIR/proxy.stdout"
+    exit 1
+  fi
   sleep 1
 done
-grep -q 'PROXY_READY' "$TMP_DIR/proxy.log"
+if ! grep -q 'PROXY_READY' "$TMP_DIR/proxy.log" 2>/dev/null; then
+  echo "SQL fault proxy startup timed out"
+  cat "$TMP_DIR/proxy.stdout"
+  exit 1
+fi
 
 USER_AGENT="Source-Economy-CI/1.0"
 BUILDS="$(curl -fsSL --retry 4 --retry-delay 2 --retry-all-errors -H "User-Agent: $USER_AGENT" \
