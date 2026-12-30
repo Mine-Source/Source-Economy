@@ -38,6 +38,7 @@ branches=(
   "production/phase5-stress-staging"
   "production/phase6-documentation-release-engineering"
   "production/phase7-release-certification"
+  "production/sql-operational-certification"
   "qa/universal-production-assurance"
   "work/block2-bazaar-index"
   "work/phase1-p0"
