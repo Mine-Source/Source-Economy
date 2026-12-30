@@ -213,12 +213,28 @@ for _ in $(seq 1 600); do
   if grep -q 'DB_REMOTE_LOAD_FAIL' server.log; then cat server.log; cat proxy.log; exit 1; fi
   sleep 1
 done
-grep -q 'DB_REMOTE_LOAD_PASS .*operations=5000 batches=5 conserved=100.00 remaining=50.00' server.log
+if ! grep -q 'DB_REMOTE_LOAD_PASS .*operations=5000 batches=5 conserved=100.00 remaining=50.00' server.log; then
+  echo "Remote SQL load probe did not produce the expected success marker."
+  tail -n 160 server.log
+  cat proxy.log
+  exit 1
+fi
 LOAD_SOURCE="$(sed -n 's/.*DB_REMOTE_LOAD_PASS source=\([0-9a-f-]*\).*/\1/p' server.log | tail -n 1)"
-test -n "$LOAD_SOURCE"
+if [[ -z "$LOAD_SOURCE" ]]; then
+  echo "Remote SQL load source UUID was not logged."
+  tail -n 80 server.log
+  exit 1
+fi
 LOAD_TX="$(docker exec "$CONTAINER" mysql -N -uroot -psource-economy-root-ci source_economy \
   -e "SELECT COUNT(*) FROM transactions WHERE operation_id LIKE 'ci-remote-load-%'")"
-test "$LOAD_TX" = "5000"
+echo "REMOTE_SQL_LOAD_LEDGER_ROWS=$LOAD_TX source=$LOAD_SOURCE"
+if [[ "$LOAD_TX" != "5000" ]]; then
+  echo "Remote SQL load ledger row count mismatch."
+  docker exec "$CONTAINER" mysql -uroot -psource-economy-root-ci source_economy \
+    -e "SELECT COUNT(*),MIN(operation_id),MAX(operation_id) FROM transactions WHERE operation_id LIKE 'ci-remote-load-%'"
+  tail -n 80 server.log
+  exit 1
+fi
 
 printf 'stop\n' >&3
 wait "$SERVER_PID"
