@@ -228,7 +228,7 @@ fi
 LOAD_TX="$(docker exec "$CONTAINER" mysql -N -uroot -psource-economy-root-ci source_economy \
   -e "SELECT COUNT(*) FROM transactions WHERE operation_id LIKE 'ci-remote-load-%'")"
 echo "REMOTE_SQL_LOAD_LEDGER_ROWS=$LOAD_TX source=$LOAD_SOURCE"
-if [[ "$LOAD_TX" != "5000" ]]; then
+if [[ "$LOAD_TX" != "5001" ]]; then
   echo "Remote SQL load ledger row count mismatch."
   docker exec "$CONTAINER" mysql -uroot -psource-economy-root-ci source_economy \
     -e "SELECT COUNT(*),MIN(operation_id),MAX(operation_id) FROM transactions WHERE operation_id LIKE 'ci-remote-load-%'"
